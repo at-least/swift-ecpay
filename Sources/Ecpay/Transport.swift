@@ -1,0 +1,157 @@
+import AsyncHTTPClient
+import Foundation
+import Synchronization
+
+struct HTTPAnswer: Sendable {
+  var status: Int
+  var body: Data
+}
+
+enum TransportError: Error {
+  /// No answer came: the address refused, the name did not resolve, the connection broke, the proxy setting
+  /// cannot be used, or 30 seconds passed. The text names the URL and the reason.
+  case unreachable(String)
+  case answerTooLarge(status: Int, declaredLength: Int64?)
+  case bodyReadFailed(status: Int, reason: String)
+}
+
+let ecpayBodyLimit = 1 << 20
+private let requestSeconds: Int64 = 30
+
+private func noAnswer(_ url: URL, reason: String) -> TransportError {
+  .unreachable("\(url.absoluteString) did not answer: \(reason)")
+}
+
+private func timedOut(_ url: URL) -> TransportError {
+  .unreachable("\(url.absoluteString) did not answer within \(Duration.seconds(requestSeconds))")
+}
+
+/// POSTs `body` to `url` and reads the whole answer, at most `ecpayBodyLimit` bytes, within 30 seconds for the
+/// answer's head and body together. A redirect is answered as its 3xx status, never followed: the body is signed
+/// for the host it was sent to.
+func post(
+  _ body: Data, contentType: String, to url: URL, proxies: ProxySettings
+) async throws(TransportError) -> HTTPAnswer {
+  let client: HTTPClient
+  switch proxies.proxy(for: url) {
+  case nil:
+    client = directClient
+  case .invalid(let reason):
+    throw noAnswer(url, reason: reason)
+  case .endpoint(let endpoint):
+    client = proxyClient(endpoint)
+  }
+  var outgoing = HTTPClientRequest(url: url.absoluteString)
+  outgoing.method = .POST
+  outgoing.headers.add(name: "Content-Type", value: contentType)
+  // ECPay's stage hosts have left an idle kept-alive connection hanging; each request has its own.
+  outgoing.headers.add(name: "Connection", value: "close")
+  outgoing.body = .bytes(body)
+  let request = outgoing
+  return try await withDeadline(url: url) {
+    let response: HTTPClientResponse
+    do {
+      response = try await client.execute(
+        request, timeout: .seconds(requestSeconds))
+    } catch let error as HTTPClientError where error == .deadlineExceeded || error == .readTimeout {
+      return .failure(timedOut(url))
+    } catch {
+      return .failure(noAnswer(url, reason: String(describing: error)))
+    }
+    let status = Int(response.status.code)
+    if let rawLength = response.headers.first(name: "content-length"),
+      let declared = Int64(trimUnicodeSpace(rawLength)),
+      declared > Int64(ecpayBodyLimit)
+    {
+      return .failure(.answerTooLarge(status: status, declaredLength: declared))
+    }
+    var answer = Data()
+    do {
+      for try await chunk in response.body {
+        if answer.count + chunk.readableBytes > ecpayBodyLimit {
+          return .failure(.answerTooLarge(status: status, declaredLength: nil))
+        }
+        answer.append(contentsOf: chunk.readableBytesView)
+      }
+    } catch {
+      return .failure(.bodyReadFailed(status: status, reason: String(describing: error)))
+    }
+    return .success(HTTPAnswer(status: status, body: answer))
+  }
+}
+
+private func makeClient(proxy: ProxyEndpoint?) -> HTTPClient {
+  var configuration = HTTPClient.Configuration()
+  // AsyncHTTPClient's default retries a refused connection until the request's deadline.
+  configuration.connectionPool.retryConnectionEstablishment = false
+  configuration.redirectConfiguration = .disallow
+  configuration.maximumUsesPerConnection = 1
+  if let proxy {
+    configuration.proxy = .server(host: proxy.host, port: proxy.port)
+  }
+  return HTTPClient(configuration: configuration)
+}
+
+// The clients live as long as the process, like `HTTPClient.shared`: an HTTPClient that is deallocated before its
+// shutdown stops the program.
+private let directClient = makeClient(proxy: nil)
+private let proxyClients = Mutex<[ProxyEndpoint: HTTPClient]>([:])
+
+private func proxyClient(_ endpoint: ProxyEndpoint) -> HTTPClient {
+  proxyClients.withLock { clients in
+    if let existing = clients[endpoint] { return existing }
+    let created = makeClient(proxy: endpoint)
+    clients[endpoint] = created
+    return created
+  }
+}
+
+private enum DeadlineRace: Sendable {
+  case completed(Result<HTTPAnswer, TransportError>)
+  case timedOut
+  case sleepCancelled
+}
+
+// AsyncHTTPClient's own timeout ends once the answer's head arrives, so a body that never ends needs this one.
+private func withDeadline(
+  url: URL, operation: @escaping @Sendable () async -> Result<HTTPAnswer, TransportError>
+) async throws(TransportError) -> HTTPAnswer {
+  let outcome = await withTaskGroup(
+    of: DeadlineRace.self, returning: Result<HTTPAnswer, TransportError>.self
+  ) { group in
+    group.addTask {
+      .completed(await operation())
+    }
+    group.addTask {
+      do {
+        try await Task.sleep(for: .seconds(requestSeconds))
+        return .timedOut
+      } catch {
+        return .sleepCancelled
+      }
+    }
+    var finished: Result<HTTPAnswer, TransportError>?
+    var didTimeOut = false
+    for await event in group {
+      switch event {
+      case .completed(let result):
+        if !didTimeOut && finished == nil {
+          finished = result
+          group.cancelAll()
+        }
+      case .timedOut:
+        if finished == nil {
+          didTimeOut = true
+          group.cancelAll()
+        }
+      case .sleepCancelled:
+        break
+      }
+    }
+    if didTimeOut {
+      return .failure(timedOut(url))
+    }
+    return finished ?? .failure(noAnswer(url, reason: "request cancelled"))
+  }
+  return try outcome.get()
+}

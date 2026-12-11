@@ -1,0 +1,289 @@
+import Crypto
+import Foundation
+import Testing
+
+@testable import Ecpay
+
+private func named(_ pairs: [(String, String)]) -> [(name: String, value: String)] {
+  pairs.map { (name: $0.0, value: $0.1) }
+}
+
+@Suite struct CheckMacValueTests {
+  private func sampleClient() throws -> EcpayClient {
+    try testClient(merchantID: sampleMerchantID, urls: .production)
+      .withPaymentKeys(EcpayKeys(key: samplePaymentKey, iv: samplePaymentIV))
+  }
+
+  // ecpay-rs tests/ecpay.rs: test_hash_mac_sample, test_hash_mac_official_vectors; tests/official_skill_vectors.rs:
+  // official_skill_vectors.
+  @Test func checkMacValueMatchesECPaysPublishedVectors() {
+    let vectors:
+      [(name: String, params: [(String, String)], key: String, iv: String, want: String)] =
+        [
+          (
+            "AIO sample 2000132",
+            [
+              ("TradeDesc", "促銷方案"), ("PaymentType", "aio"),
+              ("MerchantTradeDate", "2013/03/12 15:30:23"),
+              ("MerchantTradeNo", "ecpay20130312153023"), ("MerchantID", "2000132"),
+              ("ReturnURL", "https://www.ecpay.com.tw/receive.php"),
+              ("ItemName", "Apple iphone 7 手機殼"), ("TotalAmount", "1000"),
+              ("ChoosePayment", "ALL"), ("EncryptType", "1"),
+            ],
+            stagePaymentKey, stagePaymentIV,
+            "CFA9BDE377361FBDD8F160274930E815D1A8A2E3E80CE7D404C45FC9A0A1E407"
+          ),
+          (
+            "basic AIO",
+            [
+              ("MerchantID", "3002607"), ("MerchantTradeNo", "Test1234567890"),
+              ("MerchantTradeDate", "2025/01/01 12:00:00"), ("PaymentType", "aio"),
+              ("TotalAmount", "100"), ("TradeDesc", "測試"), ("ItemName", "測試商品"),
+              ("ReturnURL", "https://example.com/notify"), ("ChoosePayment", "ALL"),
+              ("EncryptType", "1"),
+            ],
+            samplePaymentKey, samplePaymentIV,
+            "291CBA324D31FB5A4BBBFDF2CFE5D32598524753AFD4959C3BF590C5B2F57FB2"
+          ),
+          (
+            "apostrophe",
+            [("MerchantID", "3002607"), ("ItemName", "Tom's Shop"), ("TotalAmount", "100")],
+            samplePaymentKey, samplePaymentIV,
+            "CF0A3D4901D99459D8641516EC57210700E8A5C9AB26B1D021301E9CB93EF78D"
+          ),
+          (
+            "tilde",
+            [("MerchantID", "3002607"), ("ItemName", "Test~Product"), ("TotalAmount", "200")],
+            samplePaymentKey, samplePaymentIV,
+            "CEEAE01D2F9A8E74D4AC0DCE7735B046D73F35A5EC99558A31A2EE03159DA1C9"
+          ),
+          (
+            "space becomes plus",
+            [("MerchantID", "3002607"), ("ItemName", "My Test Product"), ("TotalAmount", "300")],
+            samplePaymentKey, samplePaymentIV,
+            "7712A5E6EDC3B57086063C88568084C66CE882A21D40E74DE5ACA3B478C6F316"
+          ),
+          (
+            "callback verification",
+            [
+              ("MerchantID", "3002607"), ("MerchantTradeNo", "Test1234567890"), ("RtnCode", "1"),
+              ("RtnMsg", "Succeeded"), ("TradeNo", "2301011234567890"), ("TradeAmt", "100"),
+              ("PaymentDate", "2025/01/01 12:05:00"), ("PaymentType", "Credit_CreditCard"),
+              ("TradeDate", "2025/01/01 12:00:00"), ("SimulatePaid", "0"),
+            ],
+            samplePaymentKey, samplePaymentIV,
+            "2AB536D86AFF8E1086744D59175040A32538C96B1C28C4135B551BD728E913B8"
+          ),
+        ]
+    for vector in vectors {
+      let got = checkMacValueFor(
+        params: named(vector.params), hashKey: vector.key, hashIV: vector.iv)
+      #expect(got == vector.want, "\(vector.name)")
+    }
+  }
+
+  // ecpay-rs tests/official_skill_vectors.rs: official_skill_vectors, the MD5 vector (ECPay's logistics sample);
+  // src/crypto.rs: check_mac_value_supports_md5.
+  @Test func checkMacValueWithMD5MatchesTheLogisticsSample() {
+    let got = checkMacValueFor(
+      params: named([
+        ("MerchantID", "2000132"), ("LogisticsType", "CVS"), ("LogisticsSubType", "UNIMART"),
+        ("MerchantTradeDate", "2025/01/01 12:00:00"),
+      ]),
+      hashKey: stagePaymentKey, hashIV: stagePaymentIV, encryptType: .md5)
+    #expect(got == "545E6146FD45BDA683C88454DB34CE8D")
+  }
+
+  // ecpay-rs tests/python_conformance.rs: check_values_match_the_official_sdk.
+  @Test func checkMacValueMatchesThePythonSDKsCheckValues() throws {
+    let client = try sampleClient()
+    #expect(pythonSDKCheckValueVectors.count == 3)
+    for vector in pythonSDKCheckValueVectors {
+      if let dotNetEscaped = vector.dotNetEscaped {
+        // The SDK hashes a literal `~`; ECPay's backend hashes `%7e`, and so does this package.
+        let got = checkMacValueFor(
+          params: named(vector.params), hashKey: samplePaymentKey, hashIV: samplePaymentIV)
+        #expect(got == dotNetEscaped, "\(vector.name)")
+        #expect(got != vector.expected, "\(vector.name)")
+      } else {
+        #expect(try client.checkMacValue(named(vector.params)) == vector.expected, "\(vector.name)")
+      }
+    }
+  }
+
+  // ecpay-rs tests/python_conformance.rs: differential_corpus_matches_the_official_sdk.
+  @Test func checkMacValueMatchesThePythonSDKOn150RandomParameterSetsAndDiffersOnATilde() throws {
+    let client = try sampleClient()
+    var plain = 0
+    var tilde = 0
+    for vector in pythonSDKDifferentialVectors {
+      let got = try client.checkMacValue(named(vector.params))
+      if let dotNetEscaped = vector.dotNetEscaped {
+        tilde += 1
+        #expect(got == dotNetEscaped, "\(vector.name)")
+        #expect(got != vector.expected, "\(vector.name)")
+      } else {
+        plain += 1
+        #expect(got == vector.expected, "\(vector.name)")
+      }
+    }
+    #expect(plain == 150)
+    #expect(tilde == 6)
+  }
+
+  // ecpay-rs tests/python_conformance.rs: create_order_matches_the_official_sdk. ecpay-rs builds each order from
+  // typed parameters; this package signs the parameters its caller built, so the vector is the SDK's parameters
+  // and the CheckMacValue the SDK gave them.
+  @Test func checkMacValueSignsEachOrderThePythonSDKBuiltAsTheSDKDid() throws {
+    let client = try sampleClient()
+    #expect(pythonSDKCreateOrderVectors.count == 18)
+    for vector in pythonSDKCreateOrderVectors {
+      #expect(try client.checkMacValue(named(vector.params)) == vector.expected, "\(vector.name)")
+    }
+  }
+
+  // ecpay-rs src/crypto.rs: sorted_pairs_orders_by_lowercased_key_with_tiebreak; tests/properties.rs:
+  // cmv_is_deterministic_and_matches_the_documented_preimage.
+  @Test func checkMacValueSortsNamesIgnoringCaseThenByTheirBytes() {
+    let preimage = "hashkey%3dk%26_x%3d4%26a%3d1%26a%3d3%26b%3d2%26merchantid%3d5%26hashiv%3di"
+    #expect(
+      checkMacValuePreimage(
+        params: named([("b", "2"), ("A", "1"), ("a", "3"), ("_x", "4"), ("MerchantID", "5")]),
+        hashKey: "K", hashIV: "I") == preimage)
+    let want = SHA256.hash(data: Array(preimage.utf8)).map { String(format: "%02X", $0) }.joined()
+    let orders: [[(String, String)]] = [
+      [("b", "2"), ("A", "1"), ("a", "3"), ("_x", "4"), ("MerchantID", "5")],
+      [("a", "3"), ("MerchantID", "5"), ("A", "1"), ("b", "2"), ("_x", "4")],
+    ]
+    for params in orders {
+      #expect(checkMacValueFor(params: named(params), hashKey: "K", hashIV: "I") == want)
+    }
+  }
+
+  @Test func checkMacValueLeavesOutACheckMacValueFieldAndSignsARepeatedNamesLastValue() {
+    let plain = checkMacValueFor(params: named([("a", "2")]), hashKey: "K", hashIV: "I")
+    #expect(
+      checkMacValueFor(
+        params: named([("a", "1"), ("CheckMacValue", "stale"), ("a", "2")]), hashKey: "K",
+        hashIV: "I") == plain)
+  }
+
+  // ecpay-rs src/crypto.rs: encrypt_type_conversions_and_parse_defaults; tests/properties.rs:
+  // unsupported_encrypt_types_are_rejected; tests/payment_apis.rs: generate_check_value_forces_the_merchant_id.
+  @Test func aClientSignsAsItsOwnMerchantWithTheHashEncryptTypeChooses() throws {
+    let client = try sampleClient()
+    let asAnother = try client.checkMacValue(
+      named([("MerchantTradeNo", "x"), ("MerchantID", "9999999")]))
+    #expect(
+      asAnother
+        == checkMacValueFor(
+          params: named([("MerchantTradeNo", "x"), ("MerchantID", "3002607")]),
+          hashKey: samplePaymentKey, hashIV: samplePaymentIV))
+
+    for value in ["1", "", "sha256", "abc"] {
+      let signed = try client.checkMacValue(
+        named([("MerchantTradeNo", "x"), ("EncryptType", value)]))
+      #expect(
+        signed
+          == checkMacValueFor(
+            params: named([
+              ("MerchantTradeNo", "x"), ("MerchantID", "3002607"), ("EncryptType", value),
+            ]),
+            hashKey: samplePaymentKey, hashIV: samplePaymentIV, encryptType: .sha256),
+        "EncryptType \(value)")
+    }
+    let md5 = try client.checkMacValue(named([("MerchantTradeNo", "x"), ("EncryptType", "0")]))
+    #expect(
+      md5
+        == checkMacValueFor(
+          params: named([("MerchantTradeNo", "x"), ("MerchantID", "3002607"), ("EncryptType", "0")]
+          ),
+          hashKey: samplePaymentKey, hashIV: samplePaymentIV, encryptType: .md5))
+    #expect(md5.count == 32)
+    for other in ["2", "-1", "99"] {
+      let number = try #require(Int64(other))
+      #expect(throws: EcpayError.unsupportedEncryptType(number)) {
+        try client.checkMacValue(named([("EncryptType", other)]))
+      }
+    }
+  }
+
+  @Test func keysSignWhatTheyAreGivenWithTheHashNamed() throws {
+    let keys = try EcpayKeys(key: stagePaymentKey, iv: stagePaymentIV)
+    let fields = named([("MerchantID", ""), ("TradeStatus", "10200047")])
+    #expect(
+      keys.checkMacValue(fields, encryptType: .sha256)
+        == checkMacValueFor(
+          params: fields, hashKey: stagePaymentKey, hashIV: stagePaymentIV, encryptType: .sha256))
+    #expect(
+      keys.checkMacValue(fields, encryptType: .md5)
+        == checkMacValueFor(
+          params: fields, hashKey: stagePaymentKey, hashIV: stagePaymentIV, encryptType: .md5))
+  }
+
+  // ecpay-rs tests/verify.rs: test_verify_check_mac_value_official_callback, test_verify_check_mac_value,
+  // empty_key_client_rejects_empty_key_forged_mac; src/lib.rs:
+  // verify_check_mac_value_is_sha256_only_ignoring_encrypt_type_field.
+  @Test func aCallbackVerifiesOnlyWithECPaysOwnCheckMacValue() throws {
+    let client = try sampleClient()
+    let fields = named([
+      ("MerchantID", "3002607"), ("MerchantTradeNo", "Test1234567890"), ("RtnCode", "1"),
+      ("RtnMsg", "Succeeded"), ("TradeNo", "2301011234567890"), ("TradeAmt", "100"),
+      ("PaymentDate", "2025/01/01 12:05:00"), ("PaymentType", "Credit_CreditCard"),
+      ("TradeDate", "2025/01/01 12:00:00"), ("SimulatePaid", "0"),
+    ])
+    let mac = "2AB536D86AFF8E1086744D59175040A32538C96B1C28C4135B551BD728E913B8"
+    func verifies(_ extra: [(String, String)]) -> Bool {
+      client.verifyCheckMacValue(fields + named(extra))
+    }
+    #expect(verifies([("CheckMacValue", mac)]))
+    #expect(verifies([("CheckMacValue", mac.lowercased())]))
+    // Uppercasing by Unicode's rules would turn the ligature U+FB00 into "FF" and accept this.
+    #expect(
+      !verifies([
+        ("CheckMacValue", "2AB536D86A\u{FB00}8E1086744D59175040A32538C96B1C28C4135B551BD728E913B8")
+      ]))
+    #expect(!verifies([("CheckMacValue", mac), ("TradeAmt", "1")]))
+    #expect(!verifies([("CheckMacValue", mac), ("CustomField1", "x")]))
+    #expect(!verifies([]))
+    #expect(!verifies([("CheckMacValue", "")]))
+    #expect(!verifies([("CheckMacValue", mac), ("CheckMacValue", "QUERY_SPOOF")]))
+    #expect(verifies([("CheckMacValue", "QUERY_SPOOF"), ("CheckMacValue", mac)]))
+
+    // A callback that says EncryptType=0 is still verified with SHA-256.
+    let withZero = fields + named([("EncryptType", "0")])
+    let md5 = try client.checkMacValue(withZero)
+    #expect(md5.count == 32)
+    #expect(!client.verifyCheckMacValue(withZero + named([("CheckMacValue", md5)])))
+    let sha = checkMacValueFor(
+      params: withZero, hashKey: samplePaymentKey, hashIV: samplePaymentIV)
+    #expect(client.verifyCheckMacValue(withZero + named([("CheckMacValue", sha)])))
+
+    // A client without payment keys refuses the value anyone can compute with empty keys.
+    let unkeyed = try testClient(merchantID: sampleMerchantID, urls: .production)
+    let emptyKeyMac = checkMacValueFor(params: fields, hashKey: "", hashIV: "")
+    #expect(!unkeyed.verifyCheckMacValue(fields + named([("CheckMacValue", emptyKeyMac)])))
+  }
+
+  // ecpay-rs tests/verify.rs: parse_form_decodes_a_raw_callback_body_for_verification.
+  @Test func aCallbackBodyVerifiesOnceDecodedAndNeverWhileStillEncoded() throws {
+    let client = try sampleClient()
+    let fields = named([
+      ("MerchantID", "3002607"), ("MerchantTradeNo", "Test1234567890"), ("RtnCode", "1"),
+      ("TradeAmt", "100"), ("PaymentDate", "2025/01/01 12:05:00"), ("ItemName", "商品壹#商品貳"),
+    ])
+    let mac = checkMacValueFor(
+      params: fields, hashKey: samplePaymentKey, hashIV: samplePaymentIV)
+    let body =
+      fields.map { "\($0.name)=\(dotNetURLEncode($0.value))" }.joined(separator: "&")
+      + "&CheckMacValue=\(mac)"
+    let parsed = parseEcpayForm(body)
+    #expect(lastParamValue("PaymentDate", in: parsed) == "2025/01/01 12:05:00")
+    #expect(lastParamValue("ItemName", in: parsed) == "商品壹#商品貳")
+    #expect(client.verifyCheckMacValue(parsed))
+    let stillEncoded =
+      fields.map { (name: $0.name, value: dotNetURLEncode($0.value)) }
+      + named([("CheckMacValue", mac)])
+    #expect(!client.verifyCheckMacValue(stillEncoded))
+  }
+}

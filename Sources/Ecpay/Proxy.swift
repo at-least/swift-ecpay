@@ -1,0 +1,107 @@
+import Foundation
+
+struct ProxyEndpoint: Hashable, Sendable {
+  var host: String
+  var port: Int
+}
+
+/// What one of `HTTP_PROXY` and `HTTPS_PROXY` says.
+enum ProxyRoute: Equatable, Sendable {
+  case endpoint(ProxyEndpoint)
+  /// The variable is set and cannot be used. A request it covers fails with this reason: sent directly, it would
+  /// leave a network the variable was set to keep it inside.
+  case invalid(String)
+}
+
+/// The proxies of `HTTPS_PROXY`, `HTTP_PROXY` and `NO_PROXY` (each also in lowercase, the uppercase name first).
+struct ProxySettings: Equatable, Sendable {
+  var httpProxy: ProxyRoute?
+  var httpsProxy: ProxyRoute?
+  var noProxy: [String]
+
+  init(environment: [String: String]) {
+    func value(_ name: String) -> String? {
+      for candidate in [name, name.lowercased()] {
+        if let value = environment[candidate], !trimUnicodeSpace(value).isEmpty { return value }
+      }
+      return nil
+    }
+    httpProxy = value("HTTP_PROXY").map { parseProxy($0, variable: "HTTP_PROXY") }
+    httpsProxy = value("HTTPS_PROXY").map { parseProxy($0, variable: "HTTPS_PROXY") }
+    noProxy = (value("NO_PROXY") ?? "").utf8.split(
+      separator: UInt8(ascii: ","), omittingEmptySubsequences: false
+    )
+    .map { trimUnicodeSpace(String(decoding: $0, as: UTF8.self)).lowercased() }
+    .filter { !$0.isEmpty }
+  }
+
+  /// The proxy a request to `url` goes through, or nil for a direct connection: a loopback host and a host
+  /// `NO_PROXY` names (itself, or as the parent domain) are never proxied.
+  func proxy(for url: URL) -> ProxyRoute? {
+    guard let scheme = url.scheme?.lowercased(), let rawHost = url.host?.lowercased() else {
+      return nil
+    }
+    let host =
+      rawHost.hasPrefix("[") && rawHost.hasSuffix("]")
+      ? String(rawHost.dropFirst().dropLast()) : rawHost
+    if host == "localhost" || host == "127.0.0.1" || host == "::1" {
+      return nil
+    }
+    for entry in noProxy {
+      if entry == "*" { return nil }
+      let domain = entry.hasPrefix(".") ? String(entry.dropFirst()) : entry
+      if host == domain || host.hasSuffix(".\(domain)") {
+        return nil
+      }
+    }
+    switch scheme {
+    case "https": return httpsProxy
+    case "http": return httpProxy
+    default: return nil
+    }
+  }
+}
+
+// The reasons never quote the variable's value: it may carry a password.
+private func parseProxy(_ raw: String, variable: String) -> ProxyRoute {
+  let trimmed = trimUnicodeSpace(raw)
+  let normalized: String
+  if let range = trimmed.range(of: "://") {
+    let scheme = trimmed[..<range.lowerBound].lowercased()
+    guard scheme == "http" else {
+      return .invalid("\(variable) uses an unsupported proxy scheme (only http:// is supported)")
+    }
+    normalized = trimmed
+  } else {
+    normalized = "http://\(trimmed)"
+  }
+  guard let components = URLComponents(string: normalized), let host = components.host,
+    !host.isEmpty
+  else {
+    return .invalid("\(variable) is not a valid http://host:port proxy")
+  }
+  if components.user != nil || components.password != nil {
+    return .invalid("\(variable) proxy authentication is not supported")
+  }
+  guard components.path.isEmpty || components.path == "/", components.query == nil,
+    components.fragment == nil
+  else {
+    return .invalid("\(variable) is not a valid http://host:port proxy")
+  }
+  let port = components.port ?? 80
+  guard (1...65535).contains(port) else {
+    return .invalid("\(variable) has an out-of-range port")
+  }
+  return .endpoint(ProxyEndpoint(host: host, port: port))
+}
+
+func trimUnicodeSpace(_ text: String) -> String {
+  var scalars = text.unicodeScalars[...]
+  while let first = scalars.first, first.properties.isWhitespace {
+    scalars = scalars.dropFirst()
+  }
+  while let last = scalars.last, last.properties.isWhitespace {
+    scalars = scalars.dropLast()
+  }
+  return String(scalars)
+}

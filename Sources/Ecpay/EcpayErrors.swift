@@ -1,0 +1,187 @@
+/// The ECPay API family a request went to.
+public enum EcpayService: String, Equatable, Sendable {
+  case payment
+  case invoice
+}
+
+/// What `EcpayClient` and `EcpayKeys` throw. A case keeps the whole text ECPay answered with; `description`
+/// escapes its control characters and cuts it at `ecpayBodyExcerptChars` characters, so a hostile answer can
+/// neither forge a log line nor flood a log.
+public enum EcpayError: Error, Equatable, Sendable, CustomStringConvertible {
+  case validation(String)
+  case api(code: Int64, message: String)
+  case httpStatus(service: EcpayService, status: Int, body: String)
+  case httpStatusBodyReadFailed(service: EcpayService, status: Int, reason: String)
+  case responseTooLarge(declaredLength: Int64?)
+  case transCode(code: Int64, message: String)
+  case notAnEnvelope(body: String)
+  case checkMacValueMismatch
+  case unsupportedEncryptType(Int64)
+  case aesKeySize(Int)
+  case invalidIVLength(got: Int, want: Int)
+  case invalidCiphertextLength(Int)
+  /// One error for every way the padding can be wrong: telling them apart would make a CBC padding oracle.
+  case invalidPKCS7Padding
+  case invalidBase64(String)
+  case invalidDecryptedUTF8
+  case invalidURLEscape(String)
+  case invalidJSON(String)
+  case invalidWireFloat(String)
+  case cryptoFailure(String)
+  case bodyReadFailed(String)
+  case transportUnreachable(String)
+
+  /// Whether no HTTP status arrived: the network failed, the request timed out, or the proxy setting cannot be
+  /// used.
+  public var isTransportUnreachable: Bool {
+    if case .transportUnreachable = self { return true }
+    return false
+  }
+
+  /// Whether ECPay could not be reached or answered with a status outside 2xx.
+  public var isConnectivityFailure: Bool {
+    switch self {
+    case .transportUnreachable, .httpStatus, .httpStatusBodyReadFailed:
+      true
+    case .validation, .api, .responseTooLarge, .transCode, .notAnEnvelope,
+      .checkMacValueMismatch, .unsupportedEncryptType, .aesKeySize, .invalidIVLength,
+      .invalidCiphertextLength, .invalidPKCS7Padding, .invalidBase64, .invalidDecryptedUTF8,
+      .invalidURLEscape, .invalidJSON, .invalidWireFloat, .cryptoFailure, .bodyReadFailed:
+      false
+    }
+  }
+
+  public var description: String {
+    switch self {
+    case .validation(let message):
+      "ecpay: \(message)"
+    case .api(let code, let message):
+      "ecpay: RtnCode=\(code), RtnMsg=\"\(truncateForDisplay(message))\""
+    case .httpStatus(let service, let status, let body):
+      "ecpay \(service.rawValue) API error: status=\(status) body=\(truncateForDisplay(body))"
+    case .httpStatusBodyReadFailed(let service, let status, let reason):
+      "ecpay \(service.rawValue) API error: status=\(status) (body read failed: \(reason))"
+    case .responseTooLarge(let declared):
+      if let declared {
+        "ecpay: response body exceeds the 1 MiB safety limit (\(declared) bytes)"
+      } else {
+        "ecpay: response body exceeds the 1 MiB safety limit"
+      }
+    case .transCode(let code, let message):
+      "ecpay TransCode error: code=\(code) msg=\(truncateForDisplay(message))"
+    case .notAnEnvelope(let body):
+      "ecpay: body is not an AES-JSON envelope: \(bodyExcerpt(body))"
+    case .checkMacValueMismatch:
+      "ecpay: CheckMacValue is error!"
+    case .unsupportedEncryptType(let n):
+      "unsupported EncryptType: \(n)"
+    case .aesKeySize(let size):
+      "crypto/aes: invalid key size \(size)"
+    case .invalidIVLength(let got, let want):
+      "invalid IV length: \(got) (must be \(want))"
+    case .invalidCiphertextLength(let length):
+      "invalid ciphertext length: \(length)"
+    case .invalidPKCS7Padding:
+      "invalid PKCS7 padding"
+    case .invalidBase64(let reason):
+      "illegal base64 data: \(reason)"
+    case .invalidDecryptedUTF8:
+      "decrypted payload is not UTF-8"
+    case .invalidURLEscape(let escape):
+      "invalid URL escape \(rustDebugString(escape))"
+    case .invalidJSON(let reason):
+      reason
+    case .invalidWireFloat(let reason):
+      reason
+    case .cryptoFailure(let reason):
+      "ecpay crypto failure: \(reason)"
+    case .bodyReadFailed(let reason):
+      reason
+    case .transportUnreachable(let reason):
+      reason
+    }
+  }
+}
+
+let ecpayBodyExcerptChars = 512
+
+func truncateForDisplay(_ body: String) -> String {
+  var head = ""
+  var count = 0
+  for scalar in body.unicodeScalars {
+    if count >= ecpayBodyExcerptChars {
+      return "\(head)… (truncated; \(body.utf8.count) bytes total)"
+    }
+    if scalar.properties.generalCategory == .control {
+      head.append(rustEscapeDebug(scalar))
+    } else {
+      head.unicodeScalars.append(scalar)
+    }
+    count += 1
+  }
+  return head
+}
+
+func bodyExcerpt(_ body: String) -> String {
+  var count = 0
+  var index = body.unicodeScalars.startIndex
+  while index < body.unicodeScalars.endIndex {
+    if count == ecpayBodyExcerptChars {
+      let prefix = String(body.unicodeScalars[..<index])
+      return "\(rustDebugString(prefix))… (\(body.utf8.count) bytes total)"
+    }
+    count += 1
+    index = body.unicodeScalars.index(after: index)
+  }
+  return rustDebugString(body)
+}
+
+func rustEscapeDebug(_ scalar: Unicode.Scalar) -> String {
+  switch scalar.value {
+  case 0x09: return #"\t"#
+  case 0x0D: return #"\r"#
+  case 0x0A: return #"\n"#
+  case 0x00: return #"\0"#
+  case 0x5C: return #"\\"#
+  case 0x22: return #"\""#
+  default:
+    return #"\u{"# + String(scalar.value, radix: 16, uppercase: false) + "}"
+  }
+}
+
+func rustDebugString(_ text: String) -> String {
+  var out = "\""
+  for scalar in text.unicodeScalars {
+    switch scalar.value {
+    case 0x09, 0x0D, 0x0A, 0x00, 0x5C, 0x22:
+      out.append(rustEscapeDebug(scalar))
+    default:
+      if !isRustDebugPrintable(scalar) {
+        out.append(rustEscapeDebug(scalar))
+      } else {
+        out.unicodeScalars.append(scalar)
+      }
+    }
+  }
+  out.append("\"")
+  return out
+}
+
+private func isRustDebugPrintable(_ scalar: Unicode.Scalar) -> Bool {
+  if scalar.value == 0x20 { return true }
+  switch scalar.properties.generalCategory {
+  case .uppercaseLetter, .lowercaseLetter, .titlecaseLetter, .modifierLetter, .otherLetter,
+    .spacingMark,
+    .decimalNumber, .letterNumber, .otherNumber,
+    .connectorPunctuation, .dashPunctuation, .openPunctuation, .closePunctuation,
+    .initialPunctuation, .finalPunctuation, .otherPunctuation,
+    .mathSymbol, .currencySymbol, .modifierSymbol, .otherSymbol:
+    return true
+  case .nonspacingMark, .enclosingMark,
+    .spaceSeparator, .lineSeparator, .paragraphSeparator,
+    .control, .format, .surrogate, .privateUse, .unassigned:
+    return false
+  @unknown default:
+    return false
+  }
+}
