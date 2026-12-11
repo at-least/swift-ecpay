@@ -296,3 +296,59 @@ private func named(_ pairs: [(String, String)]) -> [(name: String, value: String
     #expect(!client.verifyCheckMacValue(stillEncoded))
   }
 }
+
+@Suite struct CallbackTests {
+  // ecpay-rs tests/verify.rs: test_verify_check_mac_value.
+  @Test func aCallbackForAnotherMerchantIDVerifiesOnItsOwnFieldsNotTheClients() throws {
+    let client = try testClient(merchantID: sampleMerchantID, urls: EcpayURLs())
+      .withPaymentKeys(EcpayKeys(key: samplePaymentKey, iv: samplePaymentIV))
+    let fields = named([("MerchantID", "1111111"), ("RtnCode", "1"), ("TradeAmt", "100")])
+    // Python's hashlib.sha256 over the documented preimage, under 3002607's payment keys.
+    let mac = "EA867F28C081FD801720822D04E0238BAA803E24A71088E0F20C4035DD56442B"
+    #expect(client.verifyCheckMacValue(fields + named([("CheckMacValue", mac)])))
+    #expect(
+      !client.verifyCheckMacValue(
+        named([("MerchantID", sampleMerchantID), ("RtnCode", "1"), ("TradeAmt", "100")])
+          + named([("CheckMacValue", mac)])))
+  }
+
+  @Test func aCallbackBodyThatIsNotWellFormedIsReadWithoutATrapAndVerifiesOnlyAsItWasSigned() throws
+  {
+    let client = try testClient(merchantID: sampleMerchantID, urls: EcpayURLs())
+      .withPaymentKeys(EcpayKeys(key: samplePaymentKey, iv: samplePaymentIV))
+    let signed = named([("MerchantID", sampleMerchantID), ("RtnCode", "1")])
+    let mac = checkMacValueFor(params: signed, hashKey: samplePaymentKey, hashIV: samplePaymentIV)
+    #expect(
+      client.verifyCheckMacValue(
+        parseEcpayForm("MerchantID=3002607&RtnCode=1&CheckMacValue=\(mac)")))
+    let malformed: [(raw: String, read: String)] = [
+      ("%", "%"), ("%%", "%%"), ("%A", "%A"), ("%G1", "%G1"), ("%1G", "%1G"), ("a%", "a%"),
+      ("%E6%B8", "\u{FFFD}"), ("%E6", "\u{FFFD}"), ("%AC", "\u{FFFD}"), ("%00", "\0"),
+      ("a%00b", "a\0b"), ("%7F", "\u{7F}"), ("%EF%BB%BF", "\u{FEFF}"), ("\0", "\0"),
+      ("%F0%9F%98", "\u{FFFD}"), ("%C0%80", "\u{FFFD}\u{FFFD}"),
+    ]
+    for (raw, read) in malformed {
+      let parsed = parseEcpayForm("MerchantID=3002607&RtnCode=1&Extra=\(raw)&CheckMacValue=\(mac)")
+      #expect(lastParamValue("Extra", in: parsed) == read, "\(raw.debugDescription)")
+      #expect(!client.verifyCheckMacValue(parsed), "\(raw.debugDescription)")
+      let withIt = checkMacValueFor(
+        params: signed + named([("Extra", read)]), hashKey: samplePaymentKey,
+        hashIV: samplePaymentIV)
+      #expect(
+        client.verifyCheckMacValue(
+          parseEcpayForm("MerchantID=3002607&RtnCode=1&Extra=\(raw)&CheckMacValue=\(withIt)")),
+        "\(raw.debugDescription)")
+      // the same bytes as the name of a field, and split over two fields
+      #expect(
+        !client.verifyCheckMacValue(
+          parseEcpayForm("MerchantID=3002607&RtnCode=1&\(raw)=1&CheckMacValue=\(mac)")))
+    }
+    let split = parseEcpayForm("MerchantID=3002607&RtnCode=1&A=%E6%B8&B=%AC&CheckMacValue=\(mac)")
+    #expect(lastParamValue("A", in: split) == "\u{FFFD}")
+    #expect(lastParamValue("B", in: split) == "\u{FFFD}")
+    #expect(!client.verifyCheckMacValue(split))
+    for body in ["%", "=", "&", "&&=&", "CheckMacValue", "CheckMacValue=%", "%=%&%=%"] {
+      #expect(!client.verifyCheckMacValue(parseEcpayForm(body)), "\(body)")
+    }
+  }
+}

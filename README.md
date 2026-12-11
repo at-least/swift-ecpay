@@ -11,24 +11,31 @@ All-in-One payment (全方位金流):
 
 - `EcpayClient.checkoutURL()`: the `AioCheckOut/V5` URL a browser POSTs the checkout form to.
 - `EcpayClient.checkMacValue(_:)`: the `CheckMacValue` of the form's fields, SHA-256 or MD5 as their `EncryptType`
-  says.
+  says. ECPay's stage cashier accepts both.
 - `EcpayClient.verifyCheckMacValue(_:)`: whether a payment callback (`ReturnURL`, `OrderResultURL`) is signed by
-  ECPay.
-- `EcpayClient.queryTradeInfo(merchantTradeNo:now:)`: `QueryTradeInfo/V5`, with the reply's `CheckMacValue`
-  verified.
+  ECPay, always with SHA-256.
+- `EcpayClient.queryTradeInfo(merchantTradeNo:now:)`: `QueryTradeInfo/V5`. The reply's `CheckMacValue` is verified
+  and a reply that names another trade is refused; every field of it is returned, the documented fifteen by name
+  and all of them, such as `SimulatePaid`, in `fields`.
 
-B2C e-invoice (B2C 電子發票, revision 3.0.0), each request and reply AES-128-CBC encrypted as ECPay specifies:
+B2C e-invoice (B2C 電子發票, revision 3.0.0), each request and reply AES-CBC encrypted as ECPay specifies:
 
-- `EcpayClient.issue(_:now:)`: `Issue` (開立發票).
+- `EcpayClient.issue(_:now:)`: `Issue` (開立發票). Its flags (`TaxType`, `Print`, `Donation`, `CarrierType`,
+  `ClearanceMark`, `InvType`, `vat`) are each a type with ECPay's documented values named.
 - `EcpayClient.invalid(_:now:)`: `Invalid` (作廢發票).
-- `EcpayClient.getIssue(relateNumber:now:)`: `GetIssue` (查詢發票) by `RelateNumber`.
+- `EcpayClient.getIssue(_:now:)`: `GetIssue` (查詢發票), by `RelateNumber` or by the invoice's number and date.
+
+`EcpayClient.withPlatformID(_:)` names the platform (特約合作平台商) a merchant's requests are made through.
 
 For a program that stands in for ECPay in its own tests, `EcpayKeys` signs and encrypts as ECPay does:
-`checkMacValue(_:encryptType:)`, `encryptData(json:)` and `decryptData(_:)`.
+`checkMacValue(_:encryptType:)`, `encryptData(json:)` and `decryptData(_:)`. A program that decrypts what an
+untrusted sender chose answers every `decryptData` failure the same way.
 
-Nothing else of ECPay's APIs is here: no logistics, no credit-card actions (`DoAction`), no periodic payments, no
-invoice allowances, no B2B invoices. The package builds no HTML and parses no HTTP request: the caller renders the
-checkout form and decodes the callback's form body.
+Nothing else of ECPay's APIs is here: no builder or HTML for the checkout form, no `QueryPaymentInfo`, no
+credit-card actions (`DoAction`), no periodic payments, no reconciliation downloads, none of the other B2C invoice
+calls (allowances, delayed issue, void with reissue, the lookups), no B2B invoices, no logistics, no ECPG. The
+package parses no HTTP request: the caller renders the checkout form and decodes the callback's form body. Its
+HTTP client is its own, not one the caller passes in.
 
 ## Adding it
 
@@ -77,16 +84,40 @@ func checkoutForm(
   return (action: try client.checkoutURL(), fields: fields)
 }
 
-/// What a ReturnURL handler answers ECPay: `callback` is the decoded fields of the POST body.
-func answerToCallback(client: EcpayClient, callback: [(name: String, value: String)]) -> String {
-  client.verifyCheckMacValue(callback) ? "1|OK" : "0|CheckMacValue"
+/// What the shop wrote down when it made a checkout form.
+struct Order {
+  var tradeNo: String
+  var amount: Int
+  var paid: Bool
+}
+
+/// What a ReturnURL handler answers ECPay. `callback` is the decoded fields of the POST body, `order` finds the
+/// shop's own record of a MerchantTradeNo, and `markPaid` records the payment.
+func answerToCallback(
+  client: EcpayClient, callback: [(name: String, value: String)],
+  order: (String) -> Order?, markPaid: (String) -> Void
+) -> String {
+  func field(_ name: String) -> String? { callback.last { $0.name == name }?.value }
+  // A signature proves ECPay sent the fields, not that they are about this order: the merchant and the amount
+  // are compared with the shop's own record. Every refusal is the same answer, so a forger learns nothing from it.
+  guard client.verifyCheckMacValue(callback),
+    field("MerchantID") == client.merchantID,
+    let tradeNo = field("MerchantTradeNo"), let recorded = order(tradeNo),
+    field("TradeAmt") == String(recorded.amount)
+  else { return "0|Error" }
+  // ECPay repeats a callback until it reads "1|OK": one that comes again changes nothing. `SimulatePaid` is 1
+  // for the test callback ECPay's merchant console sends, which is no payment.
+  if field("RtnCode") == "1", field("SimulatePaid") != "1", !recorded.paid {
+    markPaid(tradeNo)
+  }
+  return "1|OK"
 }
 
 /// Asks ECPay whether the trade is paid and, if so, issues its invoice; the invoice number, or nil while unpaid.
 func invoicePaidTrade(client: EcpayClient, tradeNo: String) async throws -> String? {
   let trade = try await client.queryTradeInfo(merchantTradeNo: tradeNo, now: Date())
   guard trade.tradeStatus == "1", let amount = Int64(trade.tradeAmt) else { return nil }
-  let existing = try await client.getIssue(relateNumber: tradeNo, now: Date())
+  let existing = try await client.getIssue(.relateNumber(tradeNo), now: Date())
   if existing.rtnCode == 1 { return existing.iisNumber }
   let issued = try await client.issue(
     IssueInvoiceInput(
@@ -108,6 +139,10 @@ func invoicePaidTrade(client: EcpayClient, tradeNo: String) async throws -> Stri
   return issued.invoiceNo
 }
 ```
+
+ECPay answers an invoice request it refuses before reading it (a `Timestamp` more than ten minutes off, `Data`
+it cannot decrypt) with status 500, so that failure is `EcpayError.httpStatus` with ECPay's `TransCode` and message
+in its body, not `.transCode`.
 
 Every failure is an `EcpayError`. Its `description` never holds a key, and text ECPay answered with has its
 control characters escaped and is cut at 512 characters, so one error stays one bounded log line.
@@ -132,7 +167,13 @@ request has 30 seconds, an answer is read up to 1 MiB, and a redirect is an erro
 The merchant IDs, HashKeys and HashIVs in this repository (`2000132`, `3002607` and their keys) are the test
 merchants ECPay publishes for its stage environment. They are not secrets and work only against the stage hosts.
 
-The tests never contact ECPay: requests go to a server the test starts on `127.0.0.1`.
+The unit tests never contact ECPay: their requests go to a server the test starts on `127.0.0.1`.
+
+The stage tests (`Tests/EcpayStageTests`) do call ECPay, and only its stage hosts, as those published merchants:
+they issue, read back and void an invoice, have ECPay refuse what it should, query an unknown trade and check the
+signature of ECPay's reply, and POST a signed checkout form to see ECPay's payment page, and the same form with one
+character of its `CheckMacValue` changed to see ECPay refuse it. A run sends about thirty requests and leaves no
+invoice standing.
 
 ## Development
 
@@ -140,7 +181,8 @@ The tests never contact ECPay: requests go to a server the test starts on `127.0
 scripts/gate.sh
 ```
 
-runs the format check, the build with warnings as errors, and the tests.
+runs the format check, the build with warnings as errors, the unit tests, and last the stage tests, which need
+the network. When ECPay's stage hosts cannot be reached the gate fails with a line saying so.
 
 ## License
 

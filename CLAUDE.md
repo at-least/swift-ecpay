@@ -4,14 +4,17 @@ A client for ECPay's All-in-One payment API and B2C e-invoice API. `README.md` i
 
 ## Gate
 
-`scripts/gate.sh`: swift-format's lint with `.swift-format`, `swift build --build-tests` with every warning an error,
-`swift test`. A change is committed when it passes.
+`scripts/gate.sh`, each step under a bound: swift-format's lint with `.swift-format`; `swift build --build-tests`
+with every warning an error; `unit`, the tests of `Tests/EcpayTests`, which reach no host but 127.0.0.1; `stage`,
+the tests of `Tests/EcpayStageTests`, which call ECPay's stage hosts. A change is committed when all four pass.
+When stage cannot be reached the gate fails and says so in a line of its own ("ECPay's stage host was
+unreachable"): the network or ECPay, not the change.
 
 ## The wire
 
 A byte ECPay sees is changed only with a vector that says ECPay expects the new byte: the CheckMacValue preimage
 (.NET's `HttpUtility.UrlEncode`, lowercased), the invoice payload (JSON member order, numbers of an item written
-with a fraction, PHP's `urlencode`, AES-128-CBC with PKCS7, standard base64), the envelope's member order, and the
+with a fraction, PHP's `urlencode`, AES-CBC with PKCS7, standard base64), the envelope's member order, and the
 form body's order. `EcpayError`'s descriptions are read by the programs that log them: their text is held by
 `everyErrorHasItsExactText` and changes only with those programs.
 
@@ -27,19 +30,35 @@ form body's order. `EcpayError`'s descriptions are read by the programs that log
 - A ciphertext ecpay-rs has no vector for is computed with OpenSSL (`openssl enc -aes-128-cbc`) over Python's
   `urllib.parse.quote_plus` with `~` as `%7E`, and such a CheckMacValue with Python's `hashlib` over the documented
   preimage: each the same way that reproduces ECPay's published values.
-- The only credentials anywhere are ECPay's published stage merchants (`2000132`, `3002607`).
+- The only credentials anywhere are ECPay's published stage merchants (`2000132`, `3002607`). A key of another
+  length in a test of AES-192 or AES-256 is made up and is nobody's.
 
-## No test reaches ECPay
+## Unit tests reach no host
 
 - The package never reads the process's environment: a client is given it, and uses only its proxy variables.
-- A test that sends a request starts `FakeECPay` on 127.0.0.1 (`Tests/EcpayTests/FakeECPay.swift`) and makes its
-  client with `testClient` (`Tests/EcpayTests/TestSupport.swift`), whose proxy for every host but a loopback one is a
-  port nothing listens on.
-- `NoTestReachesECPayTests` holds this: a client for ECPay's stage hosts fails without leaving the machine, a
-  request for an ECPay host goes to the proxy, an unusable proxy fails the request, and no test file writes the
-  client's initializer anywhere else.
-- A change to `Sources/Ecpay/Proxy.swift` or to the proxy switch in `Transport.swift` is tried against those tests
-  only with a client whose URLs are not ECPay's: with the guard broken, a `.stage` client reaches ECPay.
+- A unit test that sends a request starts `FakeECPay` on 127.0.0.1 (`Tests/EcpayTests/FakeECPay.swift`) and makes
+  its client with `testClient` (`Tests/EcpayTests/TestSupport.swift`), whose proxy for every host but a loopback
+  one is a port nothing listens on.
+- A unit test that sends never names ECPay's hosts: it sends to the fake's origin, or, to see a request refused or
+  proxied, to a `.invalid` host (`unroutableURLs`), so that a broken proxy rule still reaches nobody.
+- `NoTestReachesECPayTests` holds this: every ECPay URL is proxied by the dead proxy and refused by an unusable one,
+  a client with the dead proxy reaches no host but a loopback one, no unit test file writes the client's
+  initializer anywhere else, and no unit test that sends names ECPay's hosts.
+
+## Stage tests
+
+- `Tests/EcpayStageTests` is the one place that sends to ECPay: to `EcpayURLs.stage`, as the merchants ECPay
+  publishes for stage, with the proxy the process's environment names. Never a production host, never another
+  credential. `theStageTestsReachOnlyTheStageHostsAsThePublishedMerchants` holds it: the clients, the keys and the
+  one call of the transport are in `StageSupport.swift`, no file there names a host, and `Tests/` has no third
+  target.
+- Each test is named for what ECPay's own backend confirms (its signature equals ours, it reads back the bytes
+  we encrypted, the code and message it refuses with). A fact stage showed that differs from ECPay's documents is
+  written where the code relies on it.
+- A run sends about thirty requests, one after another. Every invoice a test issues it voids, also when the test
+  fails; a new test keeps both.
+- A mutation of the transport, the proxy rule or the HTTPS rule is never run against the stage tests: its
+  failure mode is a request sent where it must not go.
 
 ## Public names
 

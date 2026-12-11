@@ -37,5 +37,6 @@ let package = Package(
         .product(name: "NIOHTTP1", package: "swift-nio"),
       ],
       swiftSettings: strict),
+    .testTarget(name: "EcpayStageTests", dependencies: ["Ecpay"], swiftSettings: strict),
   ]
 )

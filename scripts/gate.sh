@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # swift-ecpay's gate: swift-format's lint with the repository's .swift-format, the build with every warning an error
-# (Package.swift's settings), and the tests. Each step one line with its seconds, under a wall-clock bound; a failing
-# step prints its output and the gate stops there.
+# (Package.swift's settings), the unit tests, which reach no host but 127.0.0.1, and last the stage tests, which
+# call ECPay's stage hosts as its published test merchants. Each step one line with its seconds, under a wall-clock
+# bound; a failing step prints its output and the gate stops there.
 set -Eeuo pipefail
 cd "$(dirname "$0")/.."
 PATH=$HOME/.local/share/swiftly/bin:$PATH
@@ -20,16 +21,20 @@ run() {
   if [ "$status" -ne 0 ]; then
     cat "$logs/$step.log"
     [ "$status" -eq 124 ] && echo "gate: $step ran past its bound of $bound"
+    # the text of StageUnreachable (Tests/EcpayStageTests/StageSupport.swift)
+    if grep -q "ECPay's stage host was unreachable" "$logs/$step.log"; then
+      echo "gate: ECPay's stage host was unreachable: the network or ECPay, not a behaviour of this package"
+    fi
     echo "gate: failed at $step"
     exit 1
   fi
   echo "$step: ok in $((SECONDS - start))s"
 }
 
-# swift test exits 0 when no test ran
+# The tests of one target. swift test exits 0 when no test ran.
 tests() {
   local output status=0
-  output=$(swift test --skip-build 2>&1) || status=$?
+  output=$(swift test --skip-build --filter "^$1\." 2>&1) || status=$?
   printf '%s\n' "$output"
   [ "$status" -eq 0 ] || return "$status"
   grep -Eq 'Test run with [1-9][0-9]* tests? in .* passed' <<<"$output" || { echo "no test ran"; return 1; }
@@ -38,6 +43,8 @@ tests() {
 run format 2m "${format[@]}" lint --strict --parallel --recursive Package.swift Sources Tests
 run build 15m swift build --build-tests
 export -f tests
-run test 10m bash -c tests
-tail -n 1 "$logs/test.log"
+run unit 10m bash -c 'tests EcpayTests'
+tail -n 1 "$logs/unit.log"
+run stage 10m bash -c 'tests EcpayStageTests'
+tail -n 1 "$logs/stage.log"
 echo "gate: ok in $((SECONDS - began))s"

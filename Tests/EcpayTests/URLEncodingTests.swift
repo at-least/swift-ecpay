@@ -16,6 +16,9 @@ import Testing
       ("]", "%5d"), ("^", "%5e"), ("`", "%60"), ("{", "%7b"), ("|", "%7c"), ("}", "%7d"),
       ("測", "%e6%b8%ac"), ("k=v", "k%3dv"),
       ("a~b !(*)", "a%7eb+!(*)"),
+      // two, three and four bytes of UTF-8, the last a pair of UTF-16 units in .NET
+      ("é", "%c3%a9"), ("ß~", "%c3%9f%7e"), ("€", "%e2%82%ac"), ("😀", "%f0%9f%98%80"),
+      ("a😀é 測", "a%f0%9f%98%80%c3%a9+%e6%b8%ac"), ("\u{10FFFF}", "%f4%8f%bf%bf"),
     ]
     for (input, want) in vectors {
       #expect(dotNetURLEncode(input) == want, "\(input)")

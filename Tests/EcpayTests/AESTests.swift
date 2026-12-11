@@ -82,6 +82,42 @@ private func rawBlock(_ block: [UInt8]) throws -> String {
     }
   }
 
+  // OpenSSL's `enc -aes-192-cbc` and `-aes-256-cbc` over Python's quote_plus with `~` as %7E.
+  @Test func aKeyOf24Or32BytesEncryptsWithAES192OrAES256() throws {
+    let iv = "B123456789012345"
+    let vectors: [(key: String, json: String, cipher: String)] = [
+      (
+        "A12345678901234567890123", #"{"Name":"Test","ID":"A123456789"}"#,
+        "b0Q9CrLWdvQGkOTiPYcorxTqOyuYGfk+FMwXyaRAg2QJL54SjpTDMGVo/yHi8FxkHrStatDz1ZZFO+g2D2wLMw=="
+      ),
+      (
+        "A12345678901234567890123", #"{"Reason":"a~b c","ItemName":"測 試"}"#,
+        "up+heHtGG/M3nlTlxoDvU/kbBWDMs+Utpx7ke1QVrRGCkY7qeLnygf72hDQT4mzouUBWoVAuizipNtI5QuMOt8cWG8pyC2dFCCNW3TsWRas="
+      ),
+      (
+        "A12345678901234567890123", #"{"N":"1234567890"}"#,
+        "UiJYJBLxtfVghOvnm5u540agClIn1EgK5mDvfrQixfvbXdE1w806hmfdm1B/+xwX"
+      ),
+      (
+        "A1234567890123456789012345678901", #"{"Name":"Test","ID":"A123456789"}"#,
+        "Bt8cjVU4ZeBDAAeVW/lYXpsemCFkR68UgrJQzDqhNjlIVpZtQEXnWZGew5V/MB8cbmplqdPzA7yDaiF3WRh9TQ=="
+      ),
+      (
+        "A1234567890123456789012345678901", #"{"Reason":"a~b c","ItemName":"測 試"}"#,
+        "XXfRnhYniZjKEu+rvTw/H+pdPnYpvgp/4h/3fXVI1H+72r4saQxKVQdtZMZvugCZK/nZIAxa2DBVc0tAZiIgMkoAY7ak6L7hWQThSk4ZfCI="
+      ),
+      (
+        "A1234567890123456789012345678901", #"{"N":"1234567890"}"#,
+        "xct0H51k+L0OhuHdTJ9oAcQJKiPBAkQhWS+EU+X3rlUT95W/A55OYKoJKWwGXpKj"
+      ),
+    ]
+    for vector in vectors {
+      let keys = try EcpayKeys(key: vector.key, iv: iv)
+      #expect(try keys.encryptData(json: vector.json) == vector.cipher, "\(vector.json)")
+      #expect(try keys.decryptData(vector.cipher) == vector.json, "\(vector.json)")
+    }
+  }
+
   // ecpay-rs tests/aes_vectors.rs: test_encrypt_data_no_html_escape.
   @Test func theInvoicePayloadKeepsAngleBracketsAndAmpersandsAsTheyAre() throws {
     let cipher = try ecpayEncryptJSONText(

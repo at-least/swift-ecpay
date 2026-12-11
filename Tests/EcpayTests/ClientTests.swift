@@ -34,6 +34,17 @@ import Testing
         try testClient(urls: EcpayURLs(payment: base)).checkoutURL()
           == "https://payment.ecpay.com.tw/Cashier/AioCheckOut/V5")
     }
+    // One rule joins every endpoint: whatever the base, the form and the calls share a root.
+    for base in ["https://x.example/Cashier//", "https://x.example", "https://x.example/"] {
+      let checkout = try testClient(urls: EcpayURLs(payment: base)).checkoutURL()
+      let query = joinEcpayURL(base, action: "QueryTradeInfo/V5")
+      #expect(checkout.hasSuffix("/AioCheckOut/V5"))
+      #expect(
+        checkout.dropLast("AioCheckOut/V5".count) == query.dropLast("QueryTradeInfo/V5".count))
+    }
+    #expect(
+      try testClient(urls: EcpayURLs(payment: "https://x.example/Cashier//")).checkoutURL()
+        == "https://x.example/Cashier//AioCheckOut/V5")
     #expect(
       try testClient(urls: .stage).checkoutURL()
         == "https://payment-stage.ecpay.com.tw/Cashier/AioCheckOut/V5")
@@ -114,6 +125,12 @@ import Testing
       "HTTPS", "http://127.0.0.1:80@evil.com/x", "http://localhost:443@evil.com/x",
       "http://[::1]:80@evil.com/", "http://localhost@evil.com:80/", "http://127.0.0.1%40evil.com/",
       "http://127.0.0.1\\@evil.com/",
+      // an `@` with a combining scalar after it is one Character that is not "@"
+      "http://localhost:80@\u{FE0F}evil.com/", "http://127.0.0.1@\u{301}evil.com/",
+      "http://[::1]evil.com/", "http://[::1].evil.com/", "http://[::1]:80evil.com/",
+      "http://[::1", "http://[localhost]/", "http://::1/", "http://127.0.0.1:80:80/",
+      "http://localhost:8a/", "http://localhost\u{FE0F}/", "http://127.0.0.1\u{301}/",
+      "http:///x", "http://:80/",
     ] {
       let want = EcpayError.validation(
         "refusing to send signed payload over a non-https URL: \(refused) (use https; http is allowed only for loopback hosts: 127.0.0.1, localhost, ::1)"
@@ -180,7 +197,7 @@ import Testing
         try await unkeyed.invalid(InvalidInvoiceInput(), now: fixedNow)
       }
       await #expect(throws: invoiceKeysMissing) {
-        try await unkeyed.getIssue(relateNumber: "o1", now: fixedNow)
+        try await unkeyed.getIssue(.relateNumber("o1"), now: fixedNow)
       }
       #expect(fake.received.isEmpty)
     }
@@ -198,7 +215,7 @@ import Testing
       try await noURLs.issue(IssueInvoiceInput(), now: fixedNow)
     }
     await #expect(throws: invoiceURLMissing) {
-      try await noURLs.getIssue(relateNumber: "o1", now: fixedNow)
+      try await noURLs.getIssue(.relateNumber("o1"), now: fixedNow)
     }
     #expect(!invoiceURLMissing.description.contains("ecpay.com.tw"))
   }
@@ -278,6 +295,13 @@ import Testing
         service: .invoice, status: 502, body: String(repeating: "x", count: 100_000)
       )
       .description.utf8.count < 700)
+    #expect(
+      EcpayError.transCode(code: 910, message: String(repeating: "a", count: 600)).description
+        == "ecpay TransCode error: code=910 msg=\(String(repeating: "a", count: 512))… (truncated; 600 bytes total)"
+    )
+    #expect(
+      EcpayError.notAnEnvelope(body: #"{"a":"b\c"}"#).description
+        == #"ecpay: body is not an AES-JSON envelope: "{\"a\":\"b\\c\"}""#)
   }
 
   @Test func everyErrorHasItsExactText() {
@@ -303,6 +327,10 @@ import Testing
       (.transCode(code: 0, message: "m"), "ecpay TransCode error: code=0 msg=m"),
       (.notAnEnvelope(body: "b"), #"ecpay: body is not an AES-JSON envelope: "b""#),
       (.checkMacValueMismatch, "ecpay: CheckMacValue is error!"),
+      (
+        .replyForAnotherTrade(asked: "a", answered: "b\n"),
+        #"ecpay: asked about MerchantTradeNo "a", the signed reply is about "b\n""#
+      ),
       (.unsupportedEncryptType(2), "unsupported EncryptType: 2"),
       (.aesKeySize(5), "crypto/aes: invalid key size 5"),
       (.invalidIVLength(got: 5, want: 16), "invalid IV length: 5 (must be 16)"),

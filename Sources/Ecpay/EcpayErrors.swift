@@ -15,6 +15,8 @@ public enum EcpayError: Error, Equatable, Sendable, CustomStringConvertible {
   case transCode(code: Int64, message: String)
   case notAnEnvelope(body: String)
   case checkMacValueMismatch
+  /// A QueryTradeInfo reply ECPay signed, about another trade than the one asked for.
+  case replyForAnotherTrade(asked: String, answered: String)
   case unsupportedEncryptType(Int64)
   case aesKeySize(Int)
   case invalidIVLength(got: Int, want: Int)
@@ -43,7 +45,8 @@ public enum EcpayError: Error, Equatable, Sendable, CustomStringConvertible {
     case .transportUnreachable, .httpStatus, .httpStatusBodyReadFailed:
       true
     case .validation, .api, .responseTooLarge, .transCode, .notAnEnvelope,
-      .checkMacValueMismatch, .unsupportedEncryptType, .aesKeySize, .invalidIVLength,
+      .checkMacValueMismatch, .replyForAnotherTrade, .unsupportedEncryptType, .aesKeySize,
+      .invalidIVLength,
       .invalidCiphertextLength, .invalidPKCS7Padding, .invalidBase64, .invalidDecryptedUTF8,
       .invalidURLEscape, .invalidJSON, .invalidWireFloat, .cryptoFailure, .bodyReadFailed:
       false
@@ -72,6 +75,8 @@ public enum EcpayError: Error, Equatable, Sendable, CustomStringConvertible {
       "ecpay: body is not an AES-JSON envelope: \(bodyExcerpt(body))"
     case .checkMacValueMismatch:
       "ecpay: CheckMacValue is error!"
+    case .replyForAnotherTrade(let asked, let answered):
+      "ecpay: asked about MerchantTradeNo \(bodyExcerpt(asked)), the signed reply is about \(bodyExcerpt(answered))"
     case .unsupportedEncryptType(let n):
       "unsupported EncryptType: \(n)"
     case .aesKeySize(let size):

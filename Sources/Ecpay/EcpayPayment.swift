@@ -1,5 +1,6 @@
 import Foundation
 
+/// A QueryTradeInfo reply whose `CheckMacValue` verified.
 public struct QueryTradeInfoOutput: Equatable, Sendable {
   public var merchantID: String
   public var merchantTradeNo: String
@@ -13,12 +14,18 @@ public struct QueryTradeInfoOutput: Equatable, Sendable {
   public var paymentTypeChargeFee: String
   /// `yyyy/MM/dd HH:mm:ss` in Taipei.
   public var tradeDate: String
-  /// `"0"` unpaid, `"1"` paid, `"10200047"` unknown MerchantTradeNo.
+  /// `"0"` not paid yet, `"1"` paid, and ECPay's document adds `"10200095"` for a payment that failed. For a
+  /// `MerchantTradeNo` ECPay does not know, stage answers `"10200047"` with the request's own `MerchantID` and
+  /// `MerchantTradeNo`, amounts of `0`, every date and `TradeNo` empty, and no `StoreID` or `CustomField` at all.
   public var tradeStatus: String
   public var customField1: String
   public var customField2: String
   public var customField3: String
   public var customField4: String
+  /// Every field of the reply but its `CheckMacValue`, decoded, in the order ECPay sent them: the fifteen above
+  /// and whatever else the payment method adds (`SimulatePaid`, a card's or a store code's own fields). Of a
+  /// repeated name only its last value is here, the one that was verified.
+  public var fields: [(name: String, value: String)]
 
   public init(
     merchantID: String = "",
@@ -35,7 +42,8 @@ public struct QueryTradeInfoOutput: Equatable, Sendable {
     customField1: String = "",
     customField2: String = "",
     customField3: String = "",
-    customField4: String = ""
+    customField4: String = "",
+    fields: [(name: String, value: String)] = []
   ) {
     self.merchantID = merchantID
     self.merchantTradeNo = merchantTradeNo
@@ -52,13 +60,32 @@ public struct QueryTradeInfoOutput: Equatable, Sendable {
     self.customField2 = customField2
     self.customField3 = customField3
     self.customField4 = customField4
+    self.fields = fields
+  }
+
+  /// The last value of the field `name`, nil when the reply has none.
+  public func field(_ name: String) -> String? {
+    lastParamValue(name, in: fields)
+  }
+
+  public static func == (a: Self, b: Self) -> Bool {
+    a.merchantID == b.merchantID && a.merchantTradeNo == b.merchantTradeNo
+      && a.storeID == b.storeID && a.tradeNo == b.tradeNo && a.tradeAmt == b.tradeAmt
+      && a.paymentDate == b.paymentDate && a.paymentType == b.paymentType
+      && a.handlingCharge == b.handlingCharge
+      && a.paymentTypeChargeFee == b.paymentTypeChargeFee && a.tradeDate == b.tradeDate
+      && a.tradeStatus == b.tradeStatus && a.customField1 == b.customField1
+      && a.customField2 == b.customField2 && a.customField3 == b.customField3
+      && a.customField4 == b.customField4
+      && a.fields.elementsEqual(b.fields) { $0.name == $1.name && $0.value == $1.value }
   }
 }
 
 extension EcpayClient {
   /// Asks ECPay for the state of the trade `merchantTradeNo`, sending `now` as the request's `TimeStamp`. The
-  /// reply's `CheckMacValue` is verified over the fields as received; a reply that fails it throws
-  /// `.checkMacValueMismatch` and none of it is returned.
+  /// reply's `CheckMacValue` is verified with SHA-256 over the fields as received, whatever `EncryptType` the
+  /// reply names; a reply that fails it throws `.checkMacValueMismatch` and none of it is returned. A verified
+  /// reply that names another `MerchantTradeNo` throws `.replyForAnotherTrade`; one that names none is returned.
   public func queryTradeInfo(
     merchantTradeNo: String, now: Date
   ) async throws(EcpayError) -> QueryTradeInfoOutput {
@@ -69,18 +96,33 @@ extension EcpayClient {
       // "langth" is the official SDK's own spelling of this message.
       throw .validation("MerchantTradeNo max langth is 20.")
     }
-    let params: [(name: String, value: String)] = [
+    var params: [(name: String, value: String)] = [
       (name: "MerchantID", value: merchantID),
       (name: "MerchantTradeNo", value: merchantTradeNo),
       (name: "TimeStamp", value: String(unixSeconds(now))),
     ]
+    if !platformID.isEmpty {
+      params.append((name: "PlatformID", value: platformID))
+    }
+    params.append((name: "CheckMacValue", value: try checkMacValue(params)))
     let base = try paymentBaseURL()
-    let reply = try await postSigned(
+    let body = try await postForm(
       endpoint: joinEcpayURL(base, action: "QueryTradeInfo/V5"), params: params)
+    let reply = parseEcpayForm(decodeLossyUTF8(body))
+    let keys = try requirePaymentKeys()
+    guard let got = lastParamValue("CheckMacValue", in: reply),
+      verifyMac(got: got, params: reply, hashKey: keys.key, hashIV: keys.iv)
+    else {
+      throw .checkMacValueMismatch
+    }
     func field(_ name: String) -> String { lastParamValue(name, in: reply) ?? "" }
+    let answered = field("MerchantTradeNo")
+    guard answered.isEmpty || answered == merchantTradeNo else {
+      throw .replyForAnotherTrade(asked: merchantTradeNo, answered: answered)
+    }
     return QueryTradeInfoOutput(
       merchantID: field("MerchantID"),
-      merchantTradeNo: field("MerchantTradeNo"),
+      merchantTradeNo: answered,
       storeID: field("StoreID"),
       tradeNo: field("TradeNo"),
       tradeAmt: field("TradeAmt"),
@@ -93,28 +135,7 @@ extension EcpayClient {
       customField1: field("CustomField1"),
       customField2: field("CustomField2"),
       customField3: field("CustomField3"),
-      customField4: field("CustomField4"))
-  }
-
-  private func postSigned(
-    endpoint: String, params: [(name: String, value: String)]
-  ) async throws(EcpayError) -> [(name: String, value: String)] {
-    let encryptType = try parseEncryptType(from: params)
-    let mac = try checkMacValue(params)
-    var signed = params
-    signed.append((name: "CheckMacValue", value: mac))
-    let body = try await postForm(service: .payment, endpoint: endpoint, params: signed)
-    let reply = parseEcpayForm(decodeLossyUTF8(body))
-    guard let got = lastParamValue("CheckMacValue", in: reply), !got.isEmpty else {
-      throw .checkMacValueMismatch
-    }
-    let keys = try requirePaymentKeys()
-    guard
-      verifyMac(
-        got: got, params: reply, hashKey: keys.key, hashIV: keys.iv, encryptType: encryptType)
-    else {
-      throw .checkMacValueMismatch
-    }
-    return reply
+      customField4: field("CustomField4"),
+      fields: reply.filter { $0.name != "CheckMacValue" })
   }
 }

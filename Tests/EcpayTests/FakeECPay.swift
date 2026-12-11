@@ -26,6 +26,10 @@ struct FakeAnswer: Sendable {
   var declaresLength: Bool
   /// True sends the head and then nothing: the body never comes and the connection stays open.
   var stallsBeforeBody: Bool
+  /// True sends nothing at all, not even the head, and keeps the connection open.
+  var stallsBeforeHead = false
+  /// True sends the body as HTTP/1.0 does, with neither a length nor chunks: it ends where the connection closes.
+  var endsBodyByClosing = false
 
   init(
     status: Int = 200, headers: [(name: String, value: String)] = [], body: String = "",
@@ -142,6 +146,9 @@ private final class FakeHandler: ChannelInboundHandler {
         headers.add(name: header.name, value: header.value)
       }
       let bytes = answer.body
+      if answer.stallsBeforeHead {
+        return
+      }
       if answer.stallsBeforeBody {
         let stalledHead = HTTPResponseHead(
           version: .http1_1, status: HTTPResponseStatus(statusCode: answer.status),
@@ -149,13 +156,13 @@ private final class FakeHandler: ChannelInboundHandler {
         context.writeAndFlush(wrapOutboundOut(.head(stalledHead)), promise: nil)
         return
       }
-      if answer.declaresLength {
+      if answer.declaresLength && !answer.endsBodyByClosing {
         headers.add(name: "Content-Length", value: String(bytes.count))
       }
       headers.add(name: "Connection", value: "close")
       let responseHead = HTTPResponseHead(
-        version: .http1_1, status: HTTPResponseStatus(statusCode: answer.status),
-        headers: headers)
+        version: answer.endsBodyByClosing ? .http1_0 : .http1_1,
+        status: HTTPResponseStatus(statusCode: answer.status), headers: headers)
       context.write(wrapOutboundOut(.head(responseHead)), promise: nil)
       context.write(
         wrapOutboundOut(.body(.byteBuffer(ByteBuffer(bytes: bytes)))), promise: nil)

@@ -43,16 +43,18 @@ func checkMacValueFor(
   }
 }
 
+/// Whether `got` is the SHA-256 `CheckMacValue` of `params`, in either letter case. Never MD5: what ECPay sends
+/// this package (a callback, a QueryTradeInfo reply) is signed with SHA-256, and a sender does not get to choose
+/// a weaker hash by naming one.
 func verifyMac(
   got: String,
   params: [(name: String, value: String)],
   hashKey: String,
-  hashIV: String,
-  encryptType: EcpayEncryptType
+  hashIV: String
 ) -> Bool {
   guard !got.isEmpty else { return false }
   let want = checkMacValueFor(
-    params: params, hashKey: hashKey, hashIV: hashIV, encryptType: encryptType)
+    params: params, hashKey: hashKey, hashIV: hashIV, encryptType: .sha256)
   // Uppercase ASCII letters only: full Unicode uppercasing would expand ligatures such as U+FB00
   // ("ﬀ") into "FF" and accept a forged CheckMacValue.
   let gotASCIIUpper: [UInt8] = got.utf8.map { byte in
@@ -264,7 +266,7 @@ private func uppercaseHex(_ digest: some Sequence<UInt8>) -> String {
   return String(decoding: out, as: UTF8.self)
 }
 
-private func constantTimeEqual(_ a: [UInt8], _ b: [UInt8]) -> Bool {
+func constantTimeEqual(_ a: [UInt8], _ b: [UInt8]) -> Bool {
   guard a.count == b.count else { return false }
   var diff: UInt8 = 0
   for i in a.indices {

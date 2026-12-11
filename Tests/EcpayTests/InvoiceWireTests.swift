@@ -77,11 +77,16 @@ let getIssueCiphertext =
         == #"{"MerchantID":"2000132","InvoiceNo":"AB12345678","InvoiceDate":"2024-01-02","Reason":"註銷訂單"}"#
     )
     #expect(
-      text(getIssueWireJSON(merchantID: "2000132", relateNumber: "o1"))
+      text(getIssueWireJSON(merchantID: "2000132", query: .relateNumber("o1")))
         == #"{"MerchantID":"2000132","RelateNumber":"o1"}"#)
     #expect(
-      text(getIssueWireJSON(merchantID: "2000132", relateNumber: ""))
+      text(getIssueWireJSON(merchantID: "2000132", query: .relateNumber("")))
         == #"{"MerchantID":"2000132"}"#)
+    #expect(
+      text(
+        getIssueWireJSON(
+          merchantID: "2000132", query: .invoice(no: "AB12345678", date: "2024-01-02")))
+        == #"{"MerchantID":"2000132","InvoiceNo":"AB12345678","InvoiceDate":"2024-01-02"}"#)
   }
 
   // ecpay-rs tests/float_wire.rs: integral_values_carry_the_trailing_zero,
@@ -131,6 +136,47 @@ let getIssueCiphertext =
       throws: EcpayError.invalidWireFloat("non-finite float nan cannot be serialized to JSON")
     ) {
       try EcpayInvoiceItem(itemPrice: .nan).jsonValue()
+    }
+  }
+
+  // ecpay-rs tests/wire_enum.rs: as_str_tables_are_pinned, the invoice values this package names.
+  @Test func theNamedFlagsAreECPaysValues() {
+    #expect(EcpayTaxType.dutiable.rawValue == "1")
+    #expect(EcpayTaxType.zeroRate.rawValue == "2")
+    #expect(EcpayTaxType.free.rawValue == "3")
+    #expect(EcpayTaxType.specialDutiable.rawValue == "4")
+    #expect(EcpayTaxType.mixed.rawValue == "9")
+    #expect(EcpayDonation.no.rawValue == "0")
+    #expect(EcpayDonation.yes.rawValue == "1")
+    #expect(EcpayPrintMark.no.rawValue == "0")
+    #expect(EcpayPrintMark.yes.rawValue == "1")
+    #expect(EcpayCarrierType.ecpay.rawValue == "1")
+    #expect(EcpayCarrierType.citizenCertificate.rawValue == "2")
+    #expect(EcpayCarrierType.mobileBarcode.rawValue == "3")
+    #expect(EcpayClearanceMark.notViaCustoms.rawValue == "1")
+    #expect(EcpayClearanceMark.viaCustoms.rawValue == "2")
+    #expect(EcpayInvType.general.rawValue == "07")
+    #expect(EcpayInvType.special.rawValue == "08")
+    #expect(EcpayVat.taxExcluded.rawValue == "0")
+    #expect(EcpayVat.taxIncluded.rawValue == "1")
+    #expect(EcpayTaxType.unset.rawValue.isEmpty)
+    #expect(EcpayClearanceMark.unset.rawValue.isEmpty)
+    #expect(EcpayTaxType(rawValue: "9") == .mixed)
+  }
+
+  @Test func aFlagIsWrittenIntoThePayloadAsItIsEvenWhenECPayDoesNotDocumentIt() throws {
+    let input = IssueInvoiceInput(
+      clearanceMark: .viaCustoms, print: EcpayPrintMark(rawValue: "x\"1"),
+      donation: EcpayDonation(rawValue: "2"), carrierType: EcpayCarrierType(rawValue: "9"),
+      taxType: .zeroRate,
+      items: [EcpayInvoiceItem(itemTaxType: EcpayTaxType(rawValue: "7"))],
+      invType: EcpayInvType(rawValue: "0 8"), vat: .taxExcluded)
+    let json = text(try input.wireJSON(merchantID: "2000132"))
+    for member in [
+      #""ClearanceMark":"2""#, #""Print":"x\"1""#, #""Donation":"2""#, #""CarrierType":"9""#,
+      #""TaxType":"2""#, #""ItemTaxType":"7""#, #""InvType":"0 8""#, #""vat":"0""#,
+    ] {
+      #expect(json.contains(member), "\(member) in \(json)")
     }
   }
 

@@ -1,14 +1,26 @@
 import Foundation
 
 // The flags of an invoice are each a type of their own, so one cannot be passed where another belongs. Each
-// names only some of the values ECPay documents; `init(rawValue:)` writes any other.
+// names the values ECPay documents; `init(rawValue:)` writes any other as it is, for ECPay to judge.
+
+/// `TaxType` (課稅類別).
 public struct EcpayTaxType: RawRepresentable, Equatable, Sendable {
   public let rawValue: String
   public init(rawValue: String) { self.rawValue = rawValue }
   public static let unset = Self(rawValue: "")
+  /// 應稅
   public static let dutiable = Self(rawValue: "1")
+  /// 零稅率: ECPay then requires `ClearanceMark`.
+  public static let zeroRate = Self(rawValue: "2")
+  /// 免稅
+  public static let free = Self(rawValue: "3")
+  /// 應稅(特種稅率)
+  public static let specialDutiable = Self(rawValue: "4")
+  /// 應稅與免稅混合: each item then carries its own `ItemTaxType`.
+  public static let mixed = Self(rawValue: "9")
 }
 
+/// `Donation` (捐贈註記).
 public struct EcpayDonation: RawRepresentable, Equatable, Sendable {
   public let rawValue: String
   public init(rawValue: String) { self.rawValue = rawValue }
@@ -17,6 +29,7 @@ public struct EcpayDonation: RawRepresentable, Equatable, Sendable {
   public static let yes = Self(rawValue: "1")
 }
 
+/// `Print` (列印註記).
 public struct EcpayPrintMark: RawRepresentable, Equatable, Sendable {
   public let rawValue: String
   public init(rawValue: String) { self.rawValue = rawValue }
@@ -25,24 +38,47 @@ public struct EcpayPrintMark: RawRepresentable, Equatable, Sendable {
   public static let yes = Self(rawValue: "1")
 }
 
+/// `CarrierType` (載具類別); `unset` is an invoice with no carrier.
 public struct EcpayCarrierType: RawRepresentable, Equatable, Sendable {
   public let rawValue: String
   public init(rawValue: String) { self.rawValue = rawValue }
   public static let unset = Self(rawValue: "")
+  /// 綠界電子發票載具
   public static let ecpay = Self(rawValue: "1")
+  /// 自然人憑證, its number in `CarrierNum`.
+  public static let citizenCertificate = Self(rawValue: "2")
+  /// 手機條碼, its code in `CarrierNum`.
+  public static let mobileBarcode = Self(rawValue: "3")
 }
 
+/// `ClearanceMark` (通關方式), which ECPay requires of a zero-rated invoice.
+public struct EcpayClearanceMark: RawRepresentable, Equatable, Sendable {
+  public let rawValue: String
+  public init(rawValue: String) { self.rawValue = rawValue }
+  public static let unset = Self(rawValue: "")
+  /// 非經海關出口
+  public static let notViaCustoms = Self(rawValue: "1")
+  /// 經海關出口
+  public static let viaCustoms = Self(rawValue: "2")
+}
+
+/// `InvType` (字軌類別).
 public struct EcpayInvType: RawRepresentable, Equatable, Sendable {
   public let rawValue: String
   public init(rawValue: String) { self.rawValue = rawValue }
   public static let unset = Self(rawValue: "")
+  /// 一般稅額
   public static let general = Self(rawValue: "07")
+  /// 特種稅額
+  public static let special = Self(rawValue: "08")
 }
 
+/// `vat` (商品單價是否含稅).
 public struct EcpayVat: RawRepresentable, Equatable, Sendable {
   public let rawValue: String
   public init(rawValue: String) { self.rawValue = rawValue }
   public static let unset = Self(rawValue: "")
+  public static let taxExcluded = Self(rawValue: "0")
   public static let taxIncluded = Self(rawValue: "1")
 }
 
@@ -103,7 +139,7 @@ public struct IssueInvoiceInput: Equatable, Sendable {
   public var customerAddr: String
   public var customerPhone: String
   public var customerEmail: String
-  public var clearanceMark: String
+  public var clearanceMark: EcpayClearanceMark
   public var print: EcpayPrintMark
   public var donation: EcpayDonation
   public var loveCode: String
@@ -130,7 +166,7 @@ public struct IssueInvoiceInput: Equatable, Sendable {
     customerAddr: String = "",
     customerPhone: String = "",
     customerEmail: String = "",
-    clearanceMark: String = "",
+    clearanceMark: EcpayClearanceMark = .unset,
     print: EcpayPrintMark = .unset,
     donation: EcpayDonation = .unset,
     loveCode: String = "",
@@ -187,7 +223,7 @@ public struct IssueInvoiceInput: Equatable, Sendable {
       .init("CustomerAddr", .string(customerAddr)),
       .init("CustomerPhone", .string(customerPhone)),
       .init("CustomerEmail", .string(customerEmail)),
-      .init("ClearanceMark", .string(clearanceMark)),
+      .init("ClearanceMark", .string(clearanceMark.rawValue)),
       .init("Print", .string(print.rawValue)),
       .init("Donation", .string(donation.rawValue)),
       .init("LoveCode", .string(loveCode)),
@@ -430,13 +466,25 @@ public struct GetIssueInvoiceOutput: Equatable, Sendable {
   }
 }
 
-/// The payload of a `GetIssue` by `RelateNumber`. `InvoiceNo` and `InvoiceDate` are left out, not sent empty:
-/// ECPay chooses how to look the invoice up by which members are present, and with an empty `InvoiceNo` beside
-/// it a `RelateNumber` finds nothing.
-func getIssueWireJSON(merchantID: String, relateNumber: String) -> JSONValue {
+/// How `GetIssue` finds its invoice. ECPay chooses the mode by which members the payload has, and answers
+/// "no such invoice" when a member of the other mode rides along, even empty: each case sends only its own.
+public enum GetIssueQuery: Equatable, Sendable {
+  /// By the `RelateNumber` it was issued with.
+  case relateNumber(String)
+  /// By its number and the day it was issued, `yyyy-MM-dd`: the first ten characters of `Issue`'s `InvoiceDate`.
+  case invoice(no: String, date: String)
+}
+
+func getIssueWireJSON(merchantID: String, query: GetIssueQuery) -> JSONValue {
   var members: [JSONValue.Member] = [.init("MerchantID", .string(merchantID))]
-  if !relateNumber.isEmpty {
-    members.append(.init("RelateNumber", .string(relateNumber)))
+  switch query {
+  case .relateNumber(let relateNumber):
+    if !relateNumber.isEmpty {
+      members.append(.init("RelateNumber", .string(relateNumber)))
+    }
+  case .invoice(let no, let date):
+    members.append(.init("InvoiceNo", .string(no)))
+    members.append(.init("InvoiceDate", .string(date)))
   }
   return .object(members)
 }
@@ -473,12 +521,12 @@ extension EcpayClient {
     return output
   }
 
-  /// Looks a B2C invoice up by `relateNumber` (查詢發票). The reply's `RtnCode` is returned, not checked: "no
-  /// such invoice" is an answer, not a failure.
+  /// Looks a B2C invoice up (查詢發票). The reply's `RtnCode` is returned, not checked: "no such invoice" (2) is
+  /// an answer, not a failure.
   public func getIssue(
-    relateNumber: String, now: Date
+    _ query: GetIssueQuery, now: Date
   ) async throws(EcpayError) -> GetIssueInvoiceOutput {
-    let payload = getIssueWireJSON(merchantID: merchantID, relateNumber: relateNumber)
+    let payload = getIssueWireJSON(merchantID: merchantID, query: query)
     let reply = try await callInvoiceAPI(action: "GetIssue", payload: payload, now: now)
     return try decodeGetIssueOutput(reply)
   }

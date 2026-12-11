@@ -50,6 +50,10 @@ public struct EcpayKeys: Equatable, Sendable, CustomStringConvertible, CustomDeb
   }
 
   /// Decrypts the `Data` field of an invoice request or reply into the JSON text it carries.
+  ///
+  /// The error says which step failed (base64, length, padding, UTF-8, JSON). A program that decrypts what an
+  /// untrusted sender chose must answer every failure the same way: told apart, the padding failure alone lets
+  /// the sender decrypt a ciphertext one guess at a time.
   public func decryptData(_ ciphertext: String) throws(EcpayError) -> String {
     try ecpayDecryptJSON(ciphertext, key: Array(key.utf8), iv: Array(iv.utf8)).json
   }
@@ -81,45 +85,68 @@ public struct EcpayURLs: Equatable, Sendable {
 }
 
 /// Refuses a URL a signed or encrypted request must not go to: anything but `https://`, except `http://` to a
-/// loopback host (`localhost`, `127.0.0.1`, `::1`). An authority with userinfo is refused even when it looks like
-/// loopback: the host a client dials is the one after the `@`.
+/// loopback host (`localhost`, `127.0.0.1`, `::1`). The host is read twice and both readings must be loopback:
+/// from the text byte by byte (no userinfo, nothing after a bracketed address but a port), and from the URL as
+/// Foundation parses it, which is the host the request is dialed to.
 func ensureEcpayHTTPS(_ urlString: String) throws(EcpayError) {
   let lowerPrefix = urlString.prefix(8).lowercased()
   if lowerPrefix.hasPrefix("https://") {
     return
   }
-  if lowerPrefix.hasPrefix("http://") {
-    let rest = String(urlString.dropFirst(7))
-    let authorityEnd =
-      rest.firstIndex(where: { $0 == "/" || $0 == "?" || $0 == "#" }) ?? rest.endIndex
-    let authority = String(rest[..<authorityEnd])
-    if !authority.contains("@") {
-      let host: String
-      if authority.hasPrefix("[") {
-        let inner = authority.dropFirst()
-        if let close = inner.firstIndex(of: "]") {
-          host = String(inner[..<close])
-        } else {
-          host = String(inner)
-        }
-      } else if let colon = authority.lastIndex(of: ":") {
-        host = String(authority[..<colon])
-      } else {
-        host = authority
-      }
-      switch host.lowercased() {
-      case "localhost", "127.0.0.1", "::1":
-        return
-      default:
-        break
-      }
-    }
+  if lowerPrefix.hasPrefix("http://"), let host = loopbackHost(ofHTTP: urlString),
+    let parsed = URL(string: urlString), parsed.user == nil, parsed.password == nil,
+    let dialed = parsed.host.map({ asciiLowercased($0.utf8) }),
+    dialed.elementsEqual(host.utf8) || dialed.elementsEqual(("[" + host + "]").utf8)
+  {
+    return
   }
   throw .validation(
     "refusing to send signed payload over a non-https URL: \(urlString) (use https; http is allowed only for loopback hosts: 127.0.0.1, localhost, ::1)"
   )
 }
 
+/// The lowercased host of an `http://` URL's text when it is a loopback one and the authority is nothing but
+/// that host and an optional port of digits. Bytes are compared, never Characters: an `@` followed by a combining
+/// scalar is one Character that is not "@".
+private func loopbackHost(ofHTTP urlString: String) -> String? {
+  let rest = urlString.utf8.dropFirst(7)
+  let authority = Array(
+    rest.prefix { $0 != UInt8(ascii: "/") && $0 != UInt8(ascii: "?") && $0 != UInt8(ascii: "#") })
+  let hostBytes: ArraySlice<UInt8>
+  let port: ArraySlice<UInt8>
+  if authority.first == UInt8(ascii: "[") {
+    guard let close = authority.firstIndex(of: UInt8(ascii: "]")) else { return nil }
+    hostBytes = authority[1..<close]
+    port = authority[(close + 1)...]
+  } else if let colon = authority.firstIndex(of: UInt8(ascii: ":")) {
+    hostBytes = authority[..<colon]
+    port = authority[colon...]
+  } else {
+    hostBytes = authority[...]
+    port = []
+  }
+  if let colon = port.first {
+    guard colon == UInt8(ascii: ":"),
+      port.dropFirst().allSatisfy({ $0 >= UInt8(ascii: "0") && $0 <= UInt8(ascii: "9") })
+    else { return nil }
+  }
+  let host = String(decoding: asciiLowercased(hostBytes), as: UTF8.self)
+  let bracketed = authority.first == UInt8(ascii: "[")
+  if host.utf8.elementsEqual("::1".utf8) {
+    return bracketed ? host : nil
+  }
+  if host.utf8.elementsEqual("localhost".utf8) || host.utf8.elementsEqual("127.0.0.1".utf8) {
+    return bracketed ? nil : host
+  }
+  return nil
+}
+
+private func asciiLowercased(_ bytes: some Sequence<UInt8>) -> [UInt8] {
+  bytes.map { $0 >= UInt8(ascii: "A") && $0 <= UInt8(ascii: "Z") ? $0 + 32 : $0 }
+}
+
+/// The URL of `action` under `base`: the one rule every endpoint is made by, so the checkout form and the calls
+/// of one client go to one root.
 func joinEcpayURL(_ base: String, action: String) -> String {
   if !base.isEmpty && !base.hasSuffix("/") {
     return base + "/" + action
@@ -145,6 +172,10 @@ public struct EcpayClient: Sendable, CustomStringConvertible, CustomDebugStringC
   private var payment: EcpayKeys?
   private var invoice: EcpayKeys?
   private let proxies: ProxySettings
+  /// The platform a request is made through (`PlatformID`), empty for a merchant calling for itself.
+  public private(set) var platformID = ""
+  /// How long one request may take, connecting through the last byte of the answer.
+  var requestBound = ecpayRequestBound
 
   /// `environment` is the process's environment as the program's entry read it
   /// (`ProcessInfo.processInfo.environment`); only its proxy variables are used.
@@ -182,14 +213,18 @@ public struct EcpayClient: Sendable, CustomStringConvertible, CustomDebugStringC
     return copy
   }
 
+  /// A client whose requests name `platformID` as the platform (特約合作平台商) they are made through: the
+  /// invoice envelope's `PlatformID`, and a `PlatformID` field of QueryTradeInfo. A checkout form's own
+  /// `PlatformID` is a field the caller signs.
+  public func withPlatformID(_ platformID: String) -> EcpayClient {
+    var copy = self
+    copy.platformID = platformID
+    return copy
+  }
+
   /// The URL a browser POSTs the signed All-in-One checkout form to.
   public func checkoutURL() throws(EcpayError) -> String {
-    let base = try paymentBaseURL()
-    var trimmed = base
-    while trimmed.hasSuffix("/") {
-      trimmed.removeLast()
-    }
-    return trimmed + "/AioCheckOut/V5"
+    joinEcpayURL(try paymentBaseURL(), action: "AioCheckOut/V5")
   }
 
   /// The `CheckMacValue` of a payment request's `params`, signed as this merchant with the payment keys: a
@@ -212,8 +247,7 @@ public struct EcpayClient: Sendable, CustomStringConvertible, CustomDebugStringC
     guard let keys = payment, let got = lastParamValue("CheckMacValue", in: params) else {
       return false
     }
-    return verifyMac(
-      got: got, params: params, hashKey: keys.key, hashIV: keys.iv, encryptType: .sha256)
+    return verifyMac(got: got, params: params, hashKey: keys.key, hashIV: keys.iv)
   }
 
   func paymentBaseURL() throws(EcpayError) -> String {
@@ -252,23 +286,37 @@ public struct EcpayClient: Sendable, CustomStringConvertible, CustomDebugStringC
     return keys
   }
 
-  func postForm(
-    service: EcpayService, endpoint: String, params: [(name: String, value: String)]
-  ) async throws(EcpayError) -> Data {
+  /// The URL of `endpoint` once it is one a signed request may go to.
+  func requestURL(_ endpoint: String) throws(EcpayError) -> URL {
     try ensureEcpayHTTPS(endpoint)
     guard let url = URL(string: endpoint) else {
       throw .validation("invalid URL: \(endpoint)")
     }
+    return url
+  }
+
+  /// POSTs `body` and returns the body of a 2xx answer. Both families fail the same way: a status outside 2xx
+  /// keeps its status even when its body could not be read or was over the limit.
+  func send(
+    service: EcpayService, body: Data, contentType: String, to url: URL
+  ) async throws(EcpayError) -> Data {
     let answer: HTTPAnswer
     do {
       answer = try await post(
-        Data(formEncoded(params).utf8), contentType: "application/x-www-form-urlencoded",
-        to: url, proxies: proxies, within: ecpayRequestBound)
+        body, contentType: contentType, to: url, proxies: proxies, within: requestBound)
     } catch {
       switch error {
-      case .answerTooLarge(_, let declared):
-        throw .responseTooLarge(declaredLength: declared)
-      case .bodyReadFailed(_, let reason):
+      case .answerTooLarge(let status, let declared):
+        let limitError = EcpayError.responseTooLarge(declaredLength: declared)
+        if status < 200 || status >= 300 {
+          throw .httpStatusBodyReadFailed(
+            service: service, status: status, reason: limitError.description)
+        }
+        throw limitError
+      case .bodyReadFailed(let status, let reason):
+        if status < 200 || status >= 300 {
+          throw .httpStatusBodyReadFailed(service: service, status: status, reason: reason)
+        }
         throw .bodyReadFailed(reason)
       case .unreachable(let text):
         throw .transportUnreachable(text)
@@ -281,22 +329,25 @@ public struct EcpayClient: Sendable, CustomStringConvertible, CustomDebugStringC
     return answer.body
   }
 
+  func postForm(
+    endpoint: String, params: [(name: String, value: String)]
+  ) async throws(EcpayError) -> Data {
+    try await send(
+      service: .payment, body: Data(formEncoded(params).utf8),
+      contentType: "application/x-www-form-urlencoded", to: try requestURL(endpoint))
+  }
+
   func callInvoiceAPI(
     action: String, payload: JSONValue, now: Date
   ) async throws(EcpayError) -> JSONValue {
-    let base = try invoiceBaseURL()
-    let endpoint = joinEcpayURL(base, action: action)
-    try ensureEcpayHTTPS(endpoint)
-    guard let url = URL(string: endpoint) else {
-      throw .validation("invalid URL: \(endpoint)")
-    }
+    let url = try requestURL(joinEcpayURL(try invoiceBaseURL(), action: action))
     let keys = try requireInvoiceKeys()
     let keyBytes = Array(keys.key.utf8)
     let ivBytes = Array(keys.iv.utf8)
     let encryptedData = try ecpayEncryptJSONText(
       String(decoding: payload.bytes(), as: UTF8.self), key: keyBytes, iv: ivBytes)
     let envelope = JSONValue.object([
-      .init("PlatformID", .string("")),
+      .init("PlatformID", .string(platformID)),
       .init("MerchantID", .string(merchantID)),
       .init(
         "RqHeader",
@@ -306,42 +357,24 @@ public struct EcpayClient: Sendable, CustomStringConvertible, CustomDebugStringC
         ])),
       .init("Data", .string(encryptedData)),
     ])
-    let answer: HTTPAnswer
-    do {
-      answer = try await post(
-        Data(envelope.bytes()), contentType: "application/json; charset=utf-8", to: url,
-        proxies: proxies, within: ecpayRequestBound)
-    } catch {
-      switch error {
-      case .answerTooLarge(let status, let declared):
-        let limitError = EcpayError.responseTooLarge(declaredLength: declared)
-        if status < 200 || status >= 300 {
-          throw .httpStatusBodyReadFailed(
-            service: .invoice, status: status, reason: limitError.description)
-        }
-        throw limitError
-      case .bodyReadFailed(let status, let reason):
-        if status < 200 || status >= 300 {
-          throw .httpStatusBodyReadFailed(service: .invoice, status: status, reason: reason)
-        }
-        throw .bodyReadFailed(reason)
-      case .unreachable(let text):
-        throw .transportUnreachable(text)
-      }
-    }
-    guard (200...299).contains(answer.status) else {
-      throw .httpStatus(
-        service: .invoice, status: answer.status, body: decodeLossyUTF8(answer.body))
-    }
-    return try decodeEnvelope(body: decodeLossyUTF8(answer.body), key: keyBytes, iv: ivBytes)
+    let answer = try await send(
+      service: .invoice, body: Data(envelope.bytes()),
+      contentType: "application/json; charset=utf-8", to: url)
+    return try decodeEnvelope(body: decodeLossyUTF8(answer), key: keyBytes, iv: ivBytes)
   }
 }
 
 private let b2cInvoiceRevision = "3.0.0"
 
-/// The decrypted `Data` of the envelope an invoice call is answered with. A body that is no envelope (not an
-/// object, an HTML error page, `{}`: anything without a whole-number `TransCode`) throws `.notAnEnvelope`, never
-/// read as `TransCode` 0; a `TransCode` other than 1 throws `.transCode` before `Data` is looked at.
+/// The decrypted `Data` of the envelope an invoice call is answered with:
+/// `{"PlatformID":0,"MerchantID":2000132,"RpHeader":{"Timestamp":..,"RqID":"..","Revision":"3.0.0"},"TransCode":1,"TransMsg":"Success","Data":".."}`
+/// as stage sends it, the two IDs as numbers. A body that is no envelope (not an object, an HTML error page,
+/// `{}`: anything without a whole-number `TransCode`) throws `.notAnEnvelope`, never read as `TransCode` 0; a
+/// `TransCode` other than 1 throws `.transCode` before `Data` is looked at.
+///
+/// Stage answers what it refuses before reading `Data` (a `Timestamp` more than ten minutes off: `TransCode`
+/// 104; `Data` it cannot decrypt: 110) with status 500 and this envelope as the body, so those reach the caller
+/// as `.httpStatus` with the envelope in its text, not as `.transCode`.
 func decodeEnvelope(
   body: String, key: [UInt8], iv: [UInt8]
 ) throws(EcpayError) -> JSONValue {
@@ -390,12 +423,13 @@ private func parseEnvelope(_ body: String) -> ParsedEnvelope? {
   default:
     return nil
   }
-  if let rqHeader = root.member("RqHeader") {
-    switch rqHeader {
+  // ECPay answers with `RpHeader` (Timestamp, RqID, Revision), where a request carries `RqHeader`.
+  if let header = root.member("RpHeader") {
+    switch header {
     case .null:
       break
     case .object:
-      if let ts = rqHeader.member("Timestamp") {
+      if let ts = header.member("Timestamp") {
         switch ts {
         case .null: break
         case .number(let n):

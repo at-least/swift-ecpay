@@ -20,7 +20,7 @@ import Testing
       }
       let invoice = try invoiceClient(fake.origin + "/")
       await #expect(throws: EcpayError.httpStatus(service: .invoice, status: 302, body: "")) {
-        try await invoice.getIssue(relateNumber: "o1", now: fixedNow)
+        try await invoice.getIssue(.relateNumber("o1"), now: fixedNow)
       }
       #expect(fake.received.map(\.path) == ["/QueryTradeInfo/V5", "/GetIssue"])
     }
@@ -43,7 +43,7 @@ import Testing
       }
       let invoice = try invoiceClient(fake.origin)
       await #expect(throws: EcpayError.responseTooLarge(declaredLength: nil)) {
-        try await invoice.getIssue(relateNumber: "o1", now: fixedNow)
+        try await invoice.getIssue(.relateNumber("o1"), now: fixedNow)
       }
     }
     #expect(
@@ -62,7 +62,7 @@ import Testing
         service: .invoice, status: 500,
         reason: "ecpay: response body exceeds the 1 MiB safety limit (1048577 bytes)")
       await #expect(throws: want) {
-        try await client.getIssue(relateNumber: "", now: fixedNow)
+        try await client.getIssue(.relateNumber(""), now: fixedNow)
       }
       #expect(
         want.description
@@ -111,7 +111,7 @@ import Testing
       await #expect(
         throws: EcpayError.httpStatus(service: .invoice, status: 500, body: "a\u{FFFD}b\u{FFFD}")
       ) {
-        try await invoice.getIssue(relateNumber: "o1", now: fixedNow)
+        try await invoice.getIssue(.relateNumber("o1"), now: fixedNow)
       }
       let payment = try paymentClient(fake.origin)
       await #expect(
@@ -153,10 +153,138 @@ import Testing
   }
 }
 
+@Suite struct TransportEdgeTests {
+  @Test func aStatus204WithNoBodyIsAReplyThatSaysNothing() async throws {
+    try await withFakeECPay(answering: FakeAnswer(status: 204)) { fake in
+      let payment = try paymentClient(fake.origin)
+      await #expect(throws: EcpayError.checkMacValueMismatch) {
+        try await payment.queryTradeInfo(merchantTradeNo: "order_x", now: fixedNow)
+      }
+      let invoice = try invoiceClient(fake.origin)
+      await #expect(throws: EcpayError.notAnEnvelope(body: "")) {
+        try await invoice.getIssue(.relateNumber("o1"), now: fixedNow)
+      }
+      #expect(fake.received.count == 2)
+    }
+  }
+
+  @Test func aServerThatNeverAnswersEndsTheCallAtTheClientsBound() async throws {
+    var silence = FakeAnswer()
+    silence.stallsBeforeHead = true
+    try await withFakeECPay(answering: silence) { fake in
+      var payment = try paymentClient(fake.origin)
+      #expect(payment.requestBound == .seconds(30))
+      payment.requestBound = .milliseconds(300)
+      var invoice = try invoiceClient(fake.origin)
+      invoice.requestBound = .milliseconds(300)
+      let started = ContinuousClock.now
+      let paymentError = await #expect(throws: EcpayError.self) {
+        try await payment.queryTradeInfo(merchantTradeNo: "order_x", now: fixedNow)
+      }
+      let invoiceError = await #expect(throws: EcpayError.self) {
+        try await invoice.getIssue(.relateNumber("o1"), now: fixedNow)
+      }
+      #expect(ContinuousClock.now - started < .seconds(10))
+      #expect(paymentError?.isTransportUnreachable == true)
+      #expect(
+        paymentError?.description.hasPrefix("\(fake.origin)/QueryTradeInfo/V5 did not answer")
+          == true)
+      #expect(invoiceError?.isTransportUnreachable == true)
+      #expect(invoiceError?.description.hasPrefix("\(fake.origin)/GetIssue did not answer") == true)
+    }
+  }
+
+  // ecpay-rs tests/transport_edge.rs: oversized_close_delimited_bodies_are_rejected.
+  @Test func aBodyThatEndsWhereTheConnectionClosesIsRefusedOverOneMebibyteAndReadUnderIt()
+    async throws
+  {
+    var overCap = FakeAnswer(body: String(repeating: "a", count: (1 << 20) + 1))
+    overCap.endsBodyByClosing = true
+    try await withFakeECPay(answering: overCap) { fake in
+      let client = try paymentClient(fake.origin)
+      await #expect(throws: EcpayError.responseTooLarge(declaredLength: nil)) {
+        try await client.queryTradeInfo(merchantTradeNo: "order_x", now: fixedNow)
+      }
+    }
+    var small = FakeAnswer(body: signedFormReply([(name: "TradeStatus", value: "1")]))
+    small.endsBodyByClosing = true
+    try await withFakeECPay(answering: small) { fake in
+      let out = try await paymentClient(fake.origin).queryTradeInfo(
+        merchantTradeNo: "order_x", now: fixedNow)
+      #expect(out.tradeStatus == "1")
+    }
+  }
+
+  @Test func aPaymentErrorStatusWithAnAnswerOverOneMebibyteKeepsItsStatus() async throws {
+    let overCap = String(repeating: "x", count: (1 << 20) + 1)
+    try await withFakeECPay(answering: FakeAnswer(status: 500, body: overCap)) { fake in
+      let client = try paymentClient(fake.origin)
+      await #expect(
+        throws: EcpayError.httpStatusBodyReadFailed(
+          service: .payment, status: 500,
+          reason: "ecpay: response body exceeds the 1 MiB safety limit (1048577 bytes)")
+      ) {
+        try await client.queryTradeInfo(merchantTradeNo: "order_x", now: fixedNow)
+      }
+    }
+    try await withFakeECPay(
+      answering: FakeAnswer(status: 502, body: overCap, declaresLength: false)
+    ) { fake in
+      let client = try paymentClient(fake.origin)
+      await #expect(
+        throws: EcpayError.httpStatusBodyReadFailed(
+          service: .payment, status: 502,
+          reason: "ecpay: response body exceeds the 1 MiB safety limit")
+      ) {
+        try await client.queryTradeInfo(merchantTradeNo: "order_x", now: fixedNow)
+      }
+    }
+  }
+
+  // ecpay-rs tests/transport_edge.rs: status_error_display_is_bounded_but_the_field_keeps_the_body.
+  @Test func aLargeErrorBodyIsKeptWholeAndPrintedCut() async throws {
+    let large = String(repeating: "x", count: 100_000)
+    try await withFakeECPay(answering: FakeAnswer(status: 502, body: large)) { fake in
+      let client = try paymentClient(fake.origin)
+      let error = await #expect(throws: EcpayError.self) {
+        try await client.queryTradeInfo(merchantTradeNo: "order_x", now: fixedNow)
+      }
+      #expect(error == .httpStatus(service: .payment, status: 502, body: large))
+      let text = error?.description ?? ""
+      #expect(
+        text
+          == "ecpay payment API error: status=502 body=\(String(repeating: "x", count: 512))… (truncated; 100000 bytes total)"
+      )
+    }
+  }
+}
+
+/// A host no resolver answers for (RFC 6761's `.invalid`), standing where ECPay's hosts stand in a test that
+/// sends: were the proxy rule under test broken, the request would still reach nobody.
+private let unroutableURLs = EcpayURLs(
+  payment: "https://payment.ecpay.invalid/Cashier/",
+  invoice: "https://einvoice.ecpay.invalid/B2CInvoice/")
+
 /// No test reaches ECPay: these hold what keeps it so.
 @Suite struct NoTestReachesECPayTests {
-  @Test func aClientForECPaysStageHostsWithTheDeadProxyNeverLeavesTheMachine() async throws {
-    let client = try testClient(urls: .stage)
+  @Test func everyECPayURLIsProxiedAndAnUnusableProxyIsNeverADirectConnection() throws {
+    let dead = ProxySettings(environment: deadProxyEnvironment)
+    let unusable = ProxySettings(environment: ["HTTPS_PROXY": "socks5://127.0.0.1:1080"])
+    for urls in [EcpayURLs.stage, .production] {
+      for base in [urls.payment, urls.invoice] {
+        let url = try #require(URL(string: base))
+        #expect(
+          dead.proxy(for: url) == .endpoint(ProxyEndpoint(host: "127.0.0.1", port: 1)), "\(base)")
+        #expect(
+          unusable.proxy(for: url)
+            == .invalid("HTTPS_PROXY uses an unsupported proxy scheme (only http:// is supported)"),
+          "\(base)")
+      }
+    }
+  }
+
+  @Test func aClientWithTheDeadProxyReachesNoHostButALoopbackOne() async throws {
+    let client = try testClient(urls: unroutableURLs)
       .withPaymentKeys(EcpayKeys(key: stagePaymentKey, iv: stagePaymentIV))
       .withInvoiceKeys(EcpayKeys(key: stageInvoiceKey, iv: stageInvoiceIV))
     let payment = await #expect(throws: EcpayError.self) {
@@ -165,21 +293,21 @@ import Testing
     #expect(payment?.isTransportUnreachable == true)
     #expect(
       payment?.description.hasPrefix(
-        "https://payment-stage.ecpay.com.tw/Cashier/QueryTradeInfo/V5 did not answer: ") == true)
+        "https://payment.ecpay.invalid/Cashier/QueryTradeInfo/V5 did not answer: ") == true)
     let invoice = await #expect(throws: EcpayError.self) {
-      try await client.getIssue(relateNumber: "o1", now: fixedNow)
+      try await client.getIssue(.relateNumber("o1"), now: fixedNow)
     }
     #expect(invoice?.isTransportUnreachable == true)
     #expect(
       invoice?.description.hasPrefix(
-        "https://einvoice-stage.ecpay.com.tw/B2CInvoice/GetIssue did not answer: ") == true)
+        "https://einvoice.ecpay.invalid/B2CInvoice/GetIssue did not answer: ") == true)
   }
 
-  @Test func aRequestForAnECPayHostGoesToTheProxyTheEnvironmentNames() async throws {
+  @Test func aRequestGoesToTheProxyTheEnvironmentNames() async throws {
     try await withFakeECPay(answering: FakeAnswer(status: 502)) { proxy in
       for variable in ["HTTPS_PROXY", "https_proxy"] {
         let client = try EcpayClient(
-          merchantID: stageMerchantID, urls: .stage, environment: [variable: proxy.origin]
+          merchantID: stageMerchantID, urls: unroutableURLs, environment: [variable: proxy.origin]
         ).withPaymentKeys(EcpayKeys(key: stagePaymentKey, iv: stagePaymentIV))
         let error = await #expect(throws: EcpayError.self) {
           try await client.queryTradeInfo(merchantTradeNo: "order_x", now: fixedNow)
@@ -188,47 +316,150 @@ import Testing
       }
       #expect(proxy.received.map(\.method) == ["CONNECT", "CONNECT"])
       #expect(
-        proxy.received.map(\.path)
-          == ["payment-stage.ecpay.com.tw:443", "payment-stage.ecpay.com.tw:443"])
+        proxy.received.map(\.path) == ["payment.ecpay.invalid:443", "payment.ecpay.invalid:443"])
     }
   }
 
   @Test func aProxyVariableThatCannotBeUsedFailsTheRequestInsteadOfSendingItDirectly() async throws
   {
     let client = try EcpayClient(
-      merchantID: stageMerchantID, urls: .stage,
+      merchantID: stageMerchantID, urls: unroutableURLs,
       environment: ["HTTPS_PROXY": "socks5://127.0.0.1:1080"]
     ).withPaymentKeys(EcpayKeys(key: stagePaymentKey, iv: stagePaymentIV))
     await #expect(
       throws: EcpayError.transportUnreachable(
-        "https://payment-stage.ecpay.com.tw/Cashier/QueryTradeInfo/V5 did not answer: HTTPS_PROXY uses an unsupported proxy scheme (only http:// is supported)"
+        "https://payment.ecpay.invalid/Cashier/QueryTradeInfo/V5 did not answer: HTTPS_PROXY uses an unsupported proxy scheme (only http:// is supported)"
       )
     ) {
       try await client.queryTradeInfo(merchantTradeNo: "order_x", now: fixedNow)
     }
   }
 
+  // A unit test that sends names the fake's origin or `unroutableURLs`; ECPay's URLs appear only where a test
+  // signs, prints or reads one.
+  @Test func noTestThatSendsNamesECPaysHosts() throws {
+    let senders = ["queryTradeInfo(", "getIssue(", ".issue(", "await po" + "st("]
+    for file in try sources(under: testsDirectory.appending(path: "EcpayTests")) {
+      // Each test is a piece, and so is what stands before a file's first test: its helpers send too.
+      for (index, piece) in file.text.components(separatedBy: "@Te" + "st").enumerated() {
+        // README's example says in a comment which URLs a client takes; its test calls it with the fake's.
+        if file.path == "ReadmeExampleTests.swift" && index == 0 { continue }
+        let name =
+          index == 0
+          ? "before its first test"
+          : String(
+            piece.components(separatedBy: "func ").dropFirst().first?.prefix { $0 != "(" } ?? "")
+        let namesECPay = [".st" + "age", ".prod" + "uction", "ecpay.com" + ".tw/"].contains {
+          piece.contains($0)
+        }
+        // `.invalid(` with a value after it is the call that voids an invoice, not the proxy route of that name.
+        let sends =
+          senders.contains { piece.contains($0) }
+          || piece.range(of: #"\.invalid\(\s*[A-Za-z]"#, options: .regularExpression) != nil
+        #expect(
+          !(namesECPay && sends),
+          "\(file.path) \(name) sends a request and names ECPay's hosts: send to the fake's origin or to unroutableURLs"
+        )
+      }
+    }
+  }
+
   @Test func theTestsMakeEachClientWithTheDeadProxy() throws {
-    // Where the tests may write the client's initializer: `testClient` itself, the two proxy tests above (an
+    // Where the unit tests may write the client's initializer: `testClient` itself, the two proxy tests above (an
     // environment of their own, a proxy on 127.0.0.1 or one that cannot be used), README's example (its test
     // passes the fake's URLs and the dead proxy), and the description `printingAClientOrItsKeysShowsNoKey` expects.
     let allowed = [
       "TestSupport.swift": 1, "TransportTests.swift": 2, "ReadmeExampleTests.swift": 1,
       "ClientTests.swift": 1,
     ]
-    let directory = URL(filePath: #filePath).deletingLastPathComponent()
-    let files = try FileManager.default.contentsOfDirectory(atPath: directory.path())
-      .filter { $0.hasSuffix(".swift") }
-    #expect(files.contains("TestSupport.swift"))
+    let files = try sources(under: testsDirectory.appending(path: "EcpayTests"))
+    #expect(files.contains { $0.path == "TestSupport.swift" })
     for file in files {
-      let source = try String(contentsOf: directory.appending(path: file), encoding: .utf8)
-      let count = source.components(separatedBy: "Ecpay" + "Client(").count - 1
+      let count = file.text.components(separatedBy: "Ecpay" + "Client(").count - 1
       #expect(
-        count == allowed[file, default: 0],
-        "\(file) writes the client's initializer \(count) times: make a test's client with testClient(merchantID:urls:)"
+        count == allowed[file.path, default: 0],
+        "\(file.path) writes the client's initializer \(count) times: make a test's client with testClient(merchantID:urls:)"
       )
+      #expect(
+        !file.text.contains("Ecpay" + "Client.init"),
+        "\(file.path) spells the client's initializer another way")
     }
   }
+
+  // `EcpayStageTests` is the one target that sends to ECPay: to the stage hosts, as the merchants ECPay publishes
+  // for them. Its clients, keys and its one call of the transport are in StageSupport.swift alone.
+  @Test func theStageTestsReachOnlyTheStageHostsAsThePublishedMerchants() throws {
+    #expect(
+      try FileManager.default.contentsOfDirectory(atPath: testsDirectory.path()).sorted()
+        == ["EcpayStageTests", "EcpayTests"],
+      "a new test target: no test of it may send to ECPay")
+    let manifest = try String(
+      contentsOf: testsDirectory.deletingLastPathComponent().appending(path: "Package.swift"),
+      encoding: .utf8)
+    func count(_ text: String, in source: String) -> Int {
+      source.components(separatedBy: text).count - 1
+    }
+    #expect(count(".test" + "Target(", in: manifest) == 2)
+    #expect(
+      !manifest.contains("path" + ":"), "a target outside Tests/ is one these scans do not read")
+
+    let files = try sources(under: testsDirectory.appending(path: "EcpayStageTests"))
+    #expect(files.contains { $0.path == "StageSupport.swift" })
+    let never = [
+      ".prod" + "uction", "ecpay" + ".com", "cust" + "om(", "Ecpay" + "URLs(", "http" + "://",
+      ".in" + "it(", ".payment" + " =", ".invoice" + " =",
+    ]
+    let supportOnly = [
+      "Ecpay" + "Client(": 1, "Ecpay" + "Keys(": 4, "await po" + "st(": 1, "urls: .st" + "age": 1,
+      "merchant" + "ID: \"": 4, "key: \"": 4, "iv: \"": 4, "withPayment" + "Keys(": 2,
+      "withInvoice" + "Keys(": 2,
+    ]
+    for file in files {
+      for text in never {
+        #expect(
+          !file.text.contains(text),
+          "\(file.path) writes \(text): a stage test names no host and makes no URLs of its own")
+      }
+      for address in file.text.components(separatedBy: "https" + "://").dropFirst() {
+        #expect(
+          address.hasPrefix("example.com/"),
+          "\(file.path) writes an https URL that is not a field's example.com value")
+      }
+      #expect(
+        count("urls" + ":", in: file.text) == count("urls: .st" + "age", in: file.text),
+        "\(file.path) makes a client with URLs other than the stage ones")
+      for (text, allowed) in supportOnly {
+        #expect(
+          count(text, in: file.text) == (file.path == "StageSupport.swift" ? allowed : 0),
+          "\(file.path) writes \(text) \(count(text, in: file.text)) times: clients, keys and the transport call are StageSupport.swift's"
+        )
+      }
+    }
+    let support = files.first { $0.path == "StageSupport.swift" }?.text ?? ""
+    var credentials: Set<String> = []
+    for label in ["merchant" + "ID: \"", "key: \"", "iv: \""] {
+      for value in support.components(separatedBy: label).dropFirst() {
+        credentials.insert(String(value.prefix { $0 != "\"" }))
+      }
+    }
+    #expect(
+      credentials == [
+        sampleMerchantID, samplePaymentKey, samplePaymentIV, stageMerchantID, stagePaymentKey,
+        stagePaymentIV, stageInvoiceKey, stageInvoiceIV,
+      ], "a stage test signs only as ECPay's published stage merchants")
+  }
+}
+
+private let testsDirectory = URL(filePath: #filePath).deletingLastPathComponent()
+  .deletingLastPathComponent()
+
+/// Every .swift file under `directory` with its path from there: SwiftPM compiles a target's subfolders too.
+private func sources(under directory: URL) throws -> [(path: String, text: String)] {
+  try FileManager.default.subpathsOfDirectory(atPath: directory.path())
+    .filter { $0.hasSuffix(".swift") }.sorted()
+    .map { path in
+      (path: path, text: try String(contentsOf: directory.appending(path: path), encoding: .utf8))
+    }
 }
 
 @Suite struct ProxySettingsTests {
