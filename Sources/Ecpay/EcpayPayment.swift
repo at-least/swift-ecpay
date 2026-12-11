@@ -1,6 +1,5 @@
 import Foundation
 
-/// What ECPay's `QueryTradeInfo/V5` answers about one trade.
 public struct QueryTradeInfoOutput: Equatable, Sendable {
   public var merchantID: String
   public var merchantTradeNo: String

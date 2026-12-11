@@ -1,11 +1,10 @@
-/// The ECPay API family a request went to.
 public enum EcpayService: String, Equatable, Sendable {
   case payment
   case invoice
 }
 
 /// What `EcpayClient` and `EcpayKeys` throw. A case keeps the whole text ECPay answered with; `description`
-/// escapes its control characters and cuts it at `ecpayBodyExcerptChars` characters, so a hostile answer can
+/// escapes its control characters and cuts it at 512 characters, so a hostile answer can
 /// neither forge a log line nor flood a log.
 public enum EcpayError: Error, Equatable, Sendable, CustomStringConvertible {
   case validation(String)
@@ -88,7 +87,7 @@ public enum EcpayError: Error, Equatable, Sendable, CustomStringConvertible {
     case .invalidDecryptedUTF8:
       "decrypted payload is not UTF-8"
     case .invalidURLEscape(let escape):
-      "invalid URL escape \(rustDebugString(escape))"
+      "invalid URL escape \(quotedAndEscaped(escape))"
     case .invalidJSON(let reason):
       reason
     case .invalidWireFloat(let reason):
@@ -113,7 +112,7 @@ func truncateForDisplay(_ body: String) -> String {
       return "\(head)… (truncated; \(body.utf8.count) bytes total)"
     }
     if scalar.properties.generalCategory == .control {
-      head.append(rustEscapeDebug(scalar))
+      head.append(backslashEscape(scalar))
     } else {
       head.unicodeScalars.append(scalar)
     }
@@ -128,15 +127,15 @@ func bodyExcerpt(_ body: String) -> String {
   while index < body.unicodeScalars.endIndex {
     if count == ecpayBodyExcerptChars {
       let prefix = String(body.unicodeScalars[..<index])
-      return "\(rustDebugString(prefix))… (\(body.utf8.count) bytes total)"
+      return "\(quotedAndEscaped(prefix))… (\(body.utf8.count) bytes total)"
     }
     count += 1
     index = body.unicodeScalars.index(after: index)
   }
-  return rustDebugString(body)
+  return quotedAndEscaped(body)
 }
 
-func rustEscapeDebug(_ scalar: Unicode.Scalar) -> String {
+func backslashEscape(_ scalar: Unicode.Scalar) -> String {
   switch scalar.value {
   case 0x09: return #"\t"#
   case 0x0D: return #"\r"#
@@ -149,15 +148,15 @@ func rustEscapeDebug(_ scalar: Unicode.Scalar) -> String {
   }
 }
 
-func rustDebugString(_ text: String) -> String {
+func quotedAndEscaped(_ text: String) -> String {
   var out = "\""
   for scalar in text.unicodeScalars {
     switch scalar.value {
     case 0x09, 0x0D, 0x0A, 0x00, 0x5C, 0x22:
-      out.append(rustEscapeDebug(scalar))
+      out.append(backslashEscape(scalar))
     default:
-      if !isRustDebugPrintable(scalar) {
-        out.append(rustEscapeDebug(scalar))
+      if !isPrintable(scalar) {
+        out.append(backslashEscape(scalar))
       } else {
         out.unicodeScalars.append(scalar)
       }
@@ -167,7 +166,7 @@ func rustDebugString(_ text: String) -> String {
   return out
 }
 
-private func isRustDebugPrintable(_ scalar: Unicode.Scalar) -> Bool {
+private func isPrintable(_ scalar: Unicode.Scalar) -> Bool {
   if scalar.value == 0x20 { return true }
   switch scalar.properties.generalCategory {
   case .uppercaseLetter, .lowercaseLetter, .titlecaseLetter, .modifierLetter, .otherLetter,

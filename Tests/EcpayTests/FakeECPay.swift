@@ -19,11 +19,33 @@ struct Received: Sendable {
 }
 
 struct FakeAnswer: Sendable {
-  var status = 200
-  var headers: [(name: String, value: String)] = []
-  var body = ""
+  var status: Int
+  var headers: [(name: String, value: String)]
+  var body: [UInt8]
   /// False sends the body chunked, with no Content-Length for the client to refuse it by.
-  var declaresLength = true
+  var declaresLength: Bool
+  /// True sends the head and then nothing: the body never comes and the connection stays open.
+  var stallsBeforeBody: Bool
+
+  init(
+    status: Int = 200, headers: [(name: String, value: String)] = [], body: String = "",
+    declaresLength: Bool = true, stallsBeforeBody: Bool = false
+  ) {
+    self.init(
+      status: status, headers: headers, bytes: Array(body.utf8), declaresLength: declaresLength,
+      stallsBeforeBody: stallsBeforeBody)
+  }
+
+  init(
+    status: Int, headers: [(name: String, value: String)] = [], bytes: [UInt8],
+    declaresLength: Bool = true, stallsBeforeBody: Bool = false
+  ) {
+    self.status = status
+    self.headers = headers
+    self.body = bytes
+    self.declaresLength = declaresLength
+    self.stallsBeforeBody = stallsBeforeBody
+  }
 }
 
 /// A server on 127.0.0.1 standing in for ECPay: it keeps each request and answers what the test says.
@@ -119,7 +141,14 @@ private final class FakeHandler: ChannelInboundHandler {
       for header in answer.headers {
         headers.add(name: header.name, value: header.value)
       }
-      let bytes = Array(answer.body.utf8)
+      let bytes = answer.body
+      if answer.stallsBeforeBody {
+        let stalledHead = HTTPResponseHead(
+          version: .http1_1, status: HTTPResponseStatus(statusCode: answer.status),
+          headers: headers)
+        context.writeAndFlush(wrapOutboundOut(.head(stalledHead)), promise: nil)
+        return
+      }
       if answer.declaresLength {
         headers.add(name: "Content-Length", value: String(bytes.count))
       }

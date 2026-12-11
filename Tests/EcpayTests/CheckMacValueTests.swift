@@ -208,17 +208,26 @@ private func named(_ pairs: [(String, String)]) -> [(name: String, value: String
     }
   }
 
+  // ecpay-rs tests/ecpay.rs: test_hash_mac_sample; tests/official_skill_vectors.rs: official_skill_vectors (MD5).
   @Test func keysSignWhatTheyAreGivenWithTheHashNamed() throws {
     let keys = try EcpayKeys(key: stagePaymentKey, iv: stagePaymentIV)
-    let fields = named([("MerchantID", ""), ("TradeStatus", "10200047")])
     #expect(
-      keys.checkMacValue(fields, encryptType: .sha256)
-        == checkMacValueFor(
-          params: fields, hashKey: stagePaymentKey, hashIV: stagePaymentIV, encryptType: .sha256))
+      keys.checkMacValue(
+        named([
+          ("TradeDesc", "促銷方案"), ("PaymentType", "aio"),
+          ("MerchantTradeDate", "2013/03/12 15:30:23"),
+          ("MerchantTradeNo", "ecpay20130312153023"), ("MerchantID", "2000132"),
+          ("ReturnURL", "https://www.ecpay.com.tw/receive.php"),
+          ("ItemName", "Apple iphone 7 手機殼"), ("TotalAmount", "1000"),
+          ("ChoosePayment", "ALL"), ("EncryptType", "1"),
+        ]), encryptType: .sha256)
+        == "CFA9BDE377361FBDD8F160274930E815D1A8A2E3E80CE7D404C45FC9A0A1E407")
     #expect(
-      keys.checkMacValue(fields, encryptType: .md5)
-        == checkMacValueFor(
-          params: fields, hashKey: stagePaymentKey, hashIV: stagePaymentIV, encryptType: .md5))
+      keys.checkMacValue(
+        named([
+          ("MerchantID", "2000132"), ("LogisticsType", "CVS"), ("LogisticsSubType", "UNIMART"),
+          ("MerchantTradeDate", "2025/01/01 12:00:00"),
+        ]), encryptType: .md5) == "545E6146FD45BDA683C88454DB34CE8D")
   }
 
   // ecpay-rs tests/verify.rs: test_verify_check_mac_value_official_callback, test_verify_check_mac_value,

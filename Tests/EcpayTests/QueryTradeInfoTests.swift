@@ -35,14 +35,11 @@ import Testing
       #expect(request.path == "/QueryTradeInfo/V5")
       #expect(request.header("content-type") == "application/x-www-form-urlencoded")
       #expect(request.header("connection") == "close")
-      let mac = checkMacValueFor(
-        params: [
-          (name: "MerchantID", value: "2000132"), (name: "MerchantTradeNo", value: "order_abc"),
-          (name: "TimeStamp", value: "1788753600"),
-        ], hashKey: stagePaymentKey, hashIV: stagePaymentIV)
+      // The CheckMacValue is Python's hashlib.sha256 over the preimage ECPay documents, under the stage payment
+      // keys: computed outside this package, the same way that reproduces ECPay's published values.
       #expect(
         request.text
-          == "CheckMacValue=\(mac)&MerchantID=2000132&MerchantTradeNo=order_abc&TimeStamp=1788753600"
+          == "CheckMacValue=62C2598465022A55F7B6D6EC0FD5274906DC2488E94F59347782FC4646460539&MerchantID=2000132&MerchantTradeNo=order_abc&TimeStamp=1788753600"
       )
 
       await #expect(throws: EcpayError.validation("MerchantTradeNo content is required.")) {

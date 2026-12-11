@@ -105,21 +105,55 @@ import Testing
         try await client.issue(IssueInvoiceInput(), now: fixedNow)
       }
     }
-    #expect(decodeLossyUTF8(Data([0x61, 0xFF, 0x62, 0xE6, 0xB8])) == "a\u{FFFD}b\u{FFFD}")
+    let notUTF8: [UInt8] = [0x61, 0xFF, 0x62, 0xE6, 0xB8]
+    try await withFakeECPay(answering: FakeAnswer(status: 500, bytes: notUTF8)) { fake in
+      let invoice = try invoiceClient(fake.origin)
+      await #expect(
+        throws: EcpayError.httpStatus(service: .invoice, status: 500, body: "a\u{FFFD}b\u{FFFD}")
+      ) {
+        try await invoice.getIssue(relateNumber: "o1", now: fixedNow)
+      }
+      let payment = try paymentClient(fake.origin)
+      await #expect(
+        throws: EcpayError.httpStatus(service: .payment, status: 500, body: "a\u{FFFD}b\u{FFFD}")
+      ) {
+        try await payment.queryTradeInfo(merchantTradeNo: "order_x", now: fixedNow)
+      }
+    }
   }
 
   @Test func aHostThatRefusesTheConnectionIsUnreachable() async throws {
-    let origin = try await withFakeECPay(answering: FakeAnswer()) { fake in fake.origin }
-    let client = try paymentClient(origin)
+    let client = try paymentClient("http://127.0.0.1:1")
     let error = await #expect(throws: EcpayError.self) {
       try await client.queryTradeInfo(merchantTradeNo: "order_x", now: fixedNow)
     }
     #expect(error?.isTransportUnreachable == true)
-    #expect(error?.description.hasPrefix("\(origin)/QueryTradeInfo/V5 did not answer: ") == true)
+    #expect(
+      error?.description.hasPrefix("http://127.0.0.1:1/QueryTradeInfo/V5 did not answer: ") == true)
+  }
+
+  // AsyncHTTPClient's own timeout ends when the answer's head arrives; this is the bound over the body.
+  @Test func anAnswerWhoseBodyNeverComesEndsAtTheRequestsBound() async throws {
+    #expect(ecpayRequestBound == .seconds(30))
+    try await withFakeECPay(answering: FakeAnswer(stallsBeforeBody: true)) { fake in
+      let url = try #require(URL(string: fake.origin + "/QueryTradeInfo/V5"))
+      let started = ContinuousClock.now
+      let error = await #expect(throws: TransportError.self) {
+        try await post(
+          Data("a=1".utf8), contentType: "application/x-www-form-urlencoded", to: url,
+          proxies: ProxySettings(environment: [:]), within: .milliseconds(300))
+      }
+      guard case .unreachable(let reason)? = error else {
+        Issue.record("a body that never came ended as \(String(describing: error))")
+        return
+      }
+      #expect(reason == "\(fake.origin)/QueryTradeInfo/V5 did not answer within 0.3 seconds")
+      #expect(ContinuousClock.now - started < .seconds(10))
+    }
   }
 }
 
-/// No test reaches ECPay: these hold the three things that keep it so.
+/// No test reaches ECPay: these hold what keeps it so.
 @Suite struct NoTestReachesECPayTests {
   @Test func aClientForECPaysStageHostsWithTheDeadProxyNeverLeavesTheMachine() async throws {
     let client = try testClient(urls: .stage)
@@ -175,22 +209,24 @@ import Testing
   }
 
   @Test func theTestsMakeEachClientWithTheDeadProxy() throws {
+    // Where the tests may write the client's initializer: `testClient` itself, the two proxy tests above (an
+    // environment of their own, a proxy on 127.0.0.1 or one that cannot be used), README's example (its test
+    // passes the fake's URLs and the dead proxy), and the description `printingAClientOrItsKeysShowsNoKey` expects.
+    let allowed = [
+      "TestSupport.swift": 1, "TransportTests.swift": 2, "ReadmeExampleTests.swift": 1,
+      "ClientTests.swift": 1,
+    ]
     let directory = URL(filePath: #filePath).deletingLastPathComponent()
     let files = try FileManager.default.contentsOfDirectory(atPath: directory.path())
       .filter { $0.hasSuffix(".swift") }
     #expect(files.contains("TestSupport.swift"))
     for file in files {
       let source = try String(contentsOf: directory.appending(path: file), encoding: .utf8)
-      let lines = source.split(separator: "\n", omittingEmptySubsequences: false)
-      for (index, line) in lines.enumerated() where line.contains("try Ecpay" + "Client(") {
-        // The proxy tests name their own environment; README's example is given the fake's URLs by its test and
-        // runs under the gate's dead proxy; everything else goes through `testClient`.
-        let call = lines[index..<min(index + 4, lines.count)].joined(separator: "\n")
-        #expect(
-          file == "TestSupport.swift" || file == "ReadmeExampleTests.swift"
-            || call.contains("environment:"),
-          "\(file):\(index + 1) makes a client that reads the process's environment")
-      }
+      let count = source.components(separatedBy: "Ecpay" + "Client(").count - 1
+      #expect(
+        count == allowed[file, default: 0],
+        "\(file) writes the client's initializer \(count) times: make a test's client with testClient(merchantID:urls:)"
+      )
     }
   }
 }
@@ -200,19 +236,18 @@ import Testing
     try #require(URL(string: text))
   }
 
-  @Test func theProxyIsTheOneNamedForTheRequestsScheme() throws {
-    let settings = ProxySettings(environment: [
-      "HTTPS_PROXY": "http://proxy.example:3128", "http_proxy": "10.0.0.1:8080",
-    ])
+  @Test func anHTTPSRequestGoesThroughHTTPSProxyAndTheUppercaseNameComesFirst() throws {
+    let settings = ProxySettings(environment: ["HTTPS_PROXY": "http://proxy.example:3128"])
     #expect(
       settings.proxy(for: try url("https://payment.ecpay.com.tw/Cashier/"))
         == .endpoint(ProxyEndpoint(host: "proxy.example", port: 3128)))
+    #expect(settings.proxy(for: try url("http://example.com/")) == nil)
     #expect(
-      settings.proxy(for: try url("http://example.com/"))
-        == .endpoint(ProxyEndpoint(host: "10.0.0.1", port: 8080)))
+      ProxySettings(environment: ["HTTP_PROXY": "http://proxy.example:3128"])
+        .proxy(for: try url("http://example.com/")) == nil)
     #expect(ProxySettings(environment: [:]).proxy(for: try url("https://example.com/")) == nil)
     #expect(
-      ProxySettings(environment: ["HTTPS_PROXY": "  ", "https_proxy": "http://lower.example"])
+      ProxySettings(environment: ["HTTPS_PROXY": "  ", "https_proxy": "lower.example"])
         .proxy(for: try url("https://example.com/"))
         == .endpoint(ProxyEndpoint(host: "lower.example", port: 80)))
     #expect(
@@ -225,7 +260,7 @@ import Testing
 
   @Test func aLoopbackHostAndAHostNoProxyNamesAreNeverProxied() throws {
     let settings = ProxySettings(environment: [
-      "HTTPS_PROXY": "http://127.0.0.1:1", "HTTP_PROXY": "http://127.0.0.1:1",
+      "HTTPS_PROXY": "http://127.0.0.1:1",
       "NO_PROXY": "internal.example, .corp.example ,,EXACT.example",
     ])
     for direct in [
@@ -273,7 +308,6 @@ import Testing
         ProxySettings(environment: ["HTTPS_PROXY": value]).proxy(
           for: try url("https://example.com/"))
           == .invalid(reason), "\(value)")
-      #expect(!reason.contains("hunter2"))
     }
     #expect(
       ProxySettings(environment: ["HTTPS_PROXY": " http://proxy.example:3128/ "])

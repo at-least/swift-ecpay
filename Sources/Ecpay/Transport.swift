@@ -9,28 +9,28 @@ struct HTTPAnswer: Sendable {
 
 enum TransportError: Error {
   /// No answer came: the address refused, the name did not resolve, the connection broke, the proxy setting
-  /// cannot be used, or 30 seconds passed. The text names the URL and the reason.
+  /// cannot be used, or the request's bound passed. The text names the URL and the reason.
   case unreachable(String)
   case answerTooLarge(status: Int, declaredLength: Int64?)
   case bodyReadFailed(status: Int, reason: String)
 }
 
 let ecpayBodyLimit = 1 << 20
-private let requestSeconds: Int64 = 30
+/// What a request to ECPay is given for its answer's head and body together.
+let ecpayRequestBound: Duration = .seconds(30)
 
 private func noAnswer(_ url: URL, reason: String) -> TransportError {
   .unreachable("\(url.absoluteString) did not answer: \(reason)")
 }
 
-private func timedOut(_ url: URL) -> TransportError {
-  .unreachable("\(url.absoluteString) did not answer within \(Duration.seconds(requestSeconds))")
+private func timedOut(_ url: URL, bound: Duration) -> TransportError {
+  .unreachable("\(url.absoluteString) did not answer within \(bound)")
 }
 
-/// POSTs `body` to `url` and reads the whole answer, at most `ecpayBodyLimit` bytes, within 30 seconds for the
-/// answer's head and body together. A redirect is answered as its 3xx status, never followed: the body is signed
-/// for the host it was sent to.
+/// POSTs `body` to `url` and reads the whole answer, at most `ecpayBodyLimit` bytes, within `bound`. A redirect is
+/// answered as its 3xx status, never followed: the body is signed for the host it was sent to.
 func post(
-  _ body: Data, contentType: String, to url: URL, proxies: ProxySettings
+  _ body: Data, contentType: String, to url: URL, proxies: ProxySettings, within bound: Duration
 ) async throws(TransportError) -> HTTPAnswer {
   let client: HTTPClient
   switch proxies.proxy(for: url) {
@@ -48,13 +48,14 @@ func post(
   outgoing.headers.add(name: "Connection", value: "close")
   outgoing.body = .bytes(body)
   let request = outgoing
-  return try await withDeadline(url: url) {
+  let boundNanoseconds =
+    bound.components.seconds * 1_000_000_000 + bound.components.attoseconds / 1_000_000_000
+  return try await withDeadline(bound, url: url) {
     let response: HTTPClientResponse
     do {
-      response = try await client.execute(
-        request, timeout: .seconds(requestSeconds))
+      response = try await client.execute(request, timeout: .nanoseconds(boundNanoseconds))
     } catch let error as HTTPClientError where error == .deadlineExceeded || error == .readTimeout {
-      return .failure(timedOut(url))
+      return .failure(timedOut(url, bound: bound))
     } catch {
       return .failure(noAnswer(url, reason: String(describing: error)))
     }
@@ -114,7 +115,8 @@ private enum DeadlineRace: Sendable {
 
 // AsyncHTTPClient's own timeout ends once the answer's head arrives, so a body that never ends needs this one.
 private func withDeadline(
-  url: URL, operation: @escaping @Sendable () async -> Result<HTTPAnswer, TransportError>
+  _ bound: Duration, url: URL,
+  operation: @escaping @Sendable () async -> Result<HTTPAnswer, TransportError>
 ) async throws(TransportError) -> HTTPAnswer {
   let outcome = await withTaskGroup(
     of: DeadlineRace.self, returning: Result<HTTPAnswer, TransportError>.self
@@ -124,7 +126,7 @@ private func withDeadline(
     }
     group.addTask {
       do {
-        try await Task.sleep(for: .seconds(requestSeconds))
+        try await Task.sleep(for: bound)
         return .timedOut
       } catch {
         return .sleepCancelled
@@ -149,7 +151,7 @@ private func withDeadline(
       }
     }
     if didTimeOut {
-      return .failure(timedOut(url))
+      return .failure(timedOut(url, bound: bound))
     }
     return finished ?? .failure(noAnswer(url, reason: "request cancelled"))
   }

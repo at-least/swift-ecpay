@@ -17,14 +17,11 @@ let samplePaymentIV = "EkRm7iFT261dpevs"
 let fixedNow = Date(timeIntervalSince1970: 1_788_753_600.999_999)
 let fixedNowUnixSeconds: Int64 = 1_788_753_600
 
-/// Every proxy variable pointing at a port nothing listens on: a client made with it reaches 127.0.0.1 directly
-/// (a loopback host is never proxied) and any other host not at all.
-let deadProxyEnvironment = [
-  "HTTPS_PROXY": "http://127.0.0.1:1",
-  "HTTP_PROXY": "http://127.0.0.1:1",
-]
+/// The proxy pointing at a port nothing listens on: a client made with it reaches 127.0.0.1 directly (a loopback
+/// host is never proxied) and any other host not at all.
+let deadProxyEnvironment = ["HTTPS_PROXY": "http://127.0.0.1:1"]
 
-/// The one way a test makes a client that sends a request (`theTestsMakeEachClientWithTheDeadProxy` holds it):
+/// The one way a test makes a client (`theTestsMakeEachClientWithTheDeadProxy` holds it):
 /// whatever its URLs, it cannot reach an ECPay host.
 func testClient(merchantID: String = stageMerchantID, urls: EcpayURLs) throws -> EcpayClient {
   try EcpayClient(merchantID: merchantID, urls: urls, environment: deadProxyEnvironment)

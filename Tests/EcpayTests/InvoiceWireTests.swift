@@ -26,6 +26,22 @@ func shapedIssueInput() -> IssueInvoiceInput {
     vat: .taxIncluded)
 }
 
+// The three ciphertexts are OpenSSL's AES-128-CBC over Python's quote_plus of the payload's JSON (with `~` as %7E),
+// under the stage invoice keys: computed outside this package, the same way that reproduces ECPay's published
+// ciphertexts.
+
+/// `shapedIssueInput()` as merchant 2000132.
+let shapedIssueCiphertext =
+  "XeEOdHpTRvxKEqs/JD9RSd16s7VtpyWVCN6AV44pKTV7XoPByaStato0iqOI39rIlwFTCiO5Bgf1Vdtu60y2qTQda6zQ/unJso/uRujaE+wDKyL5rKXFGV69tWBjzPMtQ0hd0ULMfp4LbUkOnsIEksYGixfd51j4F1BG9KtbcTSw/X4kRQHxjx1AoR2s4zkSNhbrRNU0SO6QK6K2faBvDSejJq2m3Vc7ZPfTeSZVhvsjNK9Jp4AmybHz5udIrReyLXq8RxzJuvkzsniQVzAz9ul4xUpkudrb7R5vdrCHQG8qNpPPSTXfKroUEjjauMDtU0YmUFUsQbSOPGGhHHUJjEnF1P2lDOehq+3L6wxRtFhioVCLymwuDGYfj4G3OewTKMsPaZki5oYFI2Gh7YdNlxxr5VbBzLFA270EzUrRmZKewR+9HB6zOUsPd0v5CXwqO8+0yCtGpg7XRrsb7IrArsPUFtR/IQChOy77jv1uTk8txsGnbkokSbOHz7lNV/iO8V6Ay+Bv5CzEyRGgIqQEGHan2dcNhy4935yqkCrDDCUzOU4xt2emdPtn/vqIY9lj1rjEpuRmXIpHcGb1bdx+mBZJGWaFefzVP61xF9iX/T7fKf7tV+Qi5rClsLnuj9mX22yED6o8/Q1NqK0tTmEdgpowBy65o/nqeQEu16APnPf5Ij7AImezjdWmGa+bSYMgKZ1kesif4nJhtswhzHceb9PwBmXX0FscKiBAGzKE9B93eFwxtG7ek34kHtUN6N0UagcULGpNKBctLVLdfInzMBSJfKjvkeO1cA6M2chnsa36QD8Y0SW51rOLHO33jgjlTgGgE5ofRAMetWyAkFGuxZF5/dQxFuP0I2xhQW+R292frCDmBUm13MzXPHsaujTK0FhrCaqG+j7Y36boZvavJQXI9rqkNvSF23+CTWICIa8+b2WMDyxlkA7H2kmNRLTpbpL+C0f0GWxGWmRG5/4td5E7vxdbGK3jfbN/j3inpVjnW6D8r8rp/FU6Y3mfMqGWfhkFFYO/XgvEzSt4ehSdG9csXTg4l4BqfFl5KL1WZ69nO585kLJK9JJTCICjlKYQMNSesYxHdoRJfYFUZl/SF7Dttt+jJyGHzeZ2RR1uzpVoCqBL7Za+qCXvzA+07vfdsorizcUNjq1WWLf4a/1Zs62ATLZhc4yDr844lTlh0vRrdTGVmyzE5Mv7EIZVxzuXkjlqvwtiR1QEiyE3s2acYN1Th91Upmp2oGF607oqHRg7rd6pDAdfezPvMCsrOODezAzDzp7TbAEhi9P0sSPANmI79XGTEiFk8R8fLWwznqEOcVmPaQPM220VXQSyX6awnY067GELWKPwfw9JHZJslgWLwZ3H+9L/R2NsfQdCK0Rh2MLtg8MQzzurvYCMpZe+BgKB3I9QsONE2XN1XFVlwZUHezwsjvtCYdTr7Ran6rfpYituNsOxoVJ110Fth1TMQfxOKO6NXGTO8M23KlAluzdOxNJhYv93z8J6vLVfks2GsffYFg7FKWCnAenQnXpzAkD9MPi/tWdOFe9nBRTrO6vT0o78i11/MaqMupAt+xRXAt52RKFDIokC0ciGLYbjKGVKu2XxC7fEXscepehUcDzRF5S11oNfrWLIfzhgebe64dktbfslvArN+/XMi23ijGt2m0cSO+EtavjNl0FE02XPPhBRhcTPYhxKZiPqD14FBwNQXYZcSMc9w4VhIvXruxA/C1wKaB4X5g9xsJEDsAyAZE1SAoKzioOjisLlDDb5gOc/0OiRshzgGko3cuuZdA1gS34OU9e0dqPuN1wr2Q=="
+
+/// `{"MerchantID":"2000132","InvoiceNo":"AB12345678","InvoiceDate":"2024-01-02","Reason":"註銷訂單"}`
+let invalidCiphertext =
+  "XeEOdHpTRvxKEqs/JD9RSd16s7VtpyWVCN6AV44pKTUBUbt3mZEoyD3XQjjBRhcwgIoBmposlBeqKqWsP9uJ8SHq3Ze/EtmP0RKAaGQrWIveqkGPSQ8/2wsv8DoeCZqmG/cM9iStPRGltlZqx93lgzP+B01rh5vnhXDyBSxPpzeVfemBC3sB+2HwKqkuNrTiE68ZjtmljYm+VjnC1EckFAj8LCZMMqguZ/fo+0NyFlY="
+
+/// `{"MerchantID":"2000132","RelateNumber":"o1"}`
+let getIssueCiphertext =
+  "XeEOdHpTRvxKEqs/JD9RSd16s7VtpyWVCN6AV44pKTV7XoPByaStato0iqOI39rIf2W46/7hrN2e1OGlJfloiLXjZSjiRWWHxx5p1MCgCHU="
+
 @Suite struct InvoiceWireTests {
   // ecpay-rs tests/conformance.rs: test_issue_input_field_names, test_issue_input_option_fields; the bytes
   // themselves are this package's own.
@@ -37,13 +53,9 @@ func shapedIssueInput() -> IssueInvoiceInput {
       + #"","CustomerAddr":" ","CustomerPhone":"","CustomerEmail":"user+tag@example.com","ClearanceMark":"","Print":"1","Donation":"0","LoveCode":"","CarrierType":"1","CarrierNum":"","CarrierNum2":"","TaxType":"1","ZeroTaxRateReason":"","SpecialTaxType":0,"SalesAmount":80,"InvoiceRemark":"","Items":[{"ItemSeq":1,"ItemName":"手機殼","ItemCount":1.0,"ItemWord":"項","ItemPrice":100.0,"ItemTaxType":"1","ItemAmount":100.0,"ItemRemark":""},{"ItemSeq":2,"ItemName":"折扣","ItemCount":1.0,"ItemWord":"項","ItemPrice":-20.0,"ItemTaxType":"1","ItemAmount":-20.0,"ItemRemark":""}],"InvType":"07","vat":"1"}"#
     #expect(text(shaped) == wantShaped)
 
-    // OpenSSL's AES-128-CBC over Python's quote_plus of `wantShaped` (with `~` as %7E), under the stage invoice
-    // keys: computed outside this package, the same way that reproduces ECPay's published ciphertexts.
-    let wantCiphertext =
-      "XeEOdHpTRvxKEqs/JD9RSd16s7VtpyWVCN6AV44pKTV7XoPByaStato0iqOI39rIlwFTCiO5Bgf1Vdtu60y2qTQda6zQ/unJso/uRujaE+wDKyL5rKXFGV69tWBjzPMtQ0hd0ULMfp4LbUkOnsIEksYGixfd51j4F1BG9KtbcTSw/X4kRQHxjx1AoR2s4zkSNhbrRNU0SO6QK6K2faBvDSejJq2m3Vc7ZPfTeSZVhvsjNK9Jp4AmybHz5udIrReyLXq8RxzJuvkzsniQVzAz9ul4xUpkudrb7R5vdrCHQG8qNpPPSTXfKroUEjjauMDtU0YmUFUsQbSOPGGhHHUJjEnF1P2lDOehq+3L6wxRtFhioVCLymwuDGYfj4G3OewTKMsPaZki5oYFI2Gh7YdNlxxr5VbBzLFA270EzUrRmZKewR+9HB6zOUsPd0v5CXwqO8+0yCtGpg7XRrsb7IrArsPUFtR/IQChOy77jv1uTk8txsGnbkokSbOHz7lNV/iO8V6Ay+Bv5CzEyRGgIqQEGHan2dcNhy4935yqkCrDDCUzOU4xt2emdPtn/vqIY9lj1rjEpuRmXIpHcGb1bdx+mBZJGWaFefzVP61xF9iX/T7fKf7tV+Qi5rClsLnuj9mX22yED6o8/Q1NqK0tTmEdgpowBy65o/nqeQEu16APnPf5Ij7AImezjdWmGa+bSYMgKZ1kesif4nJhtswhzHceb9PwBmXX0FscKiBAGzKE9B93eFwxtG7ek34kHtUN6N0UagcULGpNKBctLVLdfInzMBSJfKjvkeO1cA6M2chnsa36QD8Y0SW51rOLHO33jgjlTgGgE5ofRAMetWyAkFGuxZF5/dQxFuP0I2xhQW+R292frCDmBUm13MzXPHsaujTK0FhrCaqG+j7Y36boZvavJQXI9rqkNvSF23+CTWICIa8+b2WMDyxlkA7H2kmNRLTpbpL+C0f0GWxGWmRG5/4td5E7vxdbGK3jfbN/j3inpVjnW6D8r8rp/FU6Y3mfMqGWfhkFFYO/XgvEzSt4ehSdG9csXTg4l4BqfFl5KL1WZ69nO585kLJK9JJTCICjlKYQMNSesYxHdoRJfYFUZl/SF7Dttt+jJyGHzeZ2RR1uzpVoCqBL7Za+qCXvzA+07vfdsorizcUNjq1WWLf4a/1Zs62ATLZhc4yDr844lTlh0vRrdTGVmyzE5Mv7EIZVxzuXkjlqvwtiR1QEiyE3s2acYN1Th91Upmp2oGF607oqHRg7rd6pDAdfezPvMCsrOODezAzDzp7TbAEhi9P0sSPANmI79XGTEiFk8R8fLWwznqEOcVmPaQPM220VXQSyX6awnY067GELWKPwfw9JHZJslgWLwZ3H+9L/R2NsfQdCK0Rh2MLtg8MQzzurvYCMpZe+BgKB3I9QsONE2XN1XFVlwZUHezwsjvtCYdTr7Ran6rfpYituNsOxoVJ110Fth1TMQfxOKO6NXGTO8M23KlAluzdOxNJhYv93z8J6vLVfks2GsffYFg7FKWCnAenQnXpzAkD9MPi/tWdOFe9nBRTrO6vT0o78i11/MaqMupAt+xRXAt52RKFDIokC0ciGLYbjKGVKu2XxC7fEXscepehUcDzRF5S11oNfrWLIfzhgebe64dktbfslvArN+/XMi23ijGt2m0cSO+EtavjNl0FE02XPPhBRhcTPYhxKZiPqD14FBwNQXYZcSMc9w4VhIvXruxA/C1wKaB4X5g9xsJEDsAyAZE1SAoKzioOjisLlDDb5gOc/0OiRshzgGko3cuuZdA1gS34OU9e0dqPuN1wr2Q=="
     #expect(
       try EcpayKeys(key: stageInvoiceKey, iv: stageInvoiceIV).encryptData(json: wantShaped)
-        == wantCiphertext)
+        == shapedIssueCiphertext)
 
     #expect(
       text(try IssueInvoiceInput().wireJSON(merchantID: ""))

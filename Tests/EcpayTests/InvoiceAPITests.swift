@@ -50,16 +50,10 @@ private let invoiceIVBytes = Array(stageInvoiceIV.utf8)
 
       let requests = fake.received
       #expect(requests.map(\.path) == ["/Issue", "/Invalid"])
-      let payloads = [
-        try shapedIssueInput().wireJSON(merchantID: stageMerchantID),
-        invalidInput.wireJSON(merchantID: stageMerchantID),
-      ]
-      for (request, payload) in zip(requests, payloads) {
+      for (request, data) in zip(requests, [shapedIssueCiphertext, invalidCiphertext]) {
         #expect(request.method == "POST")
         #expect(request.header("content-type") == "application/json; charset=utf-8")
         #expect(request.header("connection") == "close")
-        let data = try ecpayEncryptJSONText(
-          text(payload), key: invoiceKeyBytes, iv: invoiceIVBytes)
         #expect(
           request.text
             == #"{"PlatformID":"","MerchantID":"2000132","RqHeader":{"Timestamp":1788753600,"Revision":"3.0.0"},"Data":"\#(data)"}"#
@@ -105,11 +99,9 @@ private let invoiceIVBytes = Array(stageInvoiceIV.utf8)
 
       let request = try #require(fake.received.first)
       #expect(request.path == "/GetIssue")
-      let data = try ecpayEncryptJSONText(
-        #"{"MerchantID":"2000132","RelateNumber":"o1"}"#, key: invoiceKeyBytes, iv: invoiceIVBytes)
       #expect(
         request.text
-          == #"{"PlatformID":"","MerchantID":"2000132","RqHeader":{"Timestamp":1788753600,"Revision":"3.0.0"},"Data":"\#(data)"}"#
+          == #"{"PlatformID":"","MerchantID":"2000132","RqHeader":{"Timestamp":1788753600,"Revision":"3.0.0"},"Data":"\#(getIssueCiphertext)"}"#
       )
     }
 

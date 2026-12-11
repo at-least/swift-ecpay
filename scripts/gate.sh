@@ -26,12 +26,10 @@ run() {
   echo "$step: ok in $((SECONDS - start))s"
 }
 
-# A proxy nothing listens on, for every host but a loopback one: a test that made a client outside
-# Tests/EcpayTests/TestSupport.swift's testClient still could not reach ECPay. swift test exits 0 when no test ran.
+# swift test exits 0 when no test ran
 tests() {
   local output status=0
-  output=$(env -u NO_PROXY -u no_proxy -u https_proxy -u http_proxy \
-    HTTPS_PROXY=http://127.0.0.1:1 HTTP_PROXY=http://127.0.0.1:1 swift test --skip-build 2>&1) || status=$?
+  output=$(swift test --skip-build 2>&1) || status=$?
   printf '%s\n' "$output"
   [ "$status" -eq 0 ] || return "$status"
   grep -Eq 'Test run with [1-9][0-9]* tests? in .* passed' <<<"$output" || { echo "no test ran"; return 1; }

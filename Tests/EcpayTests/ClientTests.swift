@@ -280,6 +280,48 @@ import Testing
       .description.utf8.count < 700)
   }
 
+  @Test func everyErrorHasItsExactText() {
+    let texts: [(EcpayError, String)] = [
+      (.validation("v"), "ecpay: v"),
+      (.api(code: 2, message: "m"), #"ecpay: RtnCode=2, RtnMsg="m""#),
+      (
+        .httpStatus(service: .payment, status: 500, body: "b"),
+        "ecpay payment API error: status=500 body=b"
+      ),
+      (
+        .httpStatusBodyReadFailed(service: .invoice, status: 500, reason: "r"),
+        "ecpay invoice API error: status=500 (body read failed: r)"
+      ),
+      (
+        .responseTooLarge(declaredLength: 2_000_000),
+        "ecpay: response body exceeds the 1 MiB safety limit (2000000 bytes)"
+      ),
+      (
+        .responseTooLarge(declaredLength: nil),
+        "ecpay: response body exceeds the 1 MiB safety limit"
+      ),
+      (.transCode(code: 0, message: "m"), "ecpay TransCode error: code=0 msg=m"),
+      (.notAnEnvelope(body: "b"), #"ecpay: body is not an AES-JSON envelope: "b""#),
+      (.checkMacValueMismatch, "ecpay: CheckMacValue is error!"),
+      (.unsupportedEncryptType(2), "unsupported EncryptType: 2"),
+      (.aesKeySize(5), "crypto/aes: invalid key size 5"),
+      (.invalidIVLength(got: 5, want: 16), "invalid IV length: 5 (must be 16)"),
+      (.invalidCiphertextLength(7), "invalid ciphertext length: 7"),
+      (.invalidPKCS7Padding, "invalid PKCS7 padding"),
+      (.invalidBase64("line break in input"), "illegal base64 data: line break in input"),
+      (.invalidDecryptedUTF8, "decrypted payload is not UTF-8"),
+      (.invalidURLEscape("%zz"), #"invalid URL escape "%zz""#),
+      (.invalidJSON("malformed"), "malformed"),
+      (.invalidWireFloat("r"), "r"),
+      (.cryptoFailure("r"), "ecpay crypto failure: r"),
+      (.bodyReadFailed("r"), "r"),
+      (.transportUnreachable("r"), "r"),
+    ]
+    for (error, want) in texts {
+      #expect(error.description == want)
+    }
+  }
+
   @Test func anErrorSaysWhetherECPayWasReached() {
     let unreachable = EcpayError.transportUnreachable("https://x did not answer: refused")
     #expect(unreachable.isTransportUnreachable)

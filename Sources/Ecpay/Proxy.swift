@@ -5,7 +5,6 @@ struct ProxyEndpoint: Hashable, Sendable {
   var port: Int
 }
 
-/// What one of `HTTP_PROXY` and `HTTPS_PROXY` says.
 enum ProxyRoute: Equatable, Sendable {
   case endpoint(ProxyEndpoint)
   /// The variable is set and cannot be used. A request it covers fails with this reason: sent directly, it would
@@ -13,9 +12,9 @@ enum ProxyRoute: Equatable, Sendable {
   case invalid(String)
 }
 
-/// The proxies of `HTTPS_PROXY`, `HTTP_PROXY` and `NO_PROXY` (each also in lowercase, the uppercase name first).
+/// `HTTPS_PROXY` and `NO_PROXY` (each also in lowercase, the uppercase name first). There is no `HTTP_PROXY`: a
+/// request goes over `http://` only to a loopback host, which is never proxied.
 struct ProxySettings: Equatable, Sendable {
-  var httpProxy: ProxyRoute?
   var httpsProxy: ProxyRoute?
   var noProxy: [String]
 
@@ -26,7 +25,6 @@ struct ProxySettings: Equatable, Sendable {
       }
       return nil
     }
-    httpProxy = value("HTTP_PROXY").map { parseProxy($0, variable: "HTTP_PROXY") }
     httpsProxy = value("HTTPS_PROXY").map { parseProxy($0, variable: "HTTPS_PROXY") }
     noProxy = (value("NO_PROXY") ?? "").utf8.split(
       separator: UInt8(ascii: ","), omittingEmptySubsequences: false
@@ -54,11 +52,7 @@ struct ProxySettings: Equatable, Sendable {
         return nil
       }
     }
-    switch scheme {
-    case "https": return httpsProxy
-    case "http": return httpProxy
-    default: return nil
-    }
+    return scheme == "https" ? httpsProxy : nil
   }
 }
 

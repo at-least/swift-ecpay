@@ -135,9 +135,10 @@ func unixSeconds(_ date: Date) -> Int64 {
 /// A merchant's client for ECPay's All-in-One payment API and B2C e-invoice API. Printing a client never shows
 /// its keys.
 ///
-/// Requests go through the proxy that `HTTPS_PROXY`, `HTTP_PROXY` and `NO_PROXY` name when the client is made
-/// (each also in lowercase): only an `http://host:port` proxy without credentials, never for a loopback host. A
-/// proxy variable that is set and cannot be used fails each request it covers instead of sending it directly.
+/// Requests to an `https://` URL go through the proxy that `HTTPS_PROXY` names in the environment the client is
+/// made with, unless `NO_PROXY` names the host (each also in lowercase): only an `http://host:port` proxy without
+/// credentials. A request to a loopback host is never proxied. An `HTTPS_PROXY` that is set and cannot be used
+/// fails each request it covers instead of sending it directly.
 public struct EcpayClient: Sendable, CustomStringConvertible, CustomDebugStringConvertible {
   public let merchantID: String
   public let urls: EcpayURLs
@@ -145,12 +146,11 @@ public struct EcpayClient: Sendable, CustomStringConvertible, CustomDebugStringC
   private var invoice: EcpayKeys?
   private let proxies: ProxySettings
 
-  public init(merchantID: String, urls: EcpayURLs) throws(EcpayError) {
-    try self.init(
-      merchantID: merchantID, urls: urls, environment: ProcessInfo.processInfo.environment)
-  }
-
-  init(merchantID: String, urls: EcpayURLs, environment: [String: String]) throws(EcpayError) {
+  /// `environment` is the process's environment as the program's entry read it
+  /// (`ProcessInfo.processInfo.environment`); only its proxy variables are used.
+  public init(
+    merchantID: String, urls: EcpayURLs, environment: [String: String]
+  ) throws(EcpayError) {
     guard !merchantID.isEmpty else {
       throw .validation("MerchantID must be set — an empty merchant signs nothing ECPay accepts")
     }
@@ -263,7 +263,7 @@ public struct EcpayClient: Sendable, CustomStringConvertible, CustomDebugStringC
     do {
       answer = try await post(
         Data(formEncoded(params).utf8), contentType: "application/x-www-form-urlencoded",
-        to: url, proxies: proxies)
+        to: url, proxies: proxies, within: ecpayRequestBound)
     } catch {
       switch error {
       case .answerTooLarge(_, let declared):
@@ -310,7 +310,7 @@ public struct EcpayClient: Sendable, CustomStringConvertible, CustomDebugStringC
     do {
       answer = try await post(
         Data(envelope.bytes()), contentType: "application/json; charset=utf-8", to: url,
-        proxies: proxies)
+        proxies: proxies, within: ecpayRequestBound)
     } catch {
       switch error {
       case .answerTooLarge(let status, let declared):

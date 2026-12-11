@@ -3,12 +3,13 @@ import Foundation
 import Testing
 
 // The code between the two markers is README.md's usage example, compiled against the public API alone and run
-// against the local fake; `theReadmeShowsTheExampleThatIsTested` holds the two texts equal.
+// against the local fake with the dead proxy; `theReadmeShowsTheExampleThatIsTested` holds the two texts equal.
 
 // README example begin
-/// ECPay's published stage merchant; `urls` is `.stage` or `.production`.
-func makeClient(urls: EcpayURLs) throws -> EcpayClient {
-  try EcpayClient(merchantID: "2000132", urls: urls)
+/// ECPay's published stage merchant. `urls` is `.stage` or `.production`; `environment` is
+/// `ProcessInfo.processInfo.environment`, read in the program's `main`.
+func makeClient(urls: EcpayURLs, environment: [String: String]) throws -> EcpayClient {
+  try EcpayClient(merchantID: "2000132", urls: urls, environment: environment)
     .withPaymentKeys(EcpayKeys(key: "5294y06JbISpM5x9", iv: "v77hoKGq4kWxNNIS"))
     .withInvoiceKeys(EcpayKeys(key: "ejCk326UnaZWKisg", iv: "q9jcZX8Ib9LM8wYk"))
 }
@@ -106,11 +107,13 @@ private func envelope(_ json: String) throws -> String {
       }
     }
     try await withFakeECPay(responding: responder) { fake in
-      let client = try makeClient(urls: .custom(origin: fake.origin))
+      let client = try makeClient(
+        urls: .custom(origin: fake.origin), environment: deadProxyEnvironment)
       let form = try checkoutForm(
         client: client, tradeNo: "order0001", amount: 300, tradeDate: "2026/09/07 12:00:00")
       #expect(form.action == "\(fake.origin)/Cashier/AioCheckOut/V5")
       #expect(form.fields.last?.name == "CheckMacValue")
+      // Python's hashlib.sha256 over the preimage ECPay documents, under the stage payment keys.
       #expect(
         form.fields.last?.value
           == "3FF3A1CF9601DD097D9E3C340C2654D88261A811316D89E01CBC34C1C74FB255")

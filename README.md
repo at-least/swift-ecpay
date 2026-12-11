@@ -1,5 +1,7 @@
 # swift-ecpay
 
+Agents write this project entirely, and it is fully optimized for agent vibe coding, debugging, and RSI.
+
 A Swift client for [ECPay](https://www.ecpay.com.tw) (綠界科技): the All-in-One payment API and the B2C e-invoice
 API, for a server written in Swift 6.
 
@@ -47,9 +49,10 @@ It needs Swift 6.4 and macOS 15 or Linux.
 import Ecpay
 import Foundation
 
-/// ECPay's published stage merchant; `urls` is `.stage` or `.production`.
-func makeClient(urls: EcpayURLs) throws -> EcpayClient {
-  try EcpayClient(merchantID: "2000132", urls: urls)
+/// ECPay's published stage merchant. `urls` is `.stage` or `.production`; `environment` is
+/// `ProcessInfo.processInfo.environment`, read in the program's `main`.
+func makeClient(urls: EcpayURLs, environment: [String: String]) throws -> EcpayClient {
+  try EcpayClient(merchantID: "2000132", urls: urls, environment: environment)
     .withPaymentKeys(EcpayKeys(key: "5294y06JbISpM5x9", iv: "v77hoKGq4kWxNNIS"))
     .withInvoiceKeys(EcpayKeys(key: "ejCk326UnaZWKisg", iv: "q9jcZX8Ib9LM8wYk"))
 }
@@ -106,8 +109,8 @@ func invoicePaidTrade(client: EcpayClient, tradeNo: String) async throws -> Stri
 }
 ```
 
-Every failure is an `EcpayError`. Its `description` is safe to log: it never holds a key, and text ECPay answered
-with is escaped and cut at 512 characters.
+Every failure is an `EcpayError`. Its `description` never holds a key, and text ECPay answered with has its
+control characters escaped and is cut at 512 characters, so one error stays one bounded log line.
 
 ## Hosts
 
@@ -119,10 +122,10 @@ with is escaped and cut at 512 characters.
 `EcpayURLs.custom(origin:)` points a client at a server of your own that stands in for ECPay. A client sends only
 to `https://`, or to `http://` on a loopback host.
 
-Requests go through the proxy named by `HTTPS_PROXY`, `HTTP_PROXY` and `NO_PROXY`, read when the client is made.
-Only an `http://host:port` proxy without credentials is supported; a proxy variable that is set and cannot be used
-fails the request instead of sending it directly. Each request has 30 seconds, an answer is read up to 1 MiB, and a
-redirect is an error.
+The package never reads the process's environment: the client is given it. Requests go through the proxy that
+`HTTPS_PROXY` names there, unless `NO_PROXY` names the host. Only an `http://host:port` proxy without credentials is
+supported; an `HTTPS_PROXY` that is set and cannot be used fails the request instead of sending it directly. Each
+request has 30 seconds, an answer is read up to 1 MiB, and a redirect is an error.
 
 ## Test credentials
 
