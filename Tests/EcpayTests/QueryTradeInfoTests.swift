@@ -244,6 +244,7 @@ import Testing
     #expect(out.tradeStatus == "1")
     #expect(out.customField1 == "a~b")
     var other = out
+    try #require(other.fields.count == fields.count)
     other.fields[1].value = "0"
     #expect(other != out)
     #expect(
