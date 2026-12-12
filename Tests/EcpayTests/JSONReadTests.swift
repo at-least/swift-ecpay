@@ -62,13 +62,13 @@ import Testing
     func nested(_ depth: Int) -> String {
       String(repeating: "[", count: depth) + String(repeating: "]", count: depth)
     }
+    // A value this deep is never handed to `#expect`, compared or printed: each recurses once per level.
     #expect(throws: JSONReadError.nestingTooDeep) {
-      try read(nested(10_001))
+      _ = try read(nested(10_001))
     }
     #expect(throws: JSONReadError.nestingTooDeep) {
-      try read(String(repeating: #"{"a":"#, count: 10_001))
+      _ = try read(String(repeating: #"{"a":"#, count: 10_001))
     }
-    // Read and counted without comparing or printing the value: either recurses once per level.
     var value = try read(nested(10_000))
     var depth = 0
     while case .array(let elements) = value {

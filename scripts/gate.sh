@@ -21,8 +21,8 @@ run() {
   if [ "$status" -ne 0 ]; then
     cat "$logs/$step.log"
     [ "$status" -eq 124 ] && echo "gate: $step ran past its bound of $bound"
-    # the text of StageUnreachable (Tests/EcpayStageTests/StageSupport.swift)
-    if grep -q "ECPay's stage host was unreachable" "$logs/$step.log"; then
+    # what a stage test that threw StageUnreachable (Tests/EcpayStageTests/StageSupport.swift) prints
+    if [ "$step" = stage ] && grep -q "Caught error: ECPay's stage host was unreachable" "$logs/$step.log"; then
       echo "gate: ECPay's stage host was unreachable: the network or ECPay, not a behaviour of this package"
     fi
     echo "gate: failed at $step"

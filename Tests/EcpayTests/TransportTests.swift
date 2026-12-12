@@ -380,9 +380,8 @@ private let unroutableURLs = EcpayURLs(
         count == allowed[file.path, default: 0],
         "\(file.path) writes the client's initializer \(count) times: make a test's client with testClient(merchantID:urls:)"
       )
-      #expect(
-        !file.text.contains("Ecpay" + "Client.init"),
-        "\(file.path) spells the client's initializer another way")
+      let spellsInit = file.text.contains("Ecpay" + "Client.init")
+      #expect(!spellsInit, "\(file.path) spells the client's initializer another way")
     }
   }
 
@@ -399,9 +398,10 @@ private let unroutableURLs = EcpayURLs(
     func count(_ text: String, in source: String) -> Int {
       source.components(separatedBy: text).count - 1
     }
-    #expect(count(".test" + "Target(", in: manifest) == 2)
-    #expect(
-      !manifest.contains("path" + ":"), "a target outside Tests/ is one these scans do not read")
+    let testTargets = count(".test" + "Target(", in: manifest)
+    let namesAPath = manifest.contains("path" + ":")
+    #expect(testTargets == 2)
+    #expect(!namesAPath, "a target outside Tests/ is one these scans do not read")
 
     let files = try sources(under: testsDirectory.appending(path: "EcpayStageTests"))
     #expect(files.contains { $0.path == "StageSupport.swift" })
@@ -416,22 +416,25 @@ private let unroutableURLs = EcpayURLs(
     ]
     for file in files {
       for text in never {
+        let writesIt = file.text.contains(text)
         #expect(
-          !file.text.contains(text),
+          !writesIt,
           "\(file.path) writes \(text): a stage test names no host and makes no URLs of its own")
       }
       for address in file.text.components(separatedBy: "https" + "://").dropFirst() {
+        let isAnExample = address.hasPrefix("example.com/")
         #expect(
-          address.hasPrefix("example.com/"),
-          "\(file.path) writes an https URL that is not a field's example.com value")
+          isAnExample, "\(file.path) writes an https URL that is not a field's example.com value")
       }
+      let clients = count("urls" + ":", in: file.text)
+      let stageClients = count("urls: .st" + "age", in: file.text)
       #expect(
-        count("urls" + ":", in: file.text) == count("urls: .st" + "age", in: file.text),
-        "\(file.path) makes a client with URLs other than the stage ones")
+        clients == stageClients, "\(file.path) makes a client with URLs other than the stage ones")
       for (text, allowed) in supportOnly {
+        let written = count(text, in: file.text)
         #expect(
-          count(text, in: file.text) == (file.path == "StageSupport.swift" ? allowed : 0),
-          "\(file.path) writes \(text) \(count(text, in: file.text)) times: clients, keys and the transport call are StageSupport.swift's"
+          written == (file.path == "StageSupport.swift" ? allowed : 0),
+          "\(file.path) writes \(text) \(written) times: clients, keys and the transport call are StageSupport.swift's"
         )
       }
     }
