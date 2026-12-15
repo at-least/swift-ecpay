@@ -19,9 +19,11 @@ hosts, sends nothing. `gate format` lays the files out.
 
 ### On macOS
 
-`gate test` runs on the mini as on lab, and is run there too before the commit of a change to `Transport.swift`
-or to the version of AsyncHTTPClient or swift-nio: from lab, over `ssh mini`, in a temporary clone with the change
-applied (`git diff HEAD` on lab, `git apply` there), removed afterwards. Only there can
+The gate runs on Linux alone, and refuses to run on the mini. `swift test` is run there by hand before the commit of a
+change to `Transport.swift` or to the version of AsyncHTTPClient or swift-nio, once `gate test` passed on lab: from lab,
+over `ssh mini`, in a temporary clone with the change applied (`git diff HEAD` on lab, `git apply` there), removed
+afterwards, as `swift test --filter '^EcpayTests\.' && swift test --filter '^EcpayStageTests\.'`, the second only where
+the first passed. Only there can
 `aClosedPortRefusesAtOnceDirectlyAndAsTheProxyWhichItNames` fail for the sockets it is about, and only there is ECPay's
 certificate checked against macOS's own trust, by the stage tests.
 
