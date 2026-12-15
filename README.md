@@ -1,6 +1,6 @@
 # swift-ecpay
 
-Agents write this project entirely, and it is fully optimized for agent vibe coding, debugging and debugging.
+Agents write this project entirely, and it is fully optimized for agent vibe coding and debugging.
 
 A Swift client for [ECPay](https://www.ecpay.com.tw) (綠界科技): the All-in-One payment API and the B2C e-invoice
 API, for a server written in Swift 6.
