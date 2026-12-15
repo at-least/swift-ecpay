@@ -1,5 +1,6 @@
 import AsyncHTTPClient
 import Foundation
+import NIOPosix
 import Synchronization
 
 struct HTTPAnswer: Sendable {
@@ -81,6 +82,10 @@ func post(
   }
 }
 
+/// The sockets are NIO's own on macOS as on Linux. AsyncHTTPClient's default on macOS is Network.framework: there a
+/// connection to a closed port waits for it to open until the connect timeout instead of failing, a refusal does not
+/// name the proxy that refused, and a proxy of the system's settings, which the client was not given, is used unless
+/// turned off (Apple's header of `nw_parameters_set_prefer_no_proxy`).
 private func makeClient(proxy: ProxyEndpoint?) -> HTTPClient {
   var configuration = HTTPClient.Configuration()
   // AsyncHTTPClient's default retries a refused connection until the request's deadline.
@@ -90,7 +95,8 @@ private func makeClient(proxy: ProxyEndpoint?) -> HTTPClient {
   if let proxy {
     configuration.proxy = .server(host: proxy.host, port: proxy.port)
   }
-  return HTTPClient(configuration: configuration)
+  return HTTPClient(
+    eventLoopGroup: MultiThreadedEventLoopGroup.singleton, configuration: configuration)
 }
 
 // The clients live as long as the process, like `HTTPClient.shared`: an HTTPClient that is deallocated before its

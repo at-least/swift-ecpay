@@ -10,6 +10,14 @@ the tests of `Tests/EcpayStageTests`, which call ECPay's stage hosts. A change i
 When stage cannot be reached the gate fails and says so in a line of its own ("ECPay's stage host was
 unreachable"): the network or ECPay, not the change.
 
+### On macOS
+
+`scripts/gate.sh` runs on the mini as on lab, and is run there too before the commit of a change to `Transport.swift`
+or to the version of AsyncHTTPClient or swift-nio: from lab, over `ssh mini`, in a temporary clone with the change
+applied (`git diff HEAD` on lab, `git apply` there), removed afterwards. Only there can
+`aClosedPortRefusesAtOnceDirectlyAndAsTheProxyWhichItNames` fail for the sockets it is about, and only there is ECPay's
+certificate checked against macOS's own trust, by the stage tests.
+
 ## The wire
 
 A byte ECPay sees is changed only with a vector that says ECPay expects the new byte: the CheckMacValue preimage

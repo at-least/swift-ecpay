@@ -122,14 +122,47 @@ import Testing
     }
   }
 
-  @Test func aHostThatRefusesTheConnectionIsUnreachable() async throws {
-    let client = try paymentClient("http://127.0.0.1:1")
-    let error = await #expect(throws: EcpayError.self) {
-      try await client.queryTradeInfo(merchantTradeNo: "order_x", now: fixedNow)
+  // On macOS, AsyncHTTPClient's default sockets (Network.framework) wait at a closed port until its connect timeout of
+  // 10 seconds, so with them this ends as "did not answer within 5.0 seconds"; on Linux it cannot fail that way.
+  @Test func aClosedPortRefusesAtOnceDirectlyAndAsTheProxyWhichItNames() async throws {
+    let direct = try paymentClient("http://127.0.0.1:1")
+    let proxied = try testClient(urls: unroutableURLs)
+      .withPaymentKeys(EcpayKeys(key: stagePaymentKey, iv: stagePaymentIV))
+    let requests = [
+      (client: direct, url: "http://127.0.0.1:1/QueryTradeInfo/V5"),
+      (client: proxied, url: "https://payment.ecpay.invalid/Cashier/QueryTradeInfo/V5"),
+    ]
+    for request in requests {
+      var client = request.client
+      client.requestBound = .seconds(5)
+      let error = await #expect(throws: EcpayError.self) {
+        try await client.queryTradeInfo(merchantTradeNo: "order_x", now: fixedNow)
+      }
+      #expect(error?.isTransportUnreachable == true)
+      let text = error?.description ?? ""
+      #expect(text.hasPrefix("\(request.url) did not answer: "), "\(text)")
+      #expect(text.contains("Connection refused"), "\(text)")
+      // the port that refused: a direct request's own URL names it, a proxied one's only the refusal's reason
+      #expect(text.contains("127.0.0.1:1"), "\(text)")
     }
-    #expect(error?.isTransportUnreachable == true)
-    #expect(
-      error?.description.hasPrefix("http://127.0.0.1:1/QueryTradeInfo/V5 did not answer: ") == true)
+  }
+
+  // The test above can fail for its sockets on macOS alone: this one refuses the same mistake on Linux.
+  @Test func eachHTTPClientIsGivenNIOsOwnSockets() throws {
+    let wanted = "eventLoopGroup: MultiThreadedEventLoopGroup.singleton"
+    let package = testsDirectory.deletingLastPathComponent()
+    var clients = 0
+    for file in try sources(under: package.appending(path: "Sources")) {
+      for made in file.text.components(separatedBy: "HTTPClient(").dropFirst() {
+        clients += 1
+        let arguments = String(made.drop { $0.isWhitespace }.prefix(wanted.count))
+        #expect(
+          arguments == wanted,
+          "Sources/\(file.path) makes an HTTPClient without naming its sockets, which on macOS are then Network.framework's and wait at a closed port: write HTTPClient(\(wanted), configuration: ...)"
+        )
+      }
+    }
+    #expect(clients == 1, "Sources/ makes its HTTP clients in Transport.swift's makeClient alone")
   }
 
   // AsyncHTTPClient's own timeout ends when the answer's head arrives; this is the bound over the body.

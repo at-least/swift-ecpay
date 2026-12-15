@@ -158,9 +158,10 @@ control characters escaped and is cut at 512 characters, so one error stays one 
 to `https://`, or to `http://` on a loopback host.
 
 The package never reads the process's environment: the client is given it. Requests go through the proxy that
-`HTTPS_PROXY` names there, unless `NO_PROXY` names the host. Only an `http://host:port` proxy without credentials is
-supported; an `HTTPS_PROXY` that is set and cannot be used fails the request instead of sending it directly. Each
-request has 30 seconds, an answer is read up to 1 MiB, and a redirect is an error.
+`HTTPS_PROXY` names there, unless `NO_PROXY` names the host; a proxy set in macOS's own network settings is not
+used. Only an `http://host:port` proxy without credentials is supported; an `HTTPS_PROXY` that is set and cannot be
+used fails the request instead of sending it directly. Each request has 30 seconds, an answer is read up to 1 MiB,
+and a redirect is an error.
 
 ## Test credentials
 
