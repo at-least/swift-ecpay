@@ -112,25 +112,23 @@ private struct JSONParser {
         index += 1
         skipWhitespace()
         guard index < bytes.count else { throw .malformed }
-        if bytes[index] == UInt8(ascii: "]") {
-          index += 1
-          current = .array([])
-        } else {
+        guard bytes[index] == UInt8(ascii: "]") else {
           stack.append(.array([]))
           continue parseNext
         }
+        index += 1
+        current = .array([])
       case UInt8(ascii: "{"):
         guard stack.count < maxNestingDepth else { throw .nestingTooDeep }
         index += 1
         skipWhitespace()
         guard index < bytes.count else { throw .malformed }
-        if bytes[index] == UInt8(ascii: "}") {
-          index += 1
-          current = .object([])
-        } else {
+        guard bytes[index] == UInt8(ascii: "}") else {
           stack.append(.object(members: [], pendingKey: try parseObjectKey()))
           continue parseNext
         }
+        index += 1
+        current = .object([])
       default:
         throw .malformed
       }
@@ -186,8 +184,8 @@ private struct JSONParser {
   private mutating func consumeLiteral(_ literal: StaticString) throws(JSONReadError) {
     let expected = Array(literal.description.utf8)
     guard index + expected.count <= bytes.count else { throw .malformed }
-    for offset in 0..<expected.count {
-      if bytes[index + offset] != expected[offset] { throw .malformed }
+    for offset in 0..<expected.count where bytes[index + offset] != expected[offset] {
+      throw .malformed
     }
     index += expected.count
   }
@@ -220,12 +218,11 @@ private struct JSONParser {
         index += 1
         continue
       }
-      if let length = validUTF8SequenceLength(bytes, at: index) {
-        out.append(contentsOf: bytes[index..<(index + length)])
-        index += length
-      } else {
+      guard let length = validUTF8SequenceLength(bytes, at: index) else {
         throw .invalidUTF8
       }
+      out.append(contentsOf: bytes[index..<(index + length)])
+      index += length
     }
     throw .malformed
   }
@@ -256,16 +253,15 @@ private struct JSONParser {
       index += 1
       let unit1 = try parseHex4()
       if isSurrogate(unit1) {
-        if isHighSurrogate(unit1), index + 6 <= bytes.count,
+        guard isHighSurrogate(unit1), index + 6 <= bytes.count,
           bytes[index] == UInt8(ascii: "\\"), bytes[index + 1] == UInt8(ascii: "u"),
           let unit2 = peekHex4(at: index + 2), isLowSurrogate(unit2)
-        {
-          index += 6
-          let codePoint = 0x10000 + ((UInt32(unit1 - 0xD800) << 10) | UInt32(unit2 - 0xDC00))
-          appendUTF8Scalar(codePoint, into: &out)
-        } else {
+        else {
           throw .invalidUTF8
         }
+        index += 6
+        let codePoint = 0x10000 + ((UInt32(unit1 - 0xD800) << 10) | UInt32(unit2 - 0xDC00))
+        appendUTF8Scalar(codePoint, into: &out)
       } else {
         appendUTF8Scalar(UInt32(unit1), into: &out)
       }
