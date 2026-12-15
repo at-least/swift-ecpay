@@ -179,11 +179,13 @@ invoice standing.
 ## Development
 
 ```sh
-scripts/gate.sh
+gate test
 ```
 
-runs the format check, the build with warnings as errors, the unit tests, and last the stage tests, which need
-the network. When ECPay's stage hosts cannot be reached the gate fails with a line saying so.
+`gate` is [OneGate](https://github.com/newlix/OneGate)'s command, whose README says how to install it. It holds the
+files to OneGate's standard, builds with warnings as errors, runs the unit tests, and last the stage tests, which need
+the network. It skips the stage tests, and says so, when nothing they read has changed; in a fresh clone,
+`gate test --all` runs them. When ECPay's stage hosts cannot be reached the gate fails with a line saying so.
 
 ## License
 

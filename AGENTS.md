@@ -4,15 +4,22 @@ A client for ECPay's All-in-One payment API and B2C e-invoice API. `README.md` i
 
 ## Gate
 
-`scripts/gate.sh`, each step under a bound: swift-format's lint with `.swift-format`; `swift build --build-tests`
-with every warning an error; `unit`, the tests of `Tests/EcpayTests`, which reach no host but 127.0.0.1; `stage`,
-the tests of `Tests/EcpayStageTests`, which call ECPay's stage hosts. A change is committed when all four pass.
-When stage cannot be reached the gate fails and says so in a line of its own ("ECPay's stage host was
-unreachable"): the network or ECPay, not the change.
+`gate test`, run before each commit, is OneGate's: its standard, then what `Gate/Sources/EcpayGate/EcpayPart.swift`
+lists, each program under a bound. `unit` runs the tests of `Tests/EcpayTests`, which reach no host but 127.0.0.1, in
+every run; where one fails the gate ends, so that `stage`, the tests of `Tests/EcpayStageTests`, which call ECPay's stage
+hosts, sends nothing. `gate format` lays the files out.
+
+- `gate test` skips `stage`, on a line that says why, where it passed for the files it reads, or where it has no end kept
+  for them and they are those of the last commit every step passed for, or of main. Stage was asked only where the line
+  "ECPay's stage hosts answered them" stands. So the gate is run before the commit and not after it. A file those tests
+  come to read is added to the step's `reads`.
+- When stage cannot be reached the gate fails and says so in a line of its own ("ECPay's stage host was unreachable"):
+  the network or ECPay, not the change. The step runs again at each `gate test` until it passed.
+- The gate takes no `holdTheGateLock`: the reason is in `Gate/Sources/gate/Main.swift`.
 
 ### On macOS
 
-`scripts/gate.sh` runs on the mini as on lab, and is run there too before the commit of a change to `Transport.swift`
+`gate test` runs on the mini as on lab, and is run there too before the commit of a change to `Transport.swift`
 or to the version of AsyncHTTPClient or swift-nio: from lab, over `ssh mini`, in a temporary clone with the change
 applied (`git diff HEAD` on lab, `git apply` there), removed afterwards. Only there can
 `aClosedPortRefusesAtOnceDirectlyAndAsTheProxyWhichItNames` fail for the sockets it is about, and only there is ECPay's
