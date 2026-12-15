@@ -1,4 +1,4 @@
-import Foundation
+public import Foundation
 
 /// A QueryTradeInfo reply whose `CheckMacValue` verified.
 public struct QueryTradeInfoOutput: Equatable, Sendable {

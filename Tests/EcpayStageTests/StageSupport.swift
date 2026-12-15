@@ -90,7 +90,7 @@ func stagePost(_ body: String, contentType: String, to endpoint: String) async t
 {
   let hosts = EcpayURLs.stage
   try #require(
-    endpoint.hasPrefix(hosts.payment) || endpoint.hasPrefix(hosts.invoice),
+    [hosts.payment, hosts.invoice].contains { endpoint.hasPrefix($0) },
     "\(endpoint) is not on a stage host")
   let url = try #require(URL(string: endpoint))
   do {

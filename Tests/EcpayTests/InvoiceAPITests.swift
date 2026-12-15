@@ -264,20 +264,28 @@ private let invoiceIVBytes = Array(stageInvoiceIV.utf8)
     return #"{"TransCode":1,"TransMsg":"OK","Data":"\#(data)"}"#
   }
 
-  /// What each of the three calls throws when ECPay answers `body`.
+  /// What each of the three calls throws when ECPay answers `body`, nil for one that takes it.
   private func errors(answering body: String) async throws -> [EcpayError?] {
-    try await withFakeECPay(answering: FakeAnswer(body: body)) { fake in
+    func error<Output>(of call: () async throws(EcpayError) -> Output) async -> EcpayError? {
+      do {
+        _ = try await call()
+        return nil
+      } catch {
+        return error
+      }
+    }
+    return try await withFakeECPay(answering: FakeAnswer(body: body)) { fake in
       let client = try invoiceClient(fake.origin)
-      let issue = await #expect(throws: EcpayError.self) {
+      let issue = await error { () async throws(EcpayError) in
         try await client.issue(IssueInvoiceInput(), now: fixedNow)
       }
-      let invalid = await #expect(throws: EcpayError.self) {
+      let invalid = await error { () async throws(EcpayError) in
         try await client.invalid(InvalidInvoiceInput(), now: fixedNow)
       }
-      let getIssue = await #expect(throws: EcpayError.self) {
+      let getIssue = await error { () async throws(EcpayError) in
         try await client.getIssue(.relateNumber("o1"), now: fixedNow)
       }
-      #expect(fake.received.map(\.path) == ["/Issue", "/Invalid", "/GetIssue"])
+      try #require(fake.received.map(\.path) == ["/Issue", "/Invalid", "/GetIssue"])
       return [issue, invalid, getIssue]
     }
   }

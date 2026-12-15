@@ -1,7 +1,13 @@
 // swift-tools-version: 6.4
 import PackageDescription
 
-let strict: [SwiftSetting] = [.treatAllWarnings(as: .error)]
+// Every check the compiler has that no target needs to be without; OneGate refuses a target with fewer.
+let strict: [SwiftSetting] = [
+  .treatAllWarnings(as: .error), .enableUpcomingFeature("ExistentialAny"),
+  .enableUpcomingFeature("MemberImportVisibility"),
+  .enableUpcomingFeature("InternalImportsByDefault"),
+  .strictMemorySafety(),
+]
 
 let package = Package(
   name: "swift-ecpay",
@@ -25,9 +31,12 @@ let package = Package(
         .product(name: "Crypto", package: "swift-crypto"),
         .product(name: "CryptoExtras", package: "swift-crypto"),
         .product(name: "AsyncHTTPClient", package: "async-http-client"),
+        .product(name: "NIOCore", package: "swift-nio"),
+        .product(name: "NIOHTTP1", package: "swift-nio"),
         .product(name: "NIOPosix", package: "swift-nio"),
       ],
-      swiftSettings: strict),
+      // the compiler requires each public type to say whether it is Sendable
+      swiftSettings: strict + [.treatWarning("ExplicitSendable", as: .error)]),
     .testTarget(
       name: "EcpayTests",
       dependencies: [

@@ -1,4 +1,4 @@
-import Foundation
+public import Foundation
 
 // The flags of an invoice are each a type of their own, so one cannot be passed where another belongs. Each
 // names the values ECPay documents; `init(rawValue:)` writes any other as it is, for ECPay to judge.

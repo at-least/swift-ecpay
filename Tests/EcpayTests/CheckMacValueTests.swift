@@ -1,4 +1,3 @@
-import Crypto
 import Foundation
 import Testing
 
@@ -150,7 +149,8 @@ private func named(_ pairs: [(String, String)]) -> [(name: String, value: String
       checkMacValuePreimage(
         params: named([("b", "2"), ("A", "1"), ("a", "3"), ("_x", "4"), ("MerchantID", "5")]),
         hashKey: "K", hashIV: "I") == preimage)
-    let want = SHA256.hash(data: Array(preimage.utf8)).map { String(format: "%02X", $0) }.joined()
+    // Python's hashlib.sha256 over the preimage
+    let want = "E35F1019A883E706B0FAEDFF2BBB313288C08D23755886B870CB8C4219FF2030"
     let orders: [[(String, String)]] = [
       [("b", "2"), ("A", "1"), ("a", "3"), ("_x", "4"), ("MerchantID", "5")],
       [("a", "3"), ("MerchantID", "5"), ("A", "1"), ("b", "2"), ("_x", "4")],

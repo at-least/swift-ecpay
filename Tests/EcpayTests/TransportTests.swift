@@ -389,10 +389,12 @@ private let unroutableURLs = EcpayURLs(
         let sends =
           senders.contains { piece.contains($0) }
           || piece.range(of: #"\.invalid\(\s*[A-Za-z]"#, options: .regularExpression) != nil
-        #expect(
-          !(namesECPay && sends),
-          "\(file.path) \(name) sends a request and names ECPay's hosts: send to the fake's origin or to unroutableURLs"
-        )
+        if sends {
+          #expect(
+            !namesECPay,
+            "\(file.path) \(name) sends a request and names ECPay's hosts: send to the fake's origin or to unroutableURLs"
+          )
+        }
       }
     }
   }
