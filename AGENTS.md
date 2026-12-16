@@ -15,6 +15,8 @@ hosts, sends nothing. `gate format` lays the files out.
   come to read is added to the step's `reads`.
 - When stage cannot be reached the gate fails and says so in a line of its own ("ECPay's stage host was unreachable"):
   the network or ECPay, not the change. The step runs again at each `gate test` until it passed.
+- GitHub's machines run every step, `stage` too, on each push of main (`.github/workflows/gate.yml`). Such a run is never
+  cancelled by hand: one that is in `stage` would end without voiding the invoice it had issued.
 - The gate takes no `holdTheGateLock`: the reason is in `Gate/Sources/gate/Main.swift`.
 
 ### On macOS

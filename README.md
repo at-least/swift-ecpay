@@ -41,7 +41,7 @@ HTTP client is its own, not one the caller passes in.
 
 ```swift
 dependencies: [
-  .package(url: "https://github.com/newlix/swift-ecpay.git", from: "0.1.0")
+  .package(url: "https://github.com/at-least/swift-ecpay.git", from: "0.1.0")
 ],
 targets: [
   .target(name: "Shop", dependencies: [.product(name: "Ecpay", package: "swift-ecpay")])
@@ -182,7 +182,7 @@ invoice standing.
 gate test
 ```
 
-`gate` is [OneGate](https://github.com/newlix/OneGate)'s command, whose README says how to install it. It holds the
+`gate` is [OneGate](https://github.com/at-least/OneGate)'s command, whose README says how to install it. It holds the
 files to OneGate's standard, builds with warnings as errors, runs the unit tests, and last the stage tests, which need
 the network. It skips the stage tests, and says so, when nothing they read has changed; in a fresh clone,
 `gate test --all` runs them. When ECPay's stage hosts cannot be reached the gate fails with a line saying so.
