@@ -44,18 +44,15 @@ func signedFormReply(_ fields: [(name: String, value: String)]) -> String {
   return formEncoded(fields + [(name: "CheckMacValue", value: mac)])
 }
 
-/// An invoice reply as ECPay sends it: `payload` encrypted under the stage invoice keys, in a `TransCode` 1
+/// An invoice reply as ECPay sends it: `json` encrypted under the stage invoice keys, in a `TransCode` 1
 /// envelope.
+func encryptedEnvelope(json: String) throws -> String {
+  let data = try EcpayKeys(key: stageInvoiceKey, iv: stageInvoiceIV).encryptData(json: json)
+  return #"{"TransCode":1,"TransMsg":"OK","Data":"\#(data)"}"#
+}
+
 func encryptedEnvelope(_ payload: JSONValue) throws -> String {
-  let data = try ecpayEncryptJSONText(
-    String(decoding: payload.bytes(), as: UTF8.self), key: Array(stageInvoiceKey.utf8),
-    iv: Array(stageInvoiceIV.utf8))
-  let envelope = JSONValue.object([
-    .init("TransCode", .int(1)),
-    .init("TransMsg", .string("OK")),
-    .init("Data", .string(data)),
-  ])
-  return String(decoding: envelope.bytes(), as: UTF8.self)
+  try encryptedEnvelope(json: text(payload))
 }
 
 func text(_ value: JSONValue) -> String {

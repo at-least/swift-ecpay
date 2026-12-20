@@ -1,5 +1,4 @@
 import Foundation
-import Synchronization
 import Testing
 
 @testable import Ecpay
@@ -371,7 +370,6 @@ private let unroutableURLs = EcpayURLs(
   // A unit test that sends names the fake's origin or `unroutableURLs`; ECPay's URLs appear only where a test
   // signs, prints or reads one.
   @Test func noTestThatSendsNamesECPaysHosts() throws {
-    let senders = ["queryTradeInfo(", "getIssue(", ".issue(", "await po" + "st("]
     for file in try sources(under: testsDirectory.appending(path: "EcpayTests")) {
       // Each test is a piece, and so is what stands before a file's first test: its helpers send too.
       for (index, piece) in file.text.components(separatedBy: "@Te" + "st").enumerated() {
@@ -382,21 +380,37 @@ private let unroutableURLs = EcpayURLs(
           ? "before its first test"
           : String(
             piece.components(separatedBy: "func ").dropFirst().first?.prefix { $0 != "(" } ?? "")
-        let namesECPay = [".st" + "age", ".prod" + "uction", "ecpay.com" + ".tw/"].contains {
-          piece.contains($0)
-        }
-        // `.invalid(` with a value after it is the call that voids an invoice, not the proxy route of that name.
-        let sends =
-          senders.contains { piece.contains($0) }
-          || piece.range(of: #"\.invalid\(\s*[A-Za-z]"#, options: .regularExpression) != nil
-        if sends {
-          #expect(
-            !namesECPay,
-            "\(file.path) \(name) sends a request and names ECPay's hosts: send to the fake's origin or to unroutableURLs"
-          )
-        }
+        let sendsToECPay = sendsARequest(piece) && namesAnECPayHost(piece)
+        #expect(
+          !sendsToECPay,
+          "\(file.path) \(name) sends a request and names ECPay's hosts: send to the fake's origin or to unroutableURLs"
+        )
       }
     }
+  }
+
+  // Each text is cut in two, so that the scan above does not read it as this test's own.
+  @Test func theScanKnowsEveryCallThatSendsAndEverySpellingOfAnECPayHost() {
+    for call in [
+      "client.queryTrade" + "Info(merchantTradeNo: x", "client.get" + "Issue(.relateNumber(x)",
+      "client.iss" + "ue(input", "client.inva" + "lid(input", "client.inva" + "lid(\n  input",
+      "client.inva" + "lid(.init(", "client.se" + "nd(service: .payment", "client.post" + "Form(",
+      "client.callInvoice" + "API(", "await po" + "st(body", "await\n  po" + "st(body",
+      "Ecpay.po" + "st(body",
+    ] {
+      #expect(sendsARequest(call), "\(call)")
+    }
+    for other in [".inva" + "lid(\"a reason\")", "stagePo" + "st(body", "Issue.record(x)"] {
+      #expect(!sendsARequest(other), "\(other)")
+    }
+    for host in [
+      "EcpayURLs.st" + "age", "urls: .prod" + "uction",
+      "https://payment.ecpay" + ".com.tw/Cashier/",
+      "https://payment.ecpay" + ".com.tw", "HTTPS://PAYMENT.ECPAY" + ".COM.TW/",
+    ] {
+      #expect(namesAnECPayHost(host), "\(host)")
+    }
+    #expect(!namesAnECPayHost("https://payment.ecpay.invalid/Cashier/"))
   }
 
   @Test func theTestsMakeEachClientWithTheDeadProxy() throws {
@@ -440,38 +454,8 @@ private let unroutableURLs = EcpayURLs(
 
     let files = try sources(under: testsDirectory.appending(path: "EcpayStageTests"))
     #expect(files.contains { $0.path == "StageSupport.swift" })
-    let never = [
-      ".prod" + "uction", "ecpay" + ".com", "cust" + "om(", "Ecpay" + "URLs(", "http" + "://",
-      ".in" + "it(", ".payment" + " =", ".invoice" + " =",
-    ]
-    let supportOnly = [
-      "Ecpay" + "Client(": 1, "Ecpay" + "Keys(": 4, "await po" + "st(": 1, "urls: .st" + "age": 1,
-      "merchant" + "ID: \"": 4, "key: \"": 4, "iv: \"": 4, "withPayment" + "Keys(": 2,
-      "withInvoice" + "Keys(": 2,
-    ]
     for file in files {
-      for text in never {
-        let writesIt = file.text.contains(text)
-        #expect(
-          !writesIt,
-          "\(file.path) writes \(text): a stage test names no host and makes no URLs of its own")
-      }
-      for address in file.text.components(separatedBy: "https" + "://").dropFirst() {
-        let isAnExample = address.hasPrefix("example.com/")
-        #expect(
-          isAnExample, "\(file.path) writes an https URL that is not a field's example.com value")
-      }
-      let clients = count("urls" + ":", in: file.text)
-      let stageClients = count("urls: .st" + "age", in: file.text)
-      #expect(
-        clients == stageClients, "\(file.path) makes a client with URLs other than the stage ones")
-      for (text, allowed) in supportOnly {
-        let written = count(text, in: file.text)
-        #expect(
-          written == (file.path == "StageSupport.swift" ? allowed : 0),
-          "\(file.path) writes \(text) \(written) times: clients, keys and the transport call are StageSupport.swift's"
-        )
-      }
+      #expect(stageFaults(path: file.path, text: file.text) == [])
     }
     let support = files.first { $0.path == "StageSupport.swift" }?.text ?? ""
     var credentials: Set<String> = []
@@ -486,6 +470,76 @@ private let unroutableURLs = EcpayURLs(
         stagePaymentIV, stageInvoiceKey, stageInvoiceIV,
       ], "a stage test signs only as ECPay's published stage merchants")
   }
+
+  // Each text is cut in two, so that `noTestThatSendsNamesECPaysHosts` does not read it as this test's own.
+  @Test func aStageFileThatNamesAHostOrCallsTheTransportItselfIsRefused() {
+    for fault in [
+      "https://payment.ecpay" + ".com.tw/", "HTTPS://PAYMENT.ECPAY" + ".COM.TW/",
+      "HTTPS://other.example/", "HTTP" + "://other.example/", "EcpayURLs.prod" + "uction",
+      "EcpayURLs.cust" + "om(origin: x)", "await po" + "st(body", "await\n  po" + "st(body",
+      "Ecpay.po" + "st(body", "client.se" + "nd(service: .payment", "client.post" + "Form(",
+      "client.callInvoice" + "API(", "Ecpay" + "Client(merchantID: x",
+    ] {
+      #expect(!stageFaults(path: "NewTests.swift", text: fault).isEmpty, "\(fault)")
+    }
+    let clean = "try await stagePo" + "st(form, to: url) // https://example.com/ecpay/return"
+    #expect(stageFaults(path: "NewTests.swift", text: clean) == [])
+  }
+}
+
+/// Whether `text` calls the transport or a method of the client that sends a request.
+private func sendsARequest(_ text: String) -> Bool {
+  // `.invalid(` with a value after it is the call that voids an invoice, not the proxy route of that name.
+  let call =
+    #"\b(queryTradeInfo|getIssue|issue|send|postForm|callInvoiceAPI|post)\(|\.invalid\(\s*[A-Za-z.]"#
+  return text.range(of: call, options: .regularExpression) != nil
+}
+
+private func namesAnECPayHost(_ text: String) -> Bool {
+  [".st" + "age", ".prod" + "uction", ".ecpay" + ".com"].contains { text.lowercased().contains($0) }
+}
+
+/// What the text of a file of `EcpayStageTests` writes that it may not: a host or URLs of its own in any file, and
+/// a client, a key or a call of the transport in any but StageSupport.swift.
+private func stageFaults(path: String, text: String) -> [String] {
+  func count(_ part: String) -> Int { text.components(separatedBy: part).count - 1 }
+  let lowercased = text.lowercased()
+  var faults: [String] = []
+  for never in [
+    ".prod" + "uction", "ecpay" + ".com", "cust" + "om(", "ecpay" + "urls(", "http" + "://",
+    ".in" + "it(", ".payment" + " =", ".invoice" + " =",
+  ] where lowercased.contains(never) {
+    faults.append(
+      "\(path) writes \(never) in some letter case: a stage test names no host and makes no URLs of its own"
+    )
+  }
+  for address in lowercased.components(separatedBy: "https" + "://").dropFirst()
+  where !address.hasPrefix("example.com/") {
+    faults.append("\(path) writes an https URL that is not a field's example.com value")
+  }
+  if count("urls" + ":") != count("urls: .st" + "age") {
+    faults.append("\(path) makes a client with URLs other than the stage ones")
+  }
+  for internalCall in [".se" + "nd(", "post" + "Form(", "callInvoice" + "API("]
+  where text.contains(internalCall) {
+    faults.append(
+      "\(path) calls \(internalCall): a stage test sends with the client's public methods or stagePost"
+    )
+  }
+  let supportOnly = [
+    "Ecpay" + "Client(": 1, "Ecpay" + "Keys(": 4, "urls: .st" + "age": 1, "merchant" + "ID: \"": 4,
+    "key: \"": 4, "iv: \"": 4, "withPayment" + "Keys(": 2, "withInvoice" + "Keys(": 2,
+  ]
+  var written = supportOnly.map { (part: $0.key, times: count($0.key), allowed: $0.value) }
+  let transportCalls = text.matches(of: #/\bpost\(/#.wordBoundaryKind(.simple)).count
+  written.append((part: "po" + "st(", times: transportCalls, allowed: 1))
+  for (part, times, allowed) in written
+  where times != (path == "StageSupport.swift" ? allowed : 0) {
+    faults.append(
+      "\(path) writes \(part) \(times) times: clients, keys and the transport call are StageSupport.swift's"
+    )
+  }
+  return faults
 }
 
 private let testsDirectory = URL(filePath: #filePath).deletingLastPathComponent()
@@ -551,6 +605,39 @@ private func sources(under directory: URL) throws -> [(path: String, text: Strin
     #expect(
       ProxySettings(environment: ["HTTPS_PROXY": "http://127.0.0.1:1", "no_proxy": "*"])
         .proxy(for: try url("https://example.com/")) == nil)
+  }
+
+  // The name resolver and `URL.host` take an IPv6 address without the brackets a URL writes it in.
+  @Test func anIPv6AddressIsReadWithItsBracketsOrWithoutThem() throws {
+    for value in ["http://[2001:db8::1]:3128", "[2001:DB8::1]:3128"] {
+      let route = ProxySettings(environment: ["HTTPS_PROXY": value])
+        .proxy(for: try url("https://example.com/"))
+      guard case .endpoint(let endpoint)? = route else {
+        Issue.record("HTTPS_PROXY \(value) was read as \(String(describing: route))")
+        continue
+      }
+      #expect(endpoint.host.lowercased() == "2001:db8::1", "\(value)")
+      #expect(endpoint.port == 3128, "\(value)")
+    }
+    for entry in ["2001:db8::1", "[2001:db8::1]", "[2001:DB8::1]"] {
+      let settings = ProxySettings(environment: [
+        "HTTPS_PROXY": "http://127.0.0.1:1", "NO_PROXY": entry,
+      ])
+      #expect(settings.proxy(for: try url("https://[2001:db8::1]/")) == nil, "\(entry)")
+      #expect(settings.proxy(for: try url("https://[2001:db8::2]/")) != nil, "\(entry)")
+    }
+  }
+
+  @Test func aNoProxyEntryOfOneDotNamesNoHost() throws {
+    let settings = ProxySettings(environment: [
+      "HTTPS_PROXY": "http://127.0.0.1:1", "NO_PROXY": ".",
+    ])
+    // the dot at the end is the root a full domain name ends with
+    for host in ["https://example.com./", "https://example.com/"] {
+      #expect(
+        settings.proxy(for: try url(host))
+          == .endpoint(ProxyEndpoint(host: "127.0.0.1", port: 1)), "\(host)")
+    }
   }
 
   @Test func aProxyThatCannotBeUsedSaysWhyWithoutItsValue() throws {

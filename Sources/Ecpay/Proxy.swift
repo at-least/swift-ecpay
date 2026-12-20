@@ -39,21 +39,24 @@ struct ProxySettings: Equatable, Sendable {
     guard let scheme = url.scheme?.lowercased(), let rawHost = url.host?.lowercased() else {
       return nil
     }
-    let host =
-      rawHost.hasPrefix("[") && rawHost.hasSuffix("]")
-      ? String(rawHost.dropFirst().dropLast()) : rawHost
-    if host == "localhost" || host == "127.0.0.1" || host == "::1" {
-      return nil
-    }
+    let host = withoutBrackets(rawHost)
+    if isLoopbackHost(host) { return nil }
     for entry in noProxy {
       if entry == "*" { return nil }
-      let domain = entry.hasPrefix(".") ? String(entry.dropFirst()) : entry
+      let domain = withoutBrackets(entry.hasPrefix(".") ? String(entry.dropFirst()) : entry)
+      if domain.isEmpty { continue }
       if host == domain || host.hasSuffix(".\(domain)") {
         return nil
       }
     }
     return scheme == "https" ? httpsProxy : nil
   }
+}
+
+/// An IPv6 address as a name resolver takes it: without the brackets a URL writes it in, which `URL.host` and
+/// `URLComponents.host` do not always take off.
+private func withoutBrackets(_ host: String) -> String {
+  host.hasPrefix("[") && host.hasSuffix("]") ? String(host.dropFirst().dropLast()) : host
 }
 
 // The reasons never quote the variable's value: it may carry a password.
@@ -69,8 +72,8 @@ private func parseProxy(_ raw: String, variable: String) -> ProxyRoute {
   } else {
     normalized = "http://\(trimmed)"
   }
-  guard let components = URLComponents(string: normalized), let host = components.host,
-    !host.isEmpty
+  guard let components = URLComponents(string: normalized),
+    let host = components.host.map(withoutBrackets), !host.isEmpty
   else {
     return .invalid("\(variable) is not a valid http://host:port proxy")
   }

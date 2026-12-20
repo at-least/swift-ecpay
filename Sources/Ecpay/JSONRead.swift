@@ -57,7 +57,9 @@ private func isDigit(_ byte: UInt8) -> Bool {
   byte >= UInt8(ascii: "0") && byte <= UInt8(ascii: "9")
 }
 
-private let maxNestingDepth = 10_000
+// ECPay's replies nest three deep. A value's writer, comparison and release recurse once per level, so one read
+// thousands deep would end the process when it is used.
+private let maxNestingDepth = 128
 
 private struct JSONParser {
   let bytes: [UInt8]

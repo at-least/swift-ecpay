@@ -91,12 +91,6 @@ func invoicePaidTrade(client: EcpayClient, tradeNo: String) async throws -> Stri
 }
 // README example end
 
-/// An invoice reply as a program standing in for ECPay makes it with the public API alone.
-private func envelope(_ json: String) throws -> String {
-  let data = try EcpayKeys(key: "ejCk326UnaZWKisg", iv: "q9jcZX8Ib9LM8wYk").encryptData(json: json)
-  return #"{"TransCode":1,"TransMsg":"OK","Data":"\#(data)"}"#
-}
-
 @Suite struct ReadmeExampleTests {
   @Test func theReadmeShowsTheExampleThatIsTested() throws {
     let testFile = URL(filePath: #filePath)
@@ -117,13 +111,15 @@ private func envelope(_ json: String) throws -> String {
         case "/Cashier/QueryTradeInfo/V5":
           return FakeAnswer(
             body: signedFormReply([
-              (name: "MerchantID", value: "2000132"), (name: "MerchantTradeNo", value: "order0001"),
+              (name: "MerchantID", value: stageMerchantID),
+              (name: "MerchantTradeNo", value: "order0001"),
               (name: "TradeAmt", value: "300"), (name: "TradeStatus", value: "1"),
             ]))
         case "/B2CInvoice/GetIssue":
-          return FakeAnswer(body: try envelope(#"{"RtnCode":2,"RtnMsg":"查無資料"}"#))
+          return FakeAnswer(body: try encryptedEnvelope(json: #"{"RtnCode":2,"RtnMsg":"查無資料"}"#))
         case "/B2CInvoice/Issue":
-          return FakeAnswer(body: try envelope(#"{"RtnCode":1,"InvoiceNo":"AB12345678"}"#))
+          return FakeAnswer(
+            body: try encryptedEnvelope(json: #"{"RtnCode":1,"InvoiceNo":"AB12345678"}"#))
         default:
           return FakeAnswer(status: 404)
         }
@@ -145,7 +141,8 @@ private func envelope(_ json: String) throws -> String {
       let orders = Mutex([Order(tradeNo: "order0001", amount: 300, paid: false)])
       func answer(_ changes: [(name: String, value: String)]) throws -> String {
         var fields: [(name: String, value: String)] = [
-          (name: "MerchantID", value: "2000132"), (name: "MerchantTradeNo", value: "order0001"),
+          (name: "MerchantID", value: stageMerchantID),
+          (name: "MerchantTradeNo", value: "order0001"),
           (name: "RtnCode", value: "1"), (name: "TradeAmt", value: "300"),
           (name: "SimulatePaid", value: "0"),
         ]
@@ -153,7 +150,7 @@ private func envelope(_ json: String) throws -> String {
           fields.removeAll { $0.name == change.name }
           fields.append(change)
         }
-        let mac = try EcpayKeys(key: "5294y06JbISpM5x9", iv: "v77hoKGq4kWxNNIS").checkMacValue(
+        let mac = try EcpayKeys(key: stagePaymentKey, iv: stagePaymentIV).checkMacValue(
           fields.filter { $0.name != "CheckMacValue" }, encryptType: .sha256)
         if !fields.contains(where: { $0.name == "CheckMacValue" }) {
           fields.append((name: "CheckMacValue", value: mac))
@@ -173,7 +170,7 @@ private func envelope(_ json: String) throws -> String {
       func paid() -> Bool { orders.withLock { $0[0].paid } }
       // each of these is signed by ECPay's keys and still not this order's payment
       #expect(try answer([(name: "CheckMacValue", value: "0")]) == "0|Error")
-      #expect(try answer([(name: "MerchantID", value: "3002607")]) == "0|Error")
+      #expect(try answer([(name: "MerchantID", value: sampleMerchantID)]) == "0|Error")
       #expect(try answer([(name: "MerchantTradeNo", value: "order0002")]) == "0|Error")
       #expect(try answer([(name: "TradeAmt", value: "1")]) == "0|Error")
       #expect(!paid())

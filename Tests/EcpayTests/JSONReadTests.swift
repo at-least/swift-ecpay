@@ -58,25 +58,20 @@ import Testing
     }
   }
 
-  @Test func nestingIsReadTo10000Deep() throws {
+  // The value's writer, its comparison and its release recurse once per level.
+  @Test func nestingIsReadTo128DeepAndSuchAValueIsComparedAndWrittenBack() throws {
     func nested(_ depth: Int) -> String {
       String(repeating: "[", count: depth) + String(repeating: "]", count: depth)
     }
-    // A value this deep is never handed to `#expect`, compared or printed: each recurses once per level.
+    let deepest = try read(nested(128))
+    #expect(deepest == (try read(nested(128))))
+    #expect(text(deepest) == nested(128))
     #expect(throws: JSONReadError.nestingTooDeep) {
-      _ = try read(nested(10_001))
+      try read(nested(129))
     }
     #expect(throws: JSONReadError.nestingTooDeep) {
-      _ = try read(String(repeating: #"{"a":"#, count: 10_001))
+      try read(String(repeating: #"{"a":"#, count: 129))
     }
-    var value = try read(nested(10_000))
-    var depth = 0
-    while case .array(let elements) = value {
-      depth += 1
-      guard let inner = elements.first else { break }
-      value = inner
-    }
-    #expect(depth == 10_000)
   }
 
   @Test func aNumberIsAnIntegerOnlyWhenWrittenAsOne() {

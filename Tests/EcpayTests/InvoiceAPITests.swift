@@ -1,4 +1,3 @@
-import Foundation
 import Testing
 
 @testable import Ecpay
@@ -259,11 +258,6 @@ private let invoiceIVBytes = Array(stageInvoiceIV.utf8)
 }
 
 @Suite struct InvoiceReplyTests {
-  private func reply(_ json: String) throws -> String {
-    let data = try EcpayKeys(key: stageInvoiceKey, iv: stageInvoiceIV).encryptData(json: json)
-    return #"{"TransCode":1,"TransMsg":"OK","Data":"\#(data)"}"#
-  }
-
   /// What each of the three calls throws when ECPay answers `body`, nil for one that takes it.
   private func errors(answering body: String) async throws -> [EcpayError?] {
     func error<Output>(of call: () async throws(EcpayError) -> Output) async -> EcpayError? {
@@ -380,8 +374,9 @@ private let invoiceIVBytes = Array(stageInvoiceIV.utf8)
 
   // ecpay-rs tests/ecpay.rs: test_response_decode_null_fields_are_zero_values.
   @Test func aNullFieldOfAnIssueOrInvalidReplyIsReadAsEmpty() async throws {
-    let nulls = try reply(
-      #"{"RtnCode":1,"RtnMsg":null,"InvoiceNo":null,"InvoiceDate":null,"RandomNumber":null}"#)
+    let nulls = try encryptedEnvelope(
+      json:
+        #"{"RtnCode":1,"RtnMsg":null,"InvoiceNo":null,"InvoiceDate":null,"RandomNumber":null}"#)
     try await withFakeECPay(answering: FakeAnswer(body: nulls)) { fake in
       let client = try invoiceClient(fake.origin)
       #expect(
@@ -391,7 +386,7 @@ private let invoiceIVBytes = Array(stageInvoiceIV.utf8)
         try await client.invalid(InvalidInvoiceInput(), now: fixedNow)
           == InvalidInvoiceOutput(rtnCode: 1))
     }
-    let nullCode = try reply(#"{"RtnCode":null,"RtnMsg":"m"}"#)
+    let nullCode = try encryptedEnvelope(json: #"{"RtnCode":null,"RtnMsg":"m"}"#)
     try await withFakeECPay(answering: FakeAnswer(body: nullCode)) { fake in
       let client = try invoiceClient(fake.origin)
       await #expect(throws: EcpayError.api(code: 0, message: "m")) {
@@ -406,7 +401,8 @@ private let invoiceIVBytes = Array(stageInvoiceIV.utf8)
   // ecpay-rs tests/ecpay.rs: test_get_issue_output_unmarshal_inconsistent_types.
   @Test func getIssueReadsAValueECPaySendsAsANumberOrAsAString() async throws {
     func getIssue(_ json: String) async throws -> GetIssueInvoiceOutput {
-      try await withFakeECPay(answering: FakeAnswer(body: try reply(json))) { fake in
+      try await withFakeECPay(answering: FakeAnswer(body: try encryptedEnvelope(json: json))) {
+        fake in
         try await invoiceClient(fake.origin).getIssue(.relateNumber("o1"), now: fixedNow)
       }
     }
@@ -439,7 +435,7 @@ private let invoiceIVBytes = Array(stageInvoiceIV.utf8)
   }
 
   @Test func getIssueByNumberSendsTheNumberAndTheDateAndNoRelateNumber() async throws {
-    let found = try reply(#"{"RtnCode":1,"IIS_Number":"AB12345678"}"#)
+    let found = try encryptedEnvelope(json: #"{"RtnCode":1,"IIS_Number":"AB12345678"}"#)
     try await withFakeECPay(answering: FakeAnswer(body: found)) { fake in
       let client = try invoiceClient(fake.origin)
       let out = try await client.getIssue(
@@ -458,7 +454,7 @@ private let invoiceIVBytes = Array(stageInvoiceIV.utf8)
 
   // ecpay-rs tests/invoice_apis.rs: envelope_carries_the_platform_id.
   @Test func theEnvelopeNamesThePlatformTheClientWasGiven() async throws {
-    let found = try reply(#"{"RtnCode":1}"#)
+    let found = try encryptedEnvelope(json: #"{"RtnCode":1}"#)
     try await withFakeECPay(answering: FakeAnswer(body: found)) { fake in
       let client = try invoiceClient(fake.origin).withPlatformID("3002607")
       _ = try await client.getIssue(.relateNumber("o1"), now: fixedNow)
@@ -470,7 +466,7 @@ private let invoiceIVBytes = Array(stageInvoiceIV.utf8)
   }
 
   @Test func aTildeAndASpaceInAReasonOrAnItemNameArriveAsTheyWereWritten() async throws {
-    let done = try reply(#"{"RtnCode":1}"#)
+    let done = try encryptedEnvelope(json: #"{"RtnCode":1}"#)
     try await withFakeECPay(answering: FakeAnswer(body: done)) { fake in
       let client = try invoiceClient(fake.origin)
       let keys = try EcpayKeys(key: stageInvoiceKey, iv: stageInvoiceIV)

@@ -79,29 +79,45 @@ public struct EcpayURLs: Equatable, Sendable {
 
   /// The URLs of a server standing in for ECPay at `origin`: `<origin>/Cashier/` and `<origin>/B2CInvoice/`.
   public static func custom(origin: String) -> EcpayURLs {
-    let trimmed = origin.hasSuffix("/") ? String(origin.dropLast()) : origin
+    // Without its last slash, `https://` would make `Cashier` the host.
+    let trimmed =
+      origin.hasSuffix("/") && !origin.hasSuffix("://") ? String(origin.dropLast()) : origin
     return EcpayURLs(payment: trimmed + "/Cashier/", invoice: trimmed + "/B2CInvoice/")
   }
 }
 
-/// Refuses a URL a signed or encrypted request must not go to: anything but `https://`, except `http://` to a
-/// loopback host (`localhost`, `127.0.0.1`, `::1`). The host is read twice and both readings must be loopback:
+/// The only hosts a request goes to over `http://`, and the ones no proxy is used for.
+private let loopbackHosts = ["127.0.0.1", "localhost", "::1"]
+
+/// Whether `host`, in lowercase and without brackets, is a loopback one.
+func isLoopbackHost(_ host: String) -> Bool {
+  loopbackHosts.contains { $0.utf8.elementsEqual(host.utf8) }
+}
+
+/// The parsed `urlString`, refused when a signed or encrypted request must not go to it: anything but `https://`
+/// with a host, except `http://` to a loopback host. That host is read twice and both readings must be loopback:
 /// from the text byte by byte (no userinfo, nothing after a bracketed address but a port), and from the URL as
 /// Foundation parses it, which is the host the request is dialed to.
-func ensureEcpayHTTPS(_ urlString: String) throws(EcpayError) {
+@discardableResult
+func ensureEcpayHTTPS(_ urlString: String) throws(EcpayError) -> URL {
   let lowerPrefix = urlString.prefix(8).lowercased()
   if lowerPrefix.hasPrefix("https://") {
-    return
+    guard let parsed = URL(string: urlString), let host = parsed.host, !host.isEmpty else {
+      throw .validation(
+        "refusing to send signed payload to a URL without a host: \(urlString) (write it as https://host/path)"
+      )
+    }
+    return parsed
   }
   if lowerPrefix.hasPrefix("http://"), let host = loopbackHost(ofHTTP: urlString),
     let parsed = URL(string: urlString), parsed.user == nil, parsed.password == nil,
     let dialed = parsed.host.map({ asciiLowercased($0.utf8) }),
     dialed.elementsEqual(host.utf8) || dialed.elementsEqual(("[" + host + "]").utf8)
   {
-    return
+    return parsed
   }
   throw .validation(
-    "refusing to send signed payload over a non-https URL: \(urlString) (use https; http is allowed only for loopback hosts: 127.0.0.1, localhost, ::1)"
+    "refusing to send signed payload over a non-https URL: \(urlString) (use https; http is allowed only for loopback hosts: \(loopbackHosts.joined(separator: ", ")))"
   )
 }
 
@@ -132,13 +148,8 @@ private func loopbackHost(ofHTTP urlString: String) -> String? {
   }
   let host = String(decoding: asciiLowercased(hostBytes), as: UTF8.self)
   let bracketed = authority.first == UInt8(ascii: "[")
-  if host.utf8.elementsEqual("::1".utf8) {
-    return bracketed ? host : nil
-  }
-  if host.utf8.elementsEqual("localhost".utf8) || host.utf8.elementsEqual("127.0.0.1".utf8) {
-    return bracketed ? nil : host
-  }
-  return nil
+  let isIPv6 = host.utf8.contains(UInt8(ascii: ":"))
+  return isLoopbackHost(host) && bracketed == isIPv6 ? host : nil
 }
 
 private func asciiLowercased(_ bytes: some Sequence<UInt8>) -> [UInt8] {
@@ -196,7 +207,7 @@ public struct EcpayClient: Sendable, CustomStringConvertible, CustomDebugStringC
   }
 
   public var description: String {
-    "EcpayClient(merchantID: \(merchantID), urls: \(urls), payment: \(payment == nil ? "nil" : "Keys{key: ***, iv: ***}"), invoice: \(invoice == nil ? "nil" : "Keys{key: ***, iv: ***}"))"
+    "EcpayClient(merchantID: \(merchantID), urls: \(urls), payment: \(payment?.description ?? "nil"), invoice: \(invoice?.description ?? "nil"))"
   }
 
   public var debugDescription: String { description }
@@ -286,15 +297,6 @@ public struct EcpayClient: Sendable, CustomStringConvertible, CustomDebugStringC
     return keys
   }
 
-  /// The URL of `endpoint` once it is one a signed request may go to.
-  func requestURL(_ endpoint: String) throws(EcpayError) -> URL {
-    try ensureEcpayHTTPS(endpoint)
-    guard let url = URL(string: endpoint) else {
-      throw .validation("invalid URL: \(endpoint)")
-    }
-    return url
-  }
-
   /// POSTs `body` and returns the body of a 2xx answer. Both families fail the same way: a status outside 2xx
   /// keeps its status even when its body could not be read or was over the limit.
   func send(
@@ -334,13 +336,13 @@ public struct EcpayClient: Sendable, CustomStringConvertible, CustomDebugStringC
   ) async throws(EcpayError) -> Data {
     try await send(
       service: .payment, body: Data(formEncoded(params).utf8),
-      contentType: "application/x-www-form-urlencoded", to: try requestURL(endpoint))
+      contentType: "application/x-www-form-urlencoded", to: try ensureEcpayHTTPS(endpoint))
   }
 
   func callInvoiceAPI(
     action: String, payload: JSONValue, now: Date
   ) async throws(EcpayError) -> JSONValue {
-    let url = try requestURL(joinEcpayURL(try invoiceBaseURL(), action: action))
+    let url = try ensureEcpayHTTPS(joinEcpayURL(try invoiceBaseURL(), action: action))
     let keys = try requireInvoiceKeys()
     let keyBytes = Array(keys.key.utf8)
     let ivBytes = Array(keys.iv.utf8)
@@ -364,7 +366,7 @@ public struct EcpayClient: Sendable, CustomStringConvertible, CustomDebugStringC
   }
 }
 
-private let b2cInvoiceRevision = "3.0.0"
+let b2cInvoiceRevision = "3.0.0"
 
 /// The decrypted `Data` of the envelope an invoice call is answered with:
 /// `{"PlatformID":0,"MerchantID":2000132,"RpHeader":{"Timestamp":..,"RqID":"..","Revision":"3.0.0"},"TransCode":1,"TransMsg":"Success","Data":".."}`

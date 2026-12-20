@@ -1,4 +1,3 @@
-import Foundation
 import Testing
 
 @testable import Ecpay
@@ -99,11 +98,17 @@ private func named(_ pairs: [(String, String)]) -> [(name: String, value: String
     #expect(pythonSDKCheckValueVectors.count == 3)
     for vector in pythonSDKCheckValueVectors {
       if let dotNetEscaped = vector.dotNetEscaped {
-        // The SDK hashes a literal `~`; ECPay's backend hashes `%7e`, and so does this package.
-        let got = checkMacValueFor(
+        // The SDK hashes a literal `~`; ECPay's backend hashes `%7e`, and so does this package. The file's two
+        // values are of two merchants: the SDK signed as its own, 3002607, and `dotNetEscaped` is over the
+        // parameters as they are written, with 2000132.
+        let asWritten = checkMacValueFor(
           params: named(vector.params), hashKey: samplePaymentKey, hashIV: samplePaymentIV)
-        #expect(got == dotNetEscaped, "\(vector.name)")
-        #expect(got != vector.expected, "\(vector.name)")
+        #expect(asWritten == dotNetEscaped, "\(vector.name)")
+        // Python's hashlib over the documented preimage with MerchantID 3002607; with the `~` left as it is, the
+        // same program gives the SDK's value.
+        #expect(
+          try client.checkMacValue(named(vector.params))
+            == "71C587FAF9BF4381D273AA081B62F0A9579787AE50804652FC3650B819501688", "\(vector.name)")
       } else {
         #expect(try client.checkMacValue(named(vector.params)) == vector.expected, "\(vector.name)")
       }

@@ -65,9 +65,9 @@ public enum EcpayError: Error, Equatable, Sendable, CustomStringConvertible {
       "ecpay \(service.rawValue) API error: status=\(status) (body read failed: \(reason))"
     case .responseTooLarge(let declared):
       if let declared {
-        "ecpay: response body exceeds the 1 MiB safety limit (\(declared) bytes)"
+        "ecpay: response body exceeds the \(ecpayBodyLimit >> 20) MiB safety limit (\(declared) bytes)"
       } else {
-        "ecpay: response body exceeds the 1 MiB safety limit"
+        "ecpay: response body exceeds the \(ecpayBodyLimit >> 20) MiB safety limit"
       }
     case .transCode(let code, let message):
       "ecpay TransCode error: code=\(code) msg=\(truncateForDisplay(message))"

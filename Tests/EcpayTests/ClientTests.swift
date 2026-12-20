@@ -1,4 +1,3 @@
-import Foundation
 import Testing
 
 @testable import Ecpay
@@ -142,6 +141,25 @@ import Testing
         #expect(throws: want, "\(refused)") {
           try testClient(urls: EcpayURLs(invoice: refused))
         }
+      }
+    }
+  }
+
+  // Joined to an action, a base without a host makes the action the host: https://QueryTradeInfo/V5.
+  @Test func aURLThatNamesNoHostIsRefusedWhenTheClientIsMade() throws {
+    let custom = EcpayURLs.custom(origin: "https://")
+    for hostless in [
+      "https://", "https:///Cashier/", "https://:443/Cashier/", "https://?x", "HTTPS://",
+      custom.payment, custom.invoice,
+    ] {
+      let want = EcpayError.validation(
+        "refusing to send signed payload to a URL without a host: \(hostless) (write it as https://host/path)"
+      )
+      #expect(throws: want, "\(hostless)") {
+        try testClient(urls: EcpayURLs(payment: hostless))
+      }
+      #expect(throws: want, "\(hostless)") {
+        try testClient(urls: EcpayURLs(invoice: hostless))
       }
     }
   }
