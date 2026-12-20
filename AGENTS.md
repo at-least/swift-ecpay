@@ -4,25 +4,27 @@ A client for ECPay's All-in-One payment API and B2C e-invoice API. `README.md` i
 
 ## Gate
 
-`gate test`, run before each commit, is OneGate's: its standard, then what `Gate/Sources/EcpayGate/EcpayPart.swift`
-lists, each program under a bound. `unit` runs the tests of `Tests/EcpayTests`, which reach no host but 127.0.0.1, in
+`onegate test`, run before each commit, is OneGate's: its standard, then what `onegate.json` lists, each program under a
+bound. `unit` runs the tests of `Tests/EcpayTests`, which reach no host but 127.0.0.1, in
 every run; where one fails the gate ends, so that `stage`, the tests of `Tests/EcpayStageTests`, which call ECPay's stage
-hosts, sends nothing. `gate format` lays the files out.
+hosts, sends nothing. `onegate format` lays the files out.
 
-- `gate test` skips `stage`, on a line that says why, where it passed for the files it reads, or where it has no end kept
-  for them and they are those of the last commit every step passed for, or of main. Stage was asked only where the line
-  "ECPay's stage hosts answered them" stands. So the gate is run before the commit and not after it. A file those tests
+- `onegate test` skips `stage`, on a line that says why, where it passed for the files it reads, or where it has no end
+  kept for them and they are those of the last commit every step passed for, or of main. Stage was asked only where a
+  line says how many tests of `stage` ran. So the gate is run before the commit and not after it. A file those tests
   come to read is added to the step's `reads`.
-- When stage cannot be reached the gate fails and says so in a line of its own ("ECPay's stage host was unreachable"):
-  the network or ECPay, not the change. The step runs again at each `gate test` until it passed.
+- When stage cannot be reached the gate fails, and the error of each test that met it says so (`StageUnreachable`): the
+  network or ECPay, not the change. The step runs again at each `onegate test` until it passed.
 - GitHub's machines run every step, `stage` too, on each push of main (`.github/workflows/gate.yml`). Such a run is never
   cancelled by hand: one that is in `stage` would end without voiding the invoice it had issued.
-- The gate takes no `holdTheGateLock`: the reason is in `Gate/Sources/gate/Main.swift`.
+- `onegate.json` names no `"lock"`: a background's run that holds one is ended by a signal once another run waits for it,
+  and a stage run ended so can leave the invoice it had issued standing at ECPay.
 
 ### On macOS
 
-The gate runs on Linux alone, and refuses to run on the mini. `swift test` is run there by hand before the commit of a
-change to `Transport.swift` or to the version of AsyncHTTPClient or swift-nio, once `gate test` passed on lab: from lab,
+The gate runs on Linux alone, so that main's whole runs ask ECPay's stage hosts once and not once from each system, and
+refuses to run on the mini. `swift test` is run there by hand before the commit of a
+change to `Transport.swift` or to the version of AsyncHTTPClient or swift-nio, once `onegate test` passed on lab: from lab,
 over `ssh mini`, in a temporary clone with the change applied (`git diff HEAD` on lab, `git apply` there), removed
 afterwards, as `swift test --filter '^EcpayTests\.' && swift test --filter '^EcpayStageTests\.'`, the second only where
 the first passed. Only there can

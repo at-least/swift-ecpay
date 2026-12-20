@@ -1,0 +1,31 @@
+{
+  "systems": ["linux"],
+  "parts": [
+    {
+      "part": "ecpay",
+      "checks": [
+        {
+          "check": "build",
+          "run": ["swift", "build", "--build-tests"],
+          "stops-after": 900,
+          "fix": "the package does not build: mend the errors above"
+        },
+        {
+          "check": "unit",
+          "why": "a check, which ends the gate where it fails, and no step: these tests hold that the stage tests name no host of production's, the proxy rule and the HTTPS rule, and where one of those is broken nothing may be sent to ECPay",
+          "swift-test": { "package": ".", "targets": ["EcpayTests"] },
+          "stops-after": 600
+        }
+      ],
+      "steps": [
+        {
+          "step": "stage",
+          "why": "its tests call ECPay's stage hosts: an error above that says a stage host was unreachable is the network's or ECPay's, and any other is this package's to mend",
+          "swift-test": { "package": ".", "targets": ["EcpayStageTests"] },
+          "stops-after": 600,
+          "reads": ["Package.swift", "Package.resolved", "Sources", "Tests/EcpayStageTests"]
+        }
+      ]
+    }
+  ]
+}

@@ -41,8 +41,8 @@ let stageInvoiceClientWithOtherKeys = Result {
     EcpayKeys(key: "pwFHCqoQZGmho4w6", iv: "EkRm7iFT261dpevs"))
 }
 
-/// The stage host gave no answer: the network or ECPay's host, not a behaviour of this package. The gate looks for the
-/// start of this text (`unreachable` in Gate/Sources/EcpayGate/EcpayPart.swift).
+/// The stage host gave no answer: the network or ECPay's host, not a behaviour of this package. The step `stage` of
+/// onegate.json tells who reads its failure to look for this text.
 struct StageUnreachable: Error, CustomStringConvertible {
   var reason: String
   var description: String {

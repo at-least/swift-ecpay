@@ -179,13 +179,13 @@ invoice standing.
 ## Development
 
 ```sh
-gate test
+onegate test
 ```
 
-`gate` is [OneGate](https://github.com/at-least/OneGate)'s command, whose README says how to install it. It holds the
+`onegate` is [OneGate](https://github.com/at-least/OneGate)'s command, whose README says how to install it. It holds the
 files to OneGate's standard, builds with warnings as errors, runs the unit tests, and last the stage tests, which need
 the network. It skips the stage tests, and says so, when nothing they read has changed; in a fresh clone,
-`gate test --all` runs them. When ECPay's stage hosts cannot be reached the gate fails with a line saying so.
+`onegate test --all` runs them. When ECPay's stage hosts cannot be reached the gate fails, and each test that met it says so.
 
 ## License
 
