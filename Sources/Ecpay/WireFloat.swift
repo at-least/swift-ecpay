@@ -37,7 +37,9 @@ private func decimalParts(of value: Double) -> DecimalParts {
   if let eIndex {
     let expText = String(decoding: bytes[bytes.index(after: eIndex)...], as: UTF8.self)
     guard let parsed = Int(expText) else {
-      preconditionFailure("Double description \(text) has non-integer exponent")
+      fatalError(
+        "swift-ecpay cannot write a Double for ECPay: Swift describes it as \(text), and what follows the e, \"\(expText)\", is not the integer exponent that decimalParts(of:) in WireFloat.swift reads there"
+      )
     }
     rawExponent = parsed
   } else {
