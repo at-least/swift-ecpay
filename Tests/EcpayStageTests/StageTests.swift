@@ -41,9 +41,7 @@ private func issueInput(_ relateNumber: String) -> IssueInvoiceInput {
         itemSeq: 2, itemName: "whole numbers", itemCount: 1, itemWord: "個", itemPrice: 25,
         itemTaxType: .dutiable, itemAmount: 25),
     ]
-    guard case .accepted(let issued) = try await issueOnStage(input) else {
-      throw StageRefusedAnIssue()
-    }
+    let issued = try await issueOnStage(input).accepted()
     let day = String(issued.invoiceDate.prefix(10))
     var failure: (any Error)?
     do {

@@ -54,6 +54,14 @@ enum StageAnswer<Value> {
   case accepted(Value)
   /// A `RtnCode` other than 1, with ECPay's own message.
   case refused(code: Int64, message: String)
+
+  /// The accepted value; a refusal throws ECPay's own code and message.
+  func accepted() throws(EcpayError) -> Value {
+    switch self {
+    case .accepted(let value): return value
+    case .refused(let code, let message): throw .api(code: code, message: message)
+    }
+  }
 }
 
 /// One call to stage. No answer at all throws `StageUnreachable`; every other failure but ECPay's refusal throws
@@ -77,12 +85,7 @@ func stageAnswer<Value>(
 
 /// One call to stage that ECPay is expected to accept.
 func stage<Value>(_ call: () async throws(EcpayError) -> Value) async throws -> Value {
-  switch try await stageAnswer(call) {
-  case .accepted(let value):
-    return value
-  case .refused(let code, let message):
-    throw EcpayError.api(code: code, message: message)
-  }
+  try await stageAnswer(call).accepted()
 }
 
 /// POSTs to a stage URL with the package's own transport and returns the answer, whatever its status.
@@ -148,9 +151,7 @@ func issueOnStage(_ input: IssueInvoiceInput) async throws -> StageAnswer<IssueI
 func withStageInvoice(
   _ input: IssueInvoiceInput, _ body: (IssueInvoiceOutput) async throws -> Void
 ) async throws {
-  guard case .accepted(let issued) = try await issueOnStage(input) else {
-    throw StageRefusedAnIssue()
-  }
+  let issued = try await issueOnStage(input).accepted()
   var failure: (any Error)?
   do {
     try await body(issued)
@@ -160,8 +161,6 @@ func withStageInvoice(
   try await voidStageInvoice(issued)
   if let failure { throw failure }
 }
-
-struct StageRefusedAnIssue: Error {}
 
 /// Voids `issued`; throws when stage does not.
 func voidStageInvoice(_ issued: IssueInvoiceOutput) async throws {
