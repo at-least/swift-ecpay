@@ -1,5 +1,5 @@
 {
-  "systems": ["linux"],
+  "systems": ["linux", "macOS"],
   "parts": [
     {
       "part": "ecpay",
@@ -20,7 +20,8 @@
       "steps": [
         {
           "step": "stage",
-          "why": "its tests call ECPay's stage hosts: an error above that says a stage host was unreachable is the network's or ECPay's, and any other is this package's to mend",
+          "only-on": "linux",
+          "why": "its tests call ECPay's stage hosts, which main's whole runs ask once and not once from each system: an error above that says a stage host was unreachable is the network's or ECPay's, and any other is this package's to mend",
           "swift-test": { "package": ".", "targets": ["EcpayStageTests"] },
           "stops-after": 600,
           "reads": ["Package.swift", "Package.resolved", "Sources", "Tests/EcpayStageTests"]

@@ -22,19 +22,18 @@ hosts, sends nothing. `onegate format` lays the files out.
 
 ### On macOS
 
-The gate runs on Linux alone, so that main's whole runs ask ECPay's stage hosts once and not once from each system:
-`onegate.json`'s `"systems"` names no macOS, so `on-mini onegate test` is refused. The tests are run there by
-`swift test`, before the commit of a change to `Transport.swift` or to the version of AsyncHTTPClient or swift-nio, once
-`onegate test` passed on boss. `on-mini`, run from the checkout on boss, runs a command on the mini on what the checkout
-holds, what is not committed yet too, and gives back its output and its exit status:
+`on-mini onegate test`, run from the checkout on boss, runs the gate on the mini on what the checkout holds, what is not
+committed yet too: the build and `unit`, and not `stage`, which `onegate.json` leaves to Linux, so that main's whole runs
+ask ECPay's stage hosts once and not once from each system. Only on the mini can
+`aClosedPortRefusesAtOnceDirectlyAndAsTheProxyWhichItNames` fail for the sockets it is about.
+
+ECPay's certificate is checked against macOS's own trust by the stage tests alone, so before the commit of a change to
+`Transport.swift` or to the version of AsyncHTTPClient or swift-nio they are run there by hand, once `onegate test`
+passed on both:
 
 ```
-on-mini swift test --filter '^EcpayTests\.' && on-mini swift test --filter '^EcpayStageTests\.'
+on-mini swift test --filter '^EcpayStageTests\.'
 ```
-
-The second, which sends to ECPay's stage hosts, runs only where the first passed. Only on the mini can
-`aClosedPortRefusesAtOnceDirectlyAndAsTheProxyWhichItNames` fail for the sockets it is about, and only there is ECPay's
-certificate checked against macOS's own trust, by the stage tests.
 
 ## The wire
 
