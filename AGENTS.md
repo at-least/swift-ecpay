@@ -24,8 +24,8 @@ hosts, sends nothing. `onegate format` lays the files out.
 
 The gate runs on Linux alone, so that main's whole runs ask ECPay's stage hosts once and not once from each system, and
 refuses to run on the mini. `swift test` is run there by hand before the commit of a
-change to `Transport.swift` or to the version of AsyncHTTPClient or swift-nio, once `onegate test` passed on lab: from lab,
-over `ssh mini`, in a temporary clone with the change applied (`git diff HEAD` on lab, `git apply` there), removed
+change to `Transport.swift` or to the version of AsyncHTTPClient or swift-nio, once `onegate test` passed on boss: from boss,
+over `ssh mini`, in a temporary clone with the change applied (`git diff HEAD` on boss, `git apply` there), removed
 afterwards, as `swift test --filter '^EcpayTests\.' && swift test --filter '^EcpayStageTests\.'`, the second only where
 the first passed. Only there can
 `aClosedPortRefusesAtOnceDirectlyAndAsTheProxyWhichItNames` fail for the sockets it is about, and only there is ECPay's
