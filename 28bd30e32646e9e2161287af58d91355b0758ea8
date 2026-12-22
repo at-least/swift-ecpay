@@ -1,0 +1,44 @@
+https://github.com/at-least/swift-ecpay/actions/runs/51096724607
+-- Linux
+ecpay: stage failed after 10s: all it printed: /home/runner/.cache/onegate/failures/gate-3306-647986e0/swift-ecpay-2026-12-22-153805-C4FB.txt
+onegate test --all --note ended with exit status 1
+the whole output of each program that failed, whose path a line of this note names under /home/runner/.cache/onegate/failures, is in this run's artifact failures-Linux
+-- its last lines
+name was looked for, as GitHub did not give them: gh: To use GitHub CLI in a GitHub Actions workflow, set the GH_TOKEN environment variable. Example:
+  env:
+    GH_TOKEN: ${{ github.token }}
+gh api --paginate user/repos?visibility=private&per_page=100 --jq .[] | [.full_name] + .topics | @tsv ended with exit status 4
+gate: no plan stands in plans/, so no review of one was looked for
+gate: no commit waits for a push, so no message was read for its trailers
+gate: building the container's image from onegate.Dockerfile, every line of it run anew; its output is shown if it fails
+gate: the container's image is built from onegate.Dockerfile (54s)
+gate: every step runs in a container of its own, gate-3306-647986e0, made from onegate.Dockerfile and gone once it ends
+gate: onegate 0.40.2 runs what /home/runner/work/swift-ecpay/swift-ecpay/onegate.json says
+gate: private repositories' names, the workflow of a private repository, the plans' reviews and the commits' trailers were looked at by the gate that started this container
+gate: the files meet the standard (3s)
+ecpay: build passed (189s)
+ecpay: test-list passed (1s)
+ecpay: unit: 105 tests ran, as swift test list lists them
+ecpay: unit passed (1s)
+ecpay: stage failed after 10s: all it printed: /home/runner/.cache/onegate/failures/gate-3306-647986e0/swift-ecpay-2026-12-22-153805-C4FB.txt
+(24 of the 40 lines printed are left out, 0 of them marked as a failure's)
+✘ Test stageIssuesAnInvoiceReturnsItsTextAndNumbersUnchangedAndVoidsItOnce() recorded an issue at StageTests.swift:30:4: Caught error: StageRefusedAnIssue()
+✘ Test stageIssuesAnInvoiceReturnsItsTextAndNumbersUnchangedAndVoidsItOnce() failed after 0.393 seconds with 1 issue.
+✘ Test stageAcceptsTheFlagsOfAnInvoiceAndReturnsThem(_:) recorded an issue with 1 argument kind → "ecpayCarrier" at StageTests.swift:119:4: Caught error: StageRefusedAnIssue()
+✘ Test stageAcceptsTheFlagsOfAnInvoiceAndReturnsThem(_:) recorded an issue with 1 argument kind → "printed" at StageTests.swift:119:4: Caught error: StageRefusedAnIssue()
+✘ Test stageAcceptsTheFlagsOfAnInvoiceAndReturnsThem(_:) recorded an issue with 1 argument kind → "donated" at StageTests.swift:119:4: Caught error: StageRefusedAnIssue()
+✘ Test stageAcceptsTheFlagsOfAnInvoiceAndReturnsThem(_:) with 3 test cases failed after 1.439 seconds with 3 issues.
+◇ Test case passing 2 arguments merchant → 0, encryptType → "1" to stageShowsItsPaymentPageForACheckoutThisPackageSignedAndRefusesItWithOneCharacterChanged(_:_:) started.
+◇ Test case passing 2 arguments merchant → 0, encryptType → "0" to stageShowsItsPaymentPageForACheckoutThisPackageSignedAndRefusesItWithOneCharacterChanged(_:_:) started.
+◇ Test case passing 2 arguments merchant → 1, encryptType → "1" to stageShowsItsPaymentPageForACheckoutThisPackageSignedAndRefusesItWithOneCharacterChanged(_:_:) started.
+◇ Test case passing 2 arguments merchant → 1, encryptType → "0" to stageShowsItsPaymentPageForACheckoutThisPackageSignedAndRefusesItWithOneCharacterChanged(_:_:) started.
+✔ Test stageShowsItsPaymentPageForACheckoutThisPackageSignedAndRefusesItWithOneCharacterChanged(_:_:) with 4 test cases passed after 5.346 seconds.
+✘ Suite StageTests failed after 9.863 seconds with 4 issues.
+↳ /// About thirty requests a run, one after another.
+✘ Test run with 8 tests in 1 suite failed after 9.863 seconds with 4 issues.
+Note: Some test targets reported failures:
+  - EcpayStageTests (Swift Testing)
+swift test ended with exit status 1: mend what failed, as each test target's tests were to run and pass, EcpayStageTests 8
+onegate.json says why stage is there: its tests call ECPay's stage hosts, which main's whole runs ask once and not once from each system: an error above that says a stage host was unreachable is the network's or ECPay's, and any other is this package's to mend
+gate: failed at ecpay/stage
+gate: its times are noted on 28bd30e32646, refs/notes/gate-times/linux: onegate times compares them
