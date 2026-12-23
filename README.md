@@ -97,7 +97,11 @@ func answerToCallback(
   client: EcpayClient, callback: [(name: String, value: String)],
   order: (String) -> Order?, markPaid: (String) -> Void
 ) -> String {
-  func field(_ name: String) -> String? { callback.last { $0.name == name }?.value }
+  // Names are compared by their bytes. Swift's == of two Strings takes two spellings of one accent as equal, and takes
+  // time that grows with the square of the length of a run of combining marks.
+  func field(_ name: String) -> String? {
+    callback.last { $0.name.utf8.elementsEqual(name.utf8) }?.value
+  }
   // A signature proves ECPay sent the fields, not that they are about this order: the merchant and the amount
   // are compared with the shop's own record. Every refusal is the same answer, so a forger learns nothing from it.
   guard client.verifyCheckMacValue(callback),
@@ -113,12 +117,36 @@ func answerToCallback(
   return "1|OK"
 }
 
-/// Asks ECPay whether the trade is paid and, if so, issues its invoice; the invoice number, or nil while unpaid.
+/// Why a paid trade has no invoice number to give. Each is for a person to look at.
+enum InvoicingError: Error, Equatable {
+  /// ECPay says that the trade is paid, and its amount is no whole number.
+  case amountIsNoNumber(tradeNo: String, amount: String)
+  /// The trade's invoice was voided (作廢) or cancelled (註銷), or ECPay does not say that it stands. ECPay takes a
+  /// RelateNumber once, so where the trade is to have another invoice, that one needs a RelateNumber of its own.
+  case invoiceDoesNotStand(tradeNo: String, invoiceNo: String)
+  /// ECPay says that the trade has an invoice, and names no number.
+  case invoiceHasNoNumber(tradeNo: String)
+}
+
+/// Asks ECPay whether the trade is paid and, if so, issues its invoice, unless it has one: the invoice's number, or nil
+/// while the trade is unpaid.
 func invoicePaidTrade(client: EcpayClient, tradeNo: String) async throws -> String? {
   let trade = try await client.queryTradeInfo(merchantTradeNo: tradeNo, now: Date())
-  guard trade.tradeStatus == "1", let amount = Int64(trade.tradeAmt) else { return nil }
+  guard trade.tradeStatus == "1" else { return nil }
+  guard let amount = Int64(trade.tradeAmt) else {
+    throw InvoicingError.amountIsNoNumber(tradeNo: tradeNo, amount: trade.tradeAmt)
+  }
   let existing = try await client.getIssue(.relateNumber(tradeNo), now: Date())
-  if existing.rtnCode == 1 { return existing.iisNumber }
+  if existing.rtnCode == 1 {
+    // That an invoice was found does not say that it stands: a voided one has `iisInvalidStatus` 1.
+    guard existing.iisIssueStatus?.text == "1", existing.iisInvalidStatus?.text == "0" else {
+      throw InvoicingError.invoiceDoesNotStand(tradeNo: tradeNo, invoiceNo: existing.iisNumber)
+    }
+    guard !existing.iisNumber.isEmpty else {
+      throw InvoicingError.invoiceHasNoNumber(tradeNo: tradeNo)
+    }
+    return existing.iisNumber
+  }
   let issued = try await client.issue(
     IssueInvoiceInput(
       relateNumber: tradeNo,
@@ -136,6 +164,7 @@ func invoicePaidTrade(client: EcpayClient, tradeNo: String) async throws -> Stri
       invType: .general,
       vat: .taxIncluded),
     now: Date())
+  guard !issued.invoiceNo.isEmpty else { throw InvoicingError.invoiceHasNoNumber(tradeNo: tradeNo) }
   return issued.invoiceNo
 }
 ```

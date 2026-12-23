@@ -48,7 +48,11 @@ func answerToCallback(
   client: EcpayClient, callback: [(name: String, value: String)],
   order: (String) -> Order?, markPaid: (String) -> Void
 ) -> String {
-  func field(_ name: String) -> String? { callback.last { $0.name == name }?.value }
+  // Names are compared by their bytes. Swift's == of two Strings takes two spellings of one accent as equal, and takes
+  // time that grows with the square of the length of a run of combining marks.
+  func field(_ name: String) -> String? {
+    callback.last { $0.name.utf8.elementsEqual(name.utf8) }?.value
+  }
   // A signature proves ECPay sent the fields, not that they are about this order: the merchant and the amount
   // are compared with the shop's own record. Every refusal is the same answer, so a forger learns nothing from it.
   guard client.verifyCheckMacValue(callback),
@@ -64,12 +68,36 @@ func answerToCallback(
   return "1|OK"
 }
 
-/// Asks ECPay whether the trade is paid and, if so, issues its invoice; the invoice number, or nil while unpaid.
+/// Why a paid trade has no invoice number to give. Each is for a person to look at.
+enum InvoicingError: Error, Equatable {
+  /// ECPay says that the trade is paid, and its amount is no whole number.
+  case amountIsNoNumber(tradeNo: String, amount: String)
+  /// The trade's invoice was voided (作廢) or cancelled (註銷), or ECPay does not say that it stands. ECPay takes a
+  /// RelateNumber once, so where the trade is to have another invoice, that one needs a RelateNumber of its own.
+  case invoiceDoesNotStand(tradeNo: String, invoiceNo: String)
+  /// ECPay says that the trade has an invoice, and names no number.
+  case invoiceHasNoNumber(tradeNo: String)
+}
+
+/// Asks ECPay whether the trade is paid and, if so, issues its invoice, unless it has one: the invoice's number, or nil
+/// while the trade is unpaid.
 func invoicePaidTrade(client: EcpayClient, tradeNo: String) async throws -> String? {
   let trade = try await client.queryTradeInfo(merchantTradeNo: tradeNo, now: Date())
-  guard trade.tradeStatus == "1", let amount = Int64(trade.tradeAmt) else { return nil }
+  guard trade.tradeStatus == "1" else { return nil }
+  guard let amount = Int64(trade.tradeAmt) else {
+    throw InvoicingError.amountIsNoNumber(tradeNo: tradeNo, amount: trade.tradeAmt)
+  }
   let existing = try await client.getIssue(.relateNumber(tradeNo), now: Date())
-  if existing.rtnCode == 1 { return existing.iisNumber }
+  if existing.rtnCode == 1 {
+    // That an invoice was found does not say that it stands: a voided one has `iisInvalidStatus` 1.
+    guard existing.iisIssueStatus?.text == "1", existing.iisInvalidStatus?.text == "0" else {
+      throw InvoicingError.invoiceDoesNotStand(tradeNo: tradeNo, invoiceNo: existing.iisNumber)
+    }
+    guard !existing.iisNumber.isEmpty else {
+      throw InvoicingError.invoiceHasNoNumber(tradeNo: tradeNo)
+    }
+    return existing.iisNumber
+  }
   let issued = try await client.issue(
     IssueInvoiceInput(
       relateNumber: tradeNo,
@@ -87,6 +115,7 @@ func invoicePaidTrade(client: EcpayClient, tradeNo: String) async throws -> Stri
       invType: .general,
       vat: .taxIncluded),
     now: Date())
+  guard !issued.invoiceNo.isEmpty else { throw InvoicingError.invoiceHasNoNumber(tradeNo: tradeNo) }
   return issued.invoiceNo
 }
 // README example end
@@ -185,5 +214,119 @@ func invoicePaidTrade(client: EcpayClient, tradeNo: String) async throws -> Stri
         fake.received.map(\.path)
           == ["/Cashier/QueryTradeInfo/V5", "/B2CInvoice/GetIssue", "/B2CInvoice/Issue"])
     }
+  }
+  /// A server that answers `invoicePaidTrade` about order0001: a trade of `status` and `amount`, `found` what GetIssue
+  /// answers and `issued` what Issue does.
+  private func invoicing(
+    status: String = "1", amount: String = "300", found: String = #"{"RtnCode":2}"#,
+    issued: String = #"{"RtnCode":1,"InvoiceNo":"AB12345678"}"#
+  ) async throws -> (result: Result<String?, any Error>, asked: [String]) {
+    let trade = FakeAnswer(
+      body: signedFormReply([
+        (name: "MerchantTradeNo", value: "order0001"), (name: "TradeAmt", value: amount),
+        (name: "TradeStatus", value: status),
+      ]))
+    let invoice = FakeAnswer(body: try encryptedEnvelope(json: found))
+    let issue = FakeAnswer(body: try encryptedEnvelope(json: issued))
+    let responder: @Sendable (Received) -> FakeAnswer = { request in
+      switch request.path {
+      case "/Cashier/QueryTradeInfo/V5": trade
+      case "/B2CInvoice/GetIssue": invoice
+      case "/B2CInvoice/Issue": issue
+      default: FakeAnswer(status: 404)
+      }
+    }
+    return try await withFakeECPay(responding: responder) { fake in
+      let client = try makeClient(
+        urls: .custom(origin: fake.origin), environment: deadProxyEnvironment)
+      let result: Result<String?, any Error>
+      do {
+        result = .success(try await invoicePaidTrade(client: client, tradeNo: "order0001"))
+      } catch {
+        result = .failure(error)
+      }
+      return (result: result, asked: fake.received.map { String($0.path.split(separator: "/")[1]) })
+    }
+  }
+
+  @Test func theExampleGivesNilForAnUnpaidTradeAndAsksForNoInvoice() async throws {
+    let unpaid = try await invoicing(status: "0")
+    #expect(try unpaid.result.get() == nil)
+    #expect(unpaid.asked == ["QueryTradeInfo"])
+  }
+
+  @Test func theExampleGivesTheNumberOfAnInvoiceThatStandsAndIssuesNoOther() async throws {
+    let standing = try await invoicing(
+      found:
+        #"{"RtnCode":1,"IIS_Number":"CD12345678","IIS_Issue_Status":"1","IIS_Invalid_Status":"0"}"#)
+    #expect(try standing.result.get() == "CD12345678")
+    #expect(standing.asked == ["QueryTradeInfo", "GetIssue"])
+  }
+
+  @Test(arguments: ["", "300.5", "NT$300"])
+  func theExampleSaysThatAPaidTradesAmountIsNoNumber(_ amount: String) async throws {
+    let unread = try await invoicing(amount: amount)
+    #expect(unread.asked == ["QueryTradeInfo"])
+    #expect(throws: InvoicingError.amountIsNoNumber(tradeNo: "order0001", amount: amount)) {
+      try unread.result.get()
+    }
+  }
+
+  @Test(arguments: [
+    #""IIS_Issue_Status":"1","IIS_Invalid_Status":"1""#,
+    #""IIS_Issue_Status":"0","IIS_Invalid_Status":"0""#, #""IIS_Issue_Status":"1""#,
+    #""IIS_Invalid_Status":"0""#,
+  ])
+  func theExampleGivesNoInvoiceThatWasVoidedOrCancelledOrIsNotSaidToStand(
+    _ statuses: String
+  ) async throws {
+    let voided = try await invoicing(
+      found: #"{"RtnCode":1,"IIS_Number":"CD12345678",\#(statuses)}"#)
+    #expect(voided.asked == ["QueryTradeInfo", "GetIssue"])
+    #expect(
+      throws: InvoicingError.invoiceDoesNotStand(tradeNo: "order0001", invoiceNo: "CD12345678")
+    ) {
+      try voided.result.get()
+    }
+  }
+
+  @Test func theExampleTakesAnEmptyInvoiceNumberForNoNumber() async throws {
+    let found = try await invoicing(
+      found: #"{"RtnCode":1,"IIS_Issue_Status":"1","IIS_Invalid_Status":"0"}"#)
+    let issued = try await invoicing(issued: #"{"RtnCode":1}"#)
+    #expect(issued.asked == ["QueryTradeInfo", "GetIssue", "Issue"])
+    for unnumbered in [found, issued] {
+      #expect(throws: InvoicingError.invoiceHasNoNumber(tradeNo: "order0001")) {
+        try unnumbered.result.get()
+      }
+    }
+  }
+
+  @Test func theExampleAnswersASignedCallbackWithANameOf1MiBWithoutComparingItAsAString()
+    async throws
+  {
+    let client = try makeClient(
+      urls: .custom(origin: "http://127.0.0.1:1"), environment: deadProxyEnvironment)
+    let keys = try EcpayKeys(key: stagePaymentKey, iv: stagePaymentIV)
+    let longName = slowestTextAsAString
+    let ended = await resultWithin(.seconds(10)) {
+      let fields: [(name: String, value: String)] = [
+        (name: "MerchantID", value: stageMerchantID), (name: "MerchantTradeNo", value: "order0001"),
+        (name: "RtnCode", value: "1"), (name: "TradeAmt", value: "300"),
+        (name: longName, value: ""),
+      ]
+      let mac = keys.checkMacValue(fields, encryptType: .sha256)
+      return answerToCallback(
+        client: client, callback: fields + [(name: "CheckMacValue", value: mac)],
+        order: { Order(tradeNo: $0, amount: 300, paid: true) }, markPaid: { _ in })
+    }
+    let answer = try #require(
+      ended,
+      """
+      answerToCallback had not ended after 10 s on a signed callback with a field whose name is 1 MiB of combining \
+      marks, which takes it well under a second: compare each name by its bytes, as \
+      $0.name.utf8.elementsEqual(name.utf8), and not with ==.
+      """)
+    #expect(answer == "1|OK")
   }
 }
