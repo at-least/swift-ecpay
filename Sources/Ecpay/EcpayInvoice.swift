@@ -376,6 +376,7 @@ public struct EcpayLooseValue: Equatable, Sendable {
   let value: JSONValue
 
   /// The value as compact JSON text: a string with its quotes (`"500"`), a number as its literal (`500`).
+  /// - Complexity: O(n), n the bytes of the value.
   public var json: String { String(decoding: value.bytes(), as: UTF8.self) }
 
   /// A string's content or a number's literal, so `"500"` and `500` both read `500`; nil for any other JSON.

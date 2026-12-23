@@ -104,6 +104,9 @@ private func makeClient(proxy: ProxyEndpoint?) -> HTTPClient {
 // The clients live as long as the process, like `HTTPClient.shared`: an HTTPClient that is deallocated before its
 // shutdown stops the program.
 private let directClient = makeClient(proxy: nil)
+/// One client for each proxy, none of them ever taken out: as many as the program gives values of `HTTPS_PROXY` in the
+/// environments it makes its clients with, which is one for a program that gives its process's own. No reply and no
+/// callback adds one.
 private let proxyClients = Mutex<[ProxyEndpoint: HTTPClient]>([:])
 
 private func proxyClient(_ endpoint: ProxyEndpoint) -> HTTPClient {
@@ -122,7 +125,7 @@ private enum DeadlineRace: Sendable {
 }
 
 // AsyncHTTPClient's own timeout ends once the answer's head arrives, so a body that never ends needs this one.
-private func withDeadline(
+func withDeadline(
   _ bound: Duration, url: URL,
   operation: @escaping @Sendable () async -> Result<HTTPAnswer, TransportError>
 ) async throws(TransportError) -> HTTPAnswer {
@@ -161,7 +164,12 @@ private func withDeadline(
     if didTimeOut {
       return .failure(timedOut(url, bound: bound))
     }
-    return finished ?? .failure(noAnswer(url, reason: "request cancelled"))
+    guard let finished else {
+      fatalError(
+        "withDeadline: the group ended with neither the operation's result nor the bound's end, though the operation's task answers with its result however it was cancelled"
+      )
+    }
+    return finished
   }
   return try outcome.get()
 }

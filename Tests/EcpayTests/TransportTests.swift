@@ -291,6 +291,102 @@ import Testing
   }
 }
 
+/// A call that is cancelled ends with an error, or with the answer it already had, and never stops the program.
+@Suite struct CancelledCallTests {
+  private let url = URL(filePath: "/order")
+  private let answer = HTTPAnswer(status: 200, body: Data("a=1".utf8))
+
+  /// Waits until the task it runs in is cancelled.
+  private func untilCancelled() async {
+    while !Task.isCancelled {
+      // it throws as soon as the task is cancelled, which the loop's condition then sees
+      try? await Task.sleep(for: .seconds(60))
+    }
+  }
+
+  @Test func aCallCancelledBeforeItStartsEndsAsNoAnswer() async throws {
+    try await withFakeECPay(answering: FakeAnswer(status: 500)) { fake in
+      let client = try invoiceClient(fake.origin)
+      let call = Task {
+        await untilCancelled()
+        return await #expect(throws: EcpayError.self) {
+          try await client.getIssue(.relateNumber("o1"), now: fixedNow)
+        }
+      }
+      call.cancel()
+      let error = try #require(await call.value)
+      #expect(error.isTransportUnreachable, "\(error)")
+      #expect(error.description.hasPrefix("\(fake.origin)/GetIssue did not answer"), "\(error)")
+      #expect(fake.received.isEmpty)
+    }
+  }
+
+  @Test func aCallCancelledWhileItWaitsForItsAnswerEndsAsNoAnswer() async throws {
+    let (arrivals, arrived) = AsyncStream.makeStream(of: Void.self)
+    var silence = FakeAnswer()
+    silence.stallsBeforeHead = true
+    let stalled = silence
+    let responder: @Sendable (Received) -> FakeAnswer = { _ in
+      arrived.yield()
+      return stalled
+    }
+    try await withFakeECPay(responding: responder) { fake in
+      let client = try invoiceClient(fake.origin)
+      let call = Task {
+        await #expect(throws: EcpayError.self) {
+          try await client.getIssue(.relateNumber("o1"), now: fixedNow)
+        }
+      }
+      for await _ in arrivals { break }
+      let cancelledAt = ContinuousClock.now
+      call.cancel()
+      let error = try #require(await call.value)
+      #expect(ContinuousClock.now - cancelledAt < .seconds(10), "it waited for the bound of 30 s")
+      #expect(error.isTransportUnreachable, "\(error)")
+      #expect(error.description.hasPrefix("\(fake.origin)/GetIssue did not answer"), "\(error)")
+    }
+  }
+
+  @Test func aCallCancelledAsItsBoundPassesEndsAtTheBound() async throws {
+    // the bound's end is what cancels the operation; the caller's cancellation then comes before the operation's result
+    let (calls, called) = AsyncStream.makeStream(of: Task<HTTPAnswer, any Error>.self)
+    let call = Task {
+      try await withDeadline(.milliseconds(20), url: url) {
+        await untilCancelled()
+        for await call in calls {
+          call.cancel()
+          break
+        }
+        return .success(answer)
+      }
+    }
+    called.yield(call)
+    let error = await #expect(throws: TransportError.self) { try await call.value }
+    guard case .unreachable(let reason)? = error else {
+      Issue.record("a call cancelled as its bound passed ended as \(String(describing: error))")
+      return
+    }
+    #expect(reason == "\(url.absoluteString) did not answer within 0.02 seconds")
+  }
+
+  @Test func aCallWhoseBoundsWaitIsCancelledStillHasTheResultOfItsOperation() async throws {
+    let beforeItStarts = Task {
+      await untilCancelled()
+      return try await withDeadline(.seconds(30), url: url) { .success(answer) }
+    }
+    beforeItStarts.cancel()
+    #expect(try await beforeItStarts.value.body == answer.body)
+    let whileItWaits = Task {
+      try await withDeadline(.seconds(30), url: url) {
+        await untilCancelled()
+        return .success(answer)
+      }
+    }
+    whileItWaits.cancel()
+    #expect(try await whileItWaits.value.body == answer.body)
+  }
+}
+
 /// A host no resolver answers for (RFC 6761's `.invalid`), standing where ECPay's hosts stand in a test that
 /// sends: were the proxy rule under test broken, the request would still reach nobody.
 private let unroutableURLs = EcpayURLs(
