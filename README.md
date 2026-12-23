@@ -195,7 +195,8 @@ and a redirect is an error.
 ## Test credentials
 
 The merchant IDs, HashKeys and HashIVs in this repository (`2000132`, `3002607` and their keys) are the test
-merchants ECPay publishes for its stage environment. They are not secrets and work only against the stage hosts.
+merchants ECPay publishes for its stage environment. They are not secrets and work only against the stage hosts. The
+other keys in the tests are ECPay's published encryption sample, or made up for a test.
 
 The unit tests never contact ECPay: their requests go to a server the test starts on `127.0.0.1`.
 
@@ -211,10 +212,19 @@ invoice it issued; one it could not void is named by the error that says so.
 one-gate test
 ```
 
-`one-gate` is [OneGate](https://github.com/at-least/one-gate)'s command, whose README says how to install it. It holds the
-files to OneGate's standard, builds with warnings as errors, runs the unit tests, and last the stage tests, which need
-the network. It skips the stage tests, and says so, when nothing they read has changed; in a fresh clone,
-`one-gate test --all` runs them. When ECPay's stage hosts cannot be reached the gate fails, and each test that met it says so.
+`one-gate` is [OneGate](https://github.com/at-least/one-gate)'s command, whose README says how to install it. On Linux and
+on a Mac it holds the files to OneGate's standard, builds with warnings as errors and runs the unit tests. Last come
+the tests that call ECPay's stage hosts, which need the network: Linux runs all of the stage tests, and a Mac only the
+query of an unknown trade, which issues no invoice and shows that macOS trusts the certificate of ECPay's host. The
+gate skips them, and says so, when none of the files that `one-gate.json` lists for them has changed; in a fresh clone,
+`one-gate test --all` runs them. When ECPay's stage hosts cannot be reached the gate fails, and each test that met it
+says so.
+
+This runs all of the stage tests on a Mac, where they issue and void invoices too:
+
+```sh
+swift test --no-parallel --filter '^EcpayStageTests\.'
+```
 
 ## License
 

@@ -21,10 +21,28 @@
         {
           "step": "stage",
           "only-on": "linux",
-          "why": "its tests call ECPay's stage hosts, which main's whole runs ask once and not once from each system: an error above that says a stage host was unreachable is the network's or ECPay's, and any other is this package's to mend",
-          "swift-test": { "package": ".", "targets": ["EcpayStageTests"] },
-          "stops-after": 600,
+          "why": "its tests issue invoices at ECPay's stage hosts, which main's whole runs do from one system and not from each. An error above that says an invoice may stand names the one to void by hand, first of all. What failed is one of three. An error that says a stage host was unreachable is the network's or ECPay's: run the step again once the host answers. One with a RtnCode is ECPay's refusal, which may be this package's fault or a state of ECPay's stage, as when the merchant everyone shares has no number track added or enabled for these two months, or none of its numbers left (5070350): the message beside the RtnCode says where to look, and where it speaks of ECPay's own state the step is run again later. Any other is this package's to mend",
+          "swift-test": { "package": ".", "targets": ["EcpayStageTests"], "one-at-a-time": true },
+          "stops-after": 900,
           "reads": ["Package.swift", "Package.resolved", "Sources", "Tests/EcpayStageTests"]
+        },
+        {
+          "step": "stage-certificate",
+          "only-on": "macOS",
+          "why": "macOS checks the certificate of ECPay's host against roots of its own, which no run on Linux tells of: a trade that does not exist is asked for, and nothing is issued. Its reads are the files that decide how a certificate is checked, and no more of the package, as the step stage tests the rest. An error above that says a stage host was unreachable names the reason: a certificate or TLS there is this package's, its HTTP client's or this Mac's to look into, and any other reason is the network's or ECPay's",
+          "swift-test": {
+            "package": ".",
+            "targets": ["EcpayStageTests"],
+            "suites": ["StageCertificateTests"],
+            "one-at-a-time": true
+          },
+          "stops-after": 120,
+          "reads": [
+            "Sources/Ecpay/Transport.swift",
+            "Package.resolved",
+            "Tests/EcpayStageTests/StageCertificateTests.swift",
+            "Tests/EcpayStageTests/StageSupport.swift"
+          ]
         }
       ]
     }

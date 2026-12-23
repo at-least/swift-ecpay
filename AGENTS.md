@@ -4,35 +4,19 @@ A client for ECPay's All-in-One payment API and B2C e-invoice API. `README.md` i
 
 ## Gate
 
-`one-gate test`, run before each commit, is OneGate's: its standard, then what `one-gate.json` lists, each program under a
-bound. `unit` runs the tests of `Tests/EcpayTests`, which reach no host but 127.0.0.1, in
-every run; where one fails the gate ends, so that `stage`, the tests of `Tests/EcpayStageTests`, which call ECPay's stage
-hosts, sends nothing. `one-gate format` lays the files out.
+`one-gate test` is run before each commit and not after it, when it may skip the stage tests. `one-gate.json` says
+what it runs on each system and why; what it skips, runs again and prints is told by OneGate's README
+(https://github.com/at-least/one-gate).
 
-- `one-gate test` skips `stage`, on a line that says why, where it passed for the files it reads, or where it has no end
-  kept for them and they are those of the last commit every step passed for, or of main. Stage was asked only where a
-  line says how many tests of `stage` ran. So the gate is run before the commit and not after it. A file those tests
-  come to read is added to the step's `reads`.
-- When stage cannot be reached the gate fails, and the error of each test that met it says so (`StageUnreachable`): the
-  network or ECPay, not the change. The step runs again at each `one-gate test` until it passed.
-- GitHub's machines run every step, `stage` too, on each push of main (`.github/workflows/gate.yml`). Such a run is never
-  cancelled by hand: one that is in `stage` would end without voiding the invoice it had issued.
+- A run that is in a step of the stage tests is never cancelled by hand, on GitHub's machines
+  (`.github/workflows/gate.yml`) as anywhere: it would end without voiding the invoice it had issued.
 - `one-gate.json` names no `"lock"`: a background's run that holds one is ended by a signal once another run waits for it,
   and a stage run ended so can leave the invoice it had issued standing at ECPay.
 
 ### On macOS
 
-`on-mini one-gate test`, run from the checkout on boss, runs the gate on the mini on what the checkout holds, what is not
-committed yet too: the build and `unit`, and not `stage`, which `one-gate.json` leaves to Linux, so that main's whole runs
-ask ECPay's stage hosts once and not once from each system. Only on the mini can
-`aClosedPortRefusesAtOnceDirectlyAndAsTheProxyWhichItNames` fail for the sockets it is about.
-
-ECPay's certificate is checked against macOS's own trust by the stage tests alone, so before the commit of a change to
-`Transport.swift` or to the version of AsyncHTTPClient or swift-nio they are run there by hand, once `one-gate test`
-passed on both:
-
 ```
-on-mini swift test --filter '^EcpayStageTests\.'
+on-mini one-gate test
 ```
 
 ## The wire
@@ -55,12 +39,12 @@ form body's order. `EcpayError`'s descriptions are read by the programs that log
 - A ciphertext ecpay-rs has no vector for is computed with OpenSSL (`openssl enc -aes-128-cbc`) over Python's
   `urllib.parse.quote_plus` with `~` as `%7E`, and such a CheckMacValue with Python's `hashlib` over the documented
   preimage: each the same way that reproduces ECPay's published values.
-- The only credentials anywhere are ECPay's published stage merchants (`2000132`, `3002607`). A key of another
-  length in a test of AES-192 or AES-256 is made up and is nobody's.
+- The only credentials anywhere are ones ECPay publishes: its stage merchants' (`2000132`, `3002607`), and the key and IV
+  of the encryption sample in its document gw_p603 (`A123456789012345`, `B123456789012345`), which are no merchant's.
+  Any other key in a test is made up for it and is nobody's.
 
 ## Unit tests reach no host
 
-- The package never reads the process's environment: a client is given it, and uses only its proxy variables.
 - A unit test that sends a request starts `FakeECPay` on 127.0.0.1 (`Tests/EcpayTests/FakeECPay.swift`) and makes
   its client with `testClient` (`Tests/EcpayTests/TestSupport.swift`), whose proxy for every host but a loopback
   one is a port nothing listens on.
@@ -89,5 +73,7 @@ form body's order. `EcpayError`'s descriptions are read by the programs that log
 
 ## Public names
 
-The JSON value, the form encoding and the proxy settings are internal: a caller passes and receives Swift's own
-types (`String`, `Date`, arrays of `(name:value:)`), so the package's names cannot collide with a caller's.
+A caller passes and receives Swift's own types (`String`, `Date`, arrays of `(name:value:)`) and the package's public
+ones, each named with `Ecpay` or for the ECPay call it belongs to (`IssueInvoiceInput`, `QueryTradeInfoOutput`), so that
+a caller's own names stay free. The JSON value, the form encoding and the proxy settings are internal, as their names are
+ones a caller may have.

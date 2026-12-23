@@ -5,6 +5,9 @@ import Testing
 
 @testable import Ecpay
 
+// The key and the IV of the encryption sample ECPay publishes in its 信用卡 APP SDK 介接技術文件 (gw_p603, V 1.0.2, appendix 1,
+// https://www.ecpay.com.tw/Content/files/gw_p603.pdf), whose text and ciphertext are the vector "plain sample" below. They
+// are no merchant's.
 private let sampleKey = Array("A123456789012345".utf8)
 private let sampleIV = Array("B123456789012345".utf8)
 

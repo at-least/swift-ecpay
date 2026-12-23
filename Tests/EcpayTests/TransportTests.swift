@@ -121,8 +121,8 @@ import Testing
     }
   }
 
-  // On macOS, AsyncHTTPClient's default sockets (Network.framework) wait at a closed port until its connect timeout of
-  // 10 seconds, so with them this ends as "did not answer within 5.0 seconds"; on Linux it cannot fail that way.
+  // It holds the sockets `makeClient` in Transport.swift chooses, and says why: with macOS's others it ends as "did not
+  // answer within 5.0 seconds". On Linux it cannot fail that way.
   @Test func aClosedPortRefusesAtOnceDirectlyAndAsTheProxyWhichItNames() async throws {
     let direct = try paymentClient("http://127.0.0.1:1")
     let proxied = try testClient(urls: unroutableURLs)
@@ -157,7 +157,7 @@ import Testing
         let arguments = String(made.drop { $0.isWhitespace }.prefix(wanted.count))
         #expect(
           arguments == wanted,
-          "Sources/\(file.path) makes an HTTPClient without naming its sockets, which on macOS are then Network.framework's and wait at a closed port: write HTTPClient(\(wanted), configuration: ...)"
+          "Sources/\(file.path) makes an HTTPClient without naming its sockets, whose default on macOS does not do, as makeClient in Transport.swift says: write HTTPClient(\(wanted), configuration: ...)"
         )
       }
     }

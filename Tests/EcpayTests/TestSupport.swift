@@ -2,7 +2,7 @@ import Foundation
 
 @testable import Ecpay
 
-// ECPay's published stage merchants, the only credentials in this package: 2000132 (All-in-One payment, and the
+// ECPay's published stage merchants, the only merchants with credentials in this package: 2000132 (All-in-One payment, and the
 // B2C invoice keys beside it) and 3002607 (the payment keys ECPay's CheckMacValue samples are computed with).
 let stageMerchantID = "2000132"
 let stagePaymentKey = "5294y06JbISpM5x9"
