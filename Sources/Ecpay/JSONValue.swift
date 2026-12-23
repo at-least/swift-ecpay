@@ -1,4 +1,5 @@
-/// A JSON number kept as its literal, so writing it back gives the same bytes.
+/// A JSON number kept as its literal, so writing it back gives the same bytes. The literal is ASCII, for which `==` of
+/// two Strings compares the bytes.
 struct JSONNumber: Sendable, Equatable {
   let raw: String
 
@@ -47,6 +48,22 @@ enum JSONValue: Sendable, Equatable {
       self.name = name
       self.value = value
     }
+
+    static func == (a: Self, b: Self) -> Bool {
+      sameBytes(a.name, b.name) && a.value == b.value
+    }
+  }
+
+  static func == (a: Self, b: Self) -> Bool {
+    switch (a, b) {
+    case (.null, .null): true
+    case (.bool(let a), .bool(let b)): a == b
+    case (.number(let a), .number(let b)): a == b
+    case (.string(let a), .string(let b)): sameBytes(a, b)
+    case (.array(let a), .array(let b)): a == b
+    case (.object(let a), .object(let b)): a == b
+    case (.null, _), (.bool, _), (.number, _), (.string, _), (.array, _), (.object, _): false
+    }
   }
 
   static func int(_ value: Int64) -> JSONValue {
@@ -64,7 +81,7 @@ enum JSONValue: Sendable, Equatable {
   /// The value of an object's last member named `name`; nil for no such member and for a value that is no object.
   func member(_ name: String) -> JSONValue? {
     guard case .object(let members) = self else { return nil }
-    return members.last { $0.name.utf8.elementsEqual(name.utf8) }?.value
+    return members.last { sameBytes($0.name, name) }?.value
   }
 
   private func write(into out: inout [UInt8]) {

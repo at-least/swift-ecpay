@@ -1,0 +1,269 @@
+import Testing
+
+@testable import Ecpay
+
+// One accent in its two spellings, which Swift compares as equal. Each value here is compared by its bytes.
+private let composed = "\u{E9}"
+private let decomposed = "e\u{301}"
+
+/// A comparison of `text` with a short text, both held by values of the type named, that gives whether they differ.
+struct TextComparison: Sendable, CustomTestStringConvertible {
+  let testDescription: String
+  let differs: @Sendable (_ text: String) -> Bool
+
+  init(_ type: String, _ differs: @escaping @Sendable (_ text: String) -> Bool) {
+    testDescription = type
+    self.differs = differs
+  }
+}
+
+@Suite struct EqualityTests {
+  @Test(arguments: [
+    TextComparison("QueryTradeInfoOutput") {
+      QueryTradeInfoOutput(tradeNo: $0) != QueryTradeInfoOutput(tradeNo: "1")
+    },
+    TextComparison("QueryTradeInfoOutput.fields") {
+      QueryTradeInfoOutput(fields: [(name: $0, value: "")])
+        != QueryTradeInfoOutput(fields: [(name: "1", value: "")])
+    },
+    TextComparison("IssueInvoiceOutput") {
+      IssueInvoiceOutput(rtnMsg: $0) != IssueInvoiceOutput(rtnMsg: "1")
+    },
+    TextComparison("InvalidInvoiceOutput") {
+      InvalidInvoiceOutput(rtnMsg: $0) != InvalidInvoiceOutput(rtnMsg: "1")
+    },
+    TextComparison("GetIssueInvoiceOutput") {
+      GetIssueInvoiceOutput(rtnMsg: $0) != GetIssueInvoiceOutput(rtnMsg: "1")
+    },
+    TextComparison("EcpayLooseValue") {
+      EcpayLooseValue(value: .string($0)) != EcpayLooseValue(value: .string("1"))
+    },
+    TextComparison("JSONValue.Member") {
+      JSONValue.object([.init($0, .null)]) != JSONValue.object([.init("1", .null)])
+    },
+    TextComparison("EcpayInvoiceItem") {
+      EcpayInvoiceItem(itemName: $0) != EcpayInvoiceItem(itemName: "1")
+    },
+    TextComparison("EcpayTaxType, by ==") { !(EcpayTaxType(rawValue: $0) == .dutiable) },
+    TextComparison("EcpayTaxType, by !=") { EcpayTaxType(rawValue: $0) != .dutiable },
+    TextComparison("EcpayError") {
+      EcpayError.api(code: 0, message: $0) != EcpayError.api(code: 0, message: "1")
+    },
+    TextComparison("IssueInvoiceInput") {
+      IssueInvoiceInput(customerName: $0) != IssueInvoiceInput(customerName: "1")
+    },
+    TextComparison("InvalidInvoiceInput") {
+      InvalidInvoiceInput(reason: $0) != InvalidInvoiceInput(reason: "1")
+    },
+    TextComparison("GetIssueQuery") {
+      GetIssueQuery.relateNumber($0) != GetIssueQuery.relateNumber("1")
+    },
+  ])
+  func aTextOf1MiBIsComparedWithoutTakingItAsAString(comparison: TextComparison) async {
+    let text = slowestTextAsAString
+    let differs = await resultWithin(.seconds(10)) { comparison.differs(text) }
+    #expect(
+      differs == true,
+      """
+      nil: comparing two values of \(comparison.testDescription) had not ended after 10 s where one holds 1 MiB of \
+      combining marks, which takes it well under a second. Its time grows with the square of the length of the text: \
+      its == compares a text as a String, where it is to use sameBytes. false: two different texts were taken as equal.
+      """)
+  }
+
+  /// What is wrong with the `==` of `Value`, which is to compare each stored property and each text by its bytes: `texts`
+  /// names the properties that are a String, and `others` changes each of the rest, one property each.
+  private func faultsOfEquality<Value: Equatable>(
+    of value: Value, texts: [WritableKeyPath<Value, String>],
+    others: [(inout Value) -> Void] = []
+  ) -> [String] {
+    var faults: [String] = []
+    let properties = Mirror(reflecting: value).children.count
+    if properties != texts.count + others.count {
+      faults.append(
+        "\(Value.self) has \(properties) stored properties and this test changes \(texts.count + others.count): name each new one in its == and here, as two values that differ in a property == leaves out are taken as equal"
+      )
+    }
+    var base = value
+    for text in texts { base[keyPath: text] = composed }
+    let same = base
+    if base != same { faults.append("\(Value.self) is not equal to its own copy") }
+    for text in texts {
+      var changed = base
+      changed[keyPath: text] = decomposed
+      if changed == base {
+        faults.append("== leaves out \(text), or compares it as a String: use sameBytes")
+      }
+    }
+    for (index, change) in others.enumerated() {
+      var changed = base
+      change(&changed)
+      if changed == base {
+        faults.append("== of \(Value.self) leaves out what others[\(index)] changes")
+      }
+    }
+    return faults
+  }
+
+  /// The pairs of `values` that `==` takes as equal though they stand at two places, and each value that is not equal to
+  /// itself.
+  private func wronglyCompared<Value: Equatable>(_ values: [Value]) -> [String] {
+    var wrong: [String] = []
+    for (i, a) in values.enumerated() {
+      for (j, b) in values.enumerated() where (a == b) != (i == j) {
+        wrong.append("\(i) \(a) and \(j) \(b)")
+      }
+    }
+    return wrong
+  }
+
+  @Test func theOutputsAreEqualOnlyWhereEachFieldIsTheSameBytes() {
+    #expect(
+      faultsOfEquality(
+        of: QueryTradeInfoOutput(fields: [(name: composed, value: composed)]),
+        texts: [
+          \.merchantID, \.merchantTradeNo, \.storeID, \.tradeNo, \.tradeAmt, \.paymentDate,
+          \.paymentType,
+          \.handlingCharge, \.paymentTypeChargeFee, \.tradeDate, \.tradeStatus, \.customField1,
+          \.customField2,
+          \.customField3, \.customField4,
+        ],
+        others: [{ $0.fields[0].name = decomposed }]) == [])
+    #expect(
+      QueryTradeInfoOutput(fields: [(name: "a", value: composed)])
+        != QueryTradeInfoOutput(fields: [(name: "a", value: decomposed)]))
+    #expect(
+      faultsOfEquality(
+        of: IssueInvoiceOutput(), texts: [\.rtnMsg, \.invoiceNo, \.invoiceDate, \.randomNumber],
+        others: [{ $0.rtnCode = 1 }]) == [])
+    #expect(
+      faultsOfEquality(
+        of: InvalidInvoiceOutput(), texts: [\.rtnMsg, \.invoiceNo], others: [{ $0.rtnCode = 1 }])
+        == [])
+    let loose = EcpayLooseValue(value: .string(composed))
+    #expect(loose != EcpayLooseValue(value: .string(decomposed)))
+    #expect(
+      faultsOfEquality(
+        of: GetIssueInvoiceOutput(items: [EcpayInvoiceItem(itemName: composed)]),
+        texts: [
+          \.rtnMsg, \.channelPartner, \.iisNumber, \.iisRelateNumber, \.iisCustomerID,
+          \.iisIdentifier, \.iisCustomerName, \.iisCustomerAddr, \.iisCustomerPhone,
+          \.iisCustomerEmail, \.iisClearanceMark, \.iisType, \.iisTaxType, \.zeroTaxRateReason,
+          \.iisCheckNumber, \.iisCarrierType, \.iisCarrierNum, \.iisLoveCode, \.iisIP,
+          \.iisCreateDate, \.iisUploadDate, \.iisTurnkeyStatus, \.iisPrintFlag, \.iisRandomNumber,
+          \.invoiceRemark, \.posBarCode, \.qrCodeLeft, \.qrCodeRight,
+        ],
+        others: [
+          { $0.rtnCode = 1 }, { $0.iisMerID = loose }, { $0.iisCategory = loose },
+          { $0.specialTaxType = loose }, { $0.iisTaxRate = loose }, { $0.iisTaxAmount = loose },
+          { $0.iisSalesAmount = loose }, { $0.iisIssueStatus = loose },
+          { $0.iisInvalidStatus = loose }, { $0.iisUploadStatus = loose },
+          { $0.iisRemainAllowanceAmt = loose }, { $0.iisAwardFlag = loose },
+          { $0.iisAwardType = loose }, { $0.items = [EcpayInvoiceItem(itemName: decomposed)] },
+        ]) == [])
+  }
+
+  @Test func theInputsAndAnItemAreEqualOnlyWhereEachFieldIsTheSameBytes() {
+    #expect(
+      faultsOfEquality(
+        of: EcpayInvoiceItem(), texts: [\.itemName, \.itemWord, \.itemRemark, \.itemTaxTypeText],
+        others: [
+          { $0.itemSeq = 1 }, { $0.itemCount = 1 }, { $0.itemPrice = 1 }, { $0.itemAmount = 1 },
+        ]) == [])
+    #expect(
+      faultsOfEquality(
+        of: IssueInvoiceInput(items: [EcpayInvoiceItem(itemName: composed)]),
+        texts: [
+          \.relateNumber, \.channelPartner, \.customerID, \.productServiceID, \.customerIdentifier,
+          \.customerName, \.customerAddr, \.customerPhone, \.customerEmail, \.loveCode,
+          \.carrierNum,
+          \.carrierNum2, \.zeroTaxRateReason, \.invoiceRemark,
+        ],
+        others: [
+          { $0.clearanceMark = .viaCustoms }, { $0.print = .yes }, { $0.donation = .yes },
+          { $0.carrierType = .ecpay }, { $0.taxType = .free }, { $0.specialTaxType = 1 },
+          { $0.salesAmount = 1 }, { $0.taxAmount = 0 },
+          { $0.items = [EcpayInvoiceItem(itemName: decomposed)] }, { $0.invType = .general },
+          { $0.vat = .taxIncluded },
+        ]) == [])
+    #expect(
+      faultsOfEquality(
+        of: InvalidInvoiceInput(), texts: [\.invoiceNo, \.invoiceDate, \.reason]) == [])
+    #expect(
+      wronglyCompared([
+        GetIssueQuery.relateNumber(composed), .relateNumber(decomposed),
+        .invoice(no: composed, date: composed), .invoice(no: decomposed, date: composed),
+        .invoice(no: composed, date: decomposed),
+      ]) == [])
+  }
+
+  // Each `!=` is written at the type itself: the standard library also has one for every RawRepresentable type, which
+  // compares the raw values as Strings, and only a call as a program writes it shows which of the two is taken.
+  @Test func aFlagIsEqualOnlyToTheSameBytes() {
+    #expect(wronglyCompared([EcpayTaxType(rawValue: composed), .init(rawValue: decomposed)]) == [])
+    #expect(EcpayTaxType(rawValue: composed) != EcpayTaxType(rawValue: decomposed))
+    #expect(
+      wronglyCompared([EcpayDonation(rawValue: composed), .init(rawValue: decomposed)]) == [])
+    #expect(EcpayDonation(rawValue: composed) != EcpayDonation(rawValue: decomposed))
+    #expect(
+      wronglyCompared([EcpayPrintMark(rawValue: composed), .init(rawValue: decomposed)]) == [])
+    #expect(EcpayPrintMark(rawValue: composed) != EcpayPrintMark(rawValue: decomposed))
+    #expect(
+      wronglyCompared([EcpayCarrierType(rawValue: composed), .init(rawValue: decomposed)]) == [])
+    #expect(EcpayCarrierType(rawValue: composed) != EcpayCarrierType(rawValue: decomposed))
+    #expect(
+      wronglyCompared([EcpayClearanceMark(rawValue: composed), .init(rawValue: decomposed)]) == [])
+    #expect(EcpayClearanceMark(rawValue: composed) != EcpayClearanceMark(rawValue: decomposed))
+    #expect(wronglyCompared([EcpayInvType(rawValue: composed), .init(rawValue: decomposed)]) == [])
+    #expect(EcpayInvType(rawValue: composed) != EcpayInvType(rawValue: decomposed))
+    #expect(wronglyCompared([EcpayVat(rawValue: composed), .init(rawValue: decomposed)]) == [])
+    #expect(EcpayVat(rawValue: composed) != EcpayVat(rawValue: decomposed))
+  }
+
+  @Test func anErrorIsEqualOnlyToTheSameCaseWithTheSameBytes() {
+    let withText: [(String) -> EcpayError] = [
+      { .validation($0) }, { .api(code: 1, message: $0) },
+      { .httpStatus(service: .payment, status: 500, body: $0) },
+      { .httpStatusBodyReadFailed(service: .payment, status: 500, reason: $0) },
+      { .transCode(code: 1, message: $0) }, { .notAnEnvelope(body: $0) },
+      { .replyForAnotherTrade(asked: $0, answered: "") },
+      { .replyForAnotherTrade(asked: "", answered: $0) }, { .invalidBase64($0) },
+      { .invalidURLEscape($0) }, { .invalidJSON($0) }, { .invalidWireFloat($0) },
+      { .cryptoFailure($0) }, { .bodyReadFailed($0) }, { .transportUnreachable($0) },
+    ]
+    #expect(
+      wronglyCompared(
+        withText.flatMap { [$0(composed), $0(decomposed)] } + [
+          .api(code: 2, message: composed),
+          .httpStatus(service: .invoice, status: 500, body: composed),
+          .httpStatus(service: .payment, status: 501, body: composed),
+          .httpStatusBodyReadFailed(service: .invoice, status: 500, reason: composed),
+          .httpStatusBodyReadFailed(service: .payment, status: 501, reason: composed),
+          .responseTooLarge(declaredLength: nil), .responseTooLarge(declaredLength: 1),
+          .transCode(code: 2, message: composed), .checkMacValueMismatch,
+          .unsupportedEncryptType(1),
+          .unsupportedEncryptType(2), .aesKeySize(1), .aesKeySize(2),
+          .invalidIVLength(got: 1, want: 16),
+          .invalidIVLength(got: 2, want: 16), .invalidIVLength(got: 1, want: 17),
+          .invalidCiphertextLength(1), .invalidCiphertextLength(2), .invalidPKCS7Padding,
+          .invalidDecryptedUTF8,
+        ]) == [])
+  }
+
+  @Test func aJSONValueIsEqualOnlyToTheSameKindWithTheSameBytes() {
+    #expect(
+      wronglyCompared([
+        JSONValue.null, .bool(false), .bool(true), .int(1), .number(JSONNumber(unchecked: "1.0")),
+        .string(composed), .string(decomposed), .array([]), .array([.string(composed)]),
+        .array([.string(decomposed)]), .object([]), .object([.init(composed, .null)]),
+        .object([.init(decomposed, .null)]), .object([.init(composed, .int(1))]),
+      ]) == [])
+  }
+}
+
+extension EcpayInvoiceItem {
+  fileprivate var itemTaxTypeText: String {
+    get { itemTaxType.rawValue }
+    set { itemTaxType = EcpayTaxType(rawValue: newValue) }
+  }
+}

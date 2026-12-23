@@ -69,15 +69,18 @@ public struct QueryTradeInfoOutput: Equatable, Sendable {
   }
 
   public static func == (a: Self, b: Self) -> Bool {
-    a.merchantID == b.merchantID && a.merchantTradeNo == b.merchantTradeNo
-      && a.storeID == b.storeID && a.tradeNo == b.tradeNo && a.tradeAmt == b.tradeAmt
-      && a.paymentDate == b.paymentDate && a.paymentType == b.paymentType
-      && a.handlingCharge == b.handlingCharge
-      && a.paymentTypeChargeFee == b.paymentTypeChargeFee && a.tradeDate == b.tradeDate
-      && a.tradeStatus == b.tradeStatus && a.customField1 == b.customField1
-      && a.customField2 == b.customField2 && a.customField3 == b.customField3
-      && a.customField4 == b.customField4
-      && a.fields.elementsEqual(b.fields) { $0.name == $1.name && $0.value == $1.value }
+    sameBytes(a.fixedFields, b.fixedFields)
+      && a.fields.elementsEqual(b.fields) {
+        sameBytes($0.name, $1.name) && sameBytes($0.value, $1.value)
+      }
+  }
+
+  private var fixedFields: [String] {
+    [
+      merchantID, merchantTradeNo, storeID, tradeNo, tradeAmt, paymentDate, paymentType,
+      handlingCharge, paymentTypeChargeFee, tradeDate, tradeStatus, customField1, customField2,
+      customField3, customField4,
+    ]
   }
 }
 
@@ -108,6 +111,13 @@ extension EcpayClient {
     let base = try paymentBaseURL()
     let body = try await postForm(
       endpoint: joinEcpayURL(base, action: "QueryTradeInfo/V5"), params: params)
+    return try readTradeInfo(body, askedFor: merchantTradeNo)
+  }
+
+  /// The output of `queryTradeInfo` for `merchantTradeNo` that `body`, the reply's, holds once it is verified.
+  func readTradeInfo(
+    _ body: Data, askedFor merchantTradeNo: String
+  ) throws(EcpayError) -> QueryTradeInfoOutput {
     let reply = parseEcpayForm(decodeLossyUTF8(body))
     let keys = try requirePaymentKeys()
     guard let got = lastParamValue("CheckMacValue", in: reply),
@@ -117,7 +127,7 @@ extension EcpayClient {
     }
     func field(_ name: String) -> String { lastParamValue(name, in: reply) ?? "" }
     let answered = field("MerchantTradeNo")
-    guard answered.isEmpty || answered == merchantTradeNo else {
+    guard answered.isEmpty || sameBytes(answered, merchantTradeNo) else {
       throw .replyForAnotherTrade(asked: merchantTradeNo, answered: answered)
     }
     return QueryTradeInfoOutput(
@@ -136,6 +146,6 @@ extension EcpayClient {
       customField2: field("CustomField2"),
       customField3: field("CustomField3"),
       customField4: field("CustomField4"),
-      fields: reply.filter { $0.name != "CheckMacValue" })
+      fields: reply.filter { !sameBytes($0.name, "CheckMacValue") })
   }
 }

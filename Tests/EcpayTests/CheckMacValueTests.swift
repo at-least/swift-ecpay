@@ -351,6 +351,23 @@ private func named(_ pairs: [(String, String)]) -> [(name: String, value: String
       """)
   }
 
+  @Test func aForgedCallbackWithAFieldNameOf1MiBIsRefusedWithoutComparingTheNameAsAString()
+    async throws
+  {
+    let client = try testClient(merchantID: sampleMerchantID, urls: EcpayURLs())
+      .withPaymentKeys(EcpayKeys(key: samplePaymentKey, iv: samplePaymentIV))
+    let fields = named([(slowestTextAsAString, "1"), ("CheckMacValue", "forged")])
+    let verified = await resultWithin(.seconds(10)) { client.verifyCheckMacValue(fields) }
+    #expect(
+      verified == false,
+      """
+      nil: verifyCheckMacValue had not ended after 10 s on one field whose name is 1 MiB of combining marks, which takes \
+      it well under a second. Its time grows with the square of the length of the name: look on its way \
+      (checkMacValuePreimage, lastValueOfEachName) for a name or a value that ==, != or a Dictionary's key takes as a \
+      String, and compare it with sameBytes. true: a forged CheckMacValue was accepted.
+      """)
+  }
+
   @Test func aCallbackBodyThatIsNotWellFormedIsReadWithoutATrapAndVerifiesOnlyAsItWasSigned() throws
   {
     let client = try testClient(merchantID: sampleMerchantID, urls: EcpayURLs())

@@ -78,3 +78,20 @@ func resultWithin<Result: Sendable>(
   for await result in results { return result }
   return nil
 }
+
+/// `ecpayBodyLimit` bytes, less a few, of the text that Swift compares slowest as a String: combining marks alone, the
+/// marks of each combining class before those of every lower one. Swift sorts them by class before it compares, which
+/// takes it more than a minute; its bytes are compared in milliseconds.
+let slowestTextAsAString: String = {
+  var markOfClass: [UInt8: Unicode.Scalar] = [:]
+  // the marks of two bytes in UTF-8
+  for scalar in (0x300..<0x800).compactMap(Unicode.Scalar.init) {
+    let combiningClass = scalar.properties.canonicalCombiningClass.rawValue
+    if combiningClass > 0 && markOfClass[combiningClass] == nil {
+      markOfClass[combiningClass] = scalar
+    }
+  }
+  return markOfClass.sorted { $0.key > $1.key }
+    .map { String(repeating: String($0.value), count: ecpayBodyLimit / 2 / markOfClass.count) }
+    .joined()
+}()

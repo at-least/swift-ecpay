@@ -91,7 +91,7 @@ private let loopbackHosts = ["127.0.0.1", "localhost", "::1"]
 
 /// Whether `host`, in lowercase and without brackets, is a loopback one.
 func isLoopbackHost(_ host: String) -> Bool {
-  loopbackHosts.contains { $0.utf8.elementsEqual(host.utf8) }
+  loopbackHosts.contains { sameBytes($0, host) }
 }
 
 /// The parsed `urlString`, refused when a signed or encrypted request must not go to it: anything but `https://`

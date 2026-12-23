@@ -7,6 +7,7 @@ public import Foundation
 public struct EcpayTaxType: RawRepresentable, Equatable, Sendable {
   public let rawValue: String
   public init(rawValue: String) { self.rawValue = rawValue }
+  public static func == (a: Self, b: Self) -> Bool { sameBytes(a.rawValue, b.rawValue) }
   public static let unset = Self(rawValue: "")
   /// 應稅
   public static let dutiable = Self(rawValue: "1")
@@ -24,6 +25,7 @@ public struct EcpayTaxType: RawRepresentable, Equatable, Sendable {
 public struct EcpayDonation: RawRepresentable, Equatable, Sendable {
   public let rawValue: String
   public init(rawValue: String) { self.rawValue = rawValue }
+  public static func == (a: Self, b: Self) -> Bool { sameBytes(a.rawValue, b.rawValue) }
   public static let unset = Self(rawValue: "")
   public static let no = Self(rawValue: "0")
   public static let yes = Self(rawValue: "1")
@@ -33,6 +35,7 @@ public struct EcpayDonation: RawRepresentable, Equatable, Sendable {
 public struct EcpayPrintMark: RawRepresentable, Equatable, Sendable {
   public let rawValue: String
   public init(rawValue: String) { self.rawValue = rawValue }
+  public static func == (a: Self, b: Self) -> Bool { sameBytes(a.rawValue, b.rawValue) }
   public static let unset = Self(rawValue: "")
   public static let no = Self(rawValue: "0")
   public static let yes = Self(rawValue: "1")
@@ -42,6 +45,7 @@ public struct EcpayPrintMark: RawRepresentable, Equatable, Sendable {
 public struct EcpayCarrierType: RawRepresentable, Equatable, Sendable {
   public let rawValue: String
   public init(rawValue: String) { self.rawValue = rawValue }
+  public static func == (a: Self, b: Self) -> Bool { sameBytes(a.rawValue, b.rawValue) }
   public static let unset = Self(rawValue: "")
   /// 綠界電子發票載具
   public static let ecpay = Self(rawValue: "1")
@@ -55,6 +59,7 @@ public struct EcpayCarrierType: RawRepresentable, Equatable, Sendable {
 public struct EcpayClearanceMark: RawRepresentable, Equatable, Sendable {
   public let rawValue: String
   public init(rawValue: String) { self.rawValue = rawValue }
+  public static func == (a: Self, b: Self) -> Bool { sameBytes(a.rawValue, b.rawValue) }
   public static let unset = Self(rawValue: "")
   /// 非經海關出口
   public static let notViaCustoms = Self(rawValue: "1")
@@ -66,6 +71,7 @@ public struct EcpayClearanceMark: RawRepresentable, Equatable, Sendable {
 public struct EcpayInvType: RawRepresentable, Equatable, Sendable {
   public let rawValue: String
   public init(rawValue: String) { self.rawValue = rawValue }
+  public static func == (a: Self, b: Self) -> Bool { sameBytes(a.rawValue, b.rawValue) }
   public static let unset = Self(rawValue: "")
   /// 一般稅額
   public static let general = Self(rawValue: "07")
@@ -77,6 +83,7 @@ public struct EcpayInvType: RawRepresentable, Equatable, Sendable {
 public struct EcpayVat: RawRepresentable, Equatable, Sendable {
   public let rawValue: String
   public init(rawValue: String) { self.rawValue = rawValue }
+  public static func == (a: Self, b: Self) -> Bool { sameBytes(a.rawValue, b.rawValue) }
   public static let unset = Self(rawValue: "")
   public static let taxExcluded = Self(rawValue: "0")
   public static let taxIncluded = Self(rawValue: "1")
@@ -111,6 +118,16 @@ public struct EcpayInvoiceItem: Equatable, Sendable {
     self.itemTaxType = itemTaxType
     self.itemAmount = itemAmount
     self.itemRemark = itemRemark
+  }
+
+  public static func == (a: Self, b: Self) -> Bool {
+    sameBytes(a.texts, b.texts) && a.itemSeq == b.itemSeq && a.itemCount == b.itemCount
+      && a.itemPrice == b.itemPrice && a.itemTaxType == b.itemTaxType
+      && a.itemAmount == b.itemAmount
+  }
+
+  private var texts: [String] {
+    [itemName, itemWord, itemRemark]
   }
 
   func jsonValue() throws(EcpayError) -> JSONValue {
@@ -210,6 +227,22 @@ public struct IssueInvoiceInput: Equatable, Sendable {
     self.vat = vat
   }
 
+  public static func == (a: Self, b: Self) -> Bool {
+    sameBytes(a.texts, b.texts) && a.clearanceMark == b.clearanceMark && a.print == b.print
+      && a.donation == b.donation && a.carrierType == b.carrierType && a.taxType == b.taxType
+      && a.specialTaxType == b.specialTaxType && a.salesAmount == b.salesAmount
+      && a.taxAmount == b.taxAmount && a.items == b.items && a.invType == b.invType
+      && a.vat == b.vat
+  }
+
+  private var texts: [String] {
+    [
+      relateNumber, channelPartner, customerID, productServiceID, customerIdentifier, customerName,
+      customerAddr, customerPhone, customerEmail, loveCode, carrierNum, carrierNum2,
+      zeroTaxRateReason, invoiceRemark,
+    ]
+  }
+
   // The member order is the one ECPay's published ciphertexts are over.
   func wireJSON(merchantID: String) throws(EcpayError) -> JSONValue {
     var members: [JSONValue.Member] = [
@@ -277,6 +310,14 @@ public struct IssueInvoiceOutput: Equatable, Sendable {
     self.invoiceDate = invoiceDate
     self.randomNumber = randomNumber
   }
+
+  public static func == (a: Self, b: Self) -> Bool {
+    sameBytes(a.texts, b.texts) && a.rtnCode == b.rtnCode
+  }
+
+  private var texts: [String] {
+    [rtnMsg, invoiceNo, invoiceDate, randomNumber]
+  }
 }
 
 public struct InvalidInvoiceInput: Equatable, Sendable {
@@ -290,6 +331,14 @@ public struct InvalidInvoiceInput: Equatable, Sendable {
     self.invoiceNo = invoiceNo
     self.invoiceDate = invoiceDate
     self.reason = reason
+  }
+
+  public static func == (a: Self, b: Self) -> Bool {
+    sameBytes(a.texts, b.texts)
+  }
+
+  private var texts: [String] {
+    [invoiceNo, invoiceDate, reason]
   }
 
   func wireJSON(merchantID: String) -> JSONValue {
@@ -311,6 +360,14 @@ public struct InvalidInvoiceOutput: Equatable, Sendable {
     self.rtnCode = rtnCode
     self.rtnMsg = rtnMsg
     self.invoiceNo = invoiceNo
+  }
+
+  public static func == (a: Self, b: Self) -> Bool {
+    sameBytes(a.texts, b.texts) && a.rtnCode == b.rtnCode
+  }
+
+  private var texts: [String] {
+    [rtnMsg, invoiceNo]
   }
 }
 
@@ -464,6 +521,26 @@ public struct GetIssueInvoiceOutput: Equatable, Sendable {
     self.qrCodeLeft = qrCodeLeft
     self.qrCodeRight = qrCodeRight
   }
+
+  public static func == (a: Self, b: Self) -> Bool {
+    sameBytes(a.texts, b.texts) && a.rtnCode == b.rtnCode && a.iisMerID == b.iisMerID
+      && a.iisCategory == b.iisCategory && a.specialTaxType == b.specialTaxType
+      && a.iisTaxRate == b.iisTaxRate && a.iisTaxAmount == b.iisTaxAmount
+      && a.iisSalesAmount == b.iisSalesAmount && a.iisIssueStatus == b.iisIssueStatus
+      && a.iisInvalidStatus == b.iisInvalidStatus && a.iisUploadStatus == b.iisUploadStatus
+      && a.iisRemainAllowanceAmt == b.iisRemainAllowanceAmt && a.iisAwardFlag == b.iisAwardFlag
+      && a.iisAwardType == b.iisAwardType && a.items == b.items
+  }
+
+  private var texts: [String] {
+    [
+      rtnMsg, channelPartner, iisNumber, iisRelateNumber, iisCustomerID, iisIdentifier,
+      iisCustomerName, iisCustomerAddr, iisCustomerPhone, iisCustomerEmail, iisClearanceMark,
+      iisType, iisTaxType, zeroTaxRateReason, iisCheckNumber, iisCarrierType, iisCarrierNum,
+      iisLoveCode, iisIP, iisCreateDate, iisUploadDate, iisTurnkeyStatus, iisPrintFlag,
+      iisRandomNumber, invoiceRemark, posBarCode, qrCodeLeft, qrCodeRight,
+    ]
+  }
 }
 
 /// How `GetIssue` finds its invoice. ECPay chooses the mode by which members the payload has, and answers
@@ -473,6 +550,15 @@ public enum GetIssueQuery: Equatable, Sendable {
   case relateNumber(String)
   /// By its number and the day it was issued, `yyyy-MM-dd`: the first ten characters of `Issue`'s `InvoiceDate`.
   case invoice(no: String, date: String)
+
+  public static func == (a: Self, b: Self) -> Bool {
+    switch (a, b) {
+    case (.relateNumber(let a), .relateNumber(let b)): sameBytes(a, b)
+    case (.invoice(let noA, let dateA), .invoice(let noB, let dateB)):
+      sameBytes(noA, noB) && sameBytes(dateA, dateB)
+    case (.relateNumber, _), (.invoice, _): false
+    }
+  }
 }
 
 func getIssueWireJSON(merchantID: String, query: GetIssueQuery) -> JSONValue {

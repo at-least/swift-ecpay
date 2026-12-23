@@ -137,6 +137,48 @@ import Testing
 }
 
 @Suite struct QueryTradeInfoReplyTests {
+  @Test(arguments: ["a field's name", "MerchantTradeNo"])
+  func aSignedReplyWithATextOf1MiBIsReadWithoutComparingItAsAString(longText: String) async throws {
+    let isName = longText == "a field's name"
+    let client = try paymentClient("https://ecpay.invalid")
+    let text = slowestTextAsAString
+    let ended = await resultWithin(.seconds(10)) {
+      let field = isName ? (name: text, value: "1") : (name: "MerchantTradeNo", value: text)
+      let mac = checkMacValueFor(
+        params: [field], hashKey: stagePaymentKey, hashIV: stagePaymentIV)
+      let body = Data("\(field.name)=\(field.value)&CheckMacValue=\(mac)".utf8)
+      return Result { () throws(EcpayError) in
+        try client.readTradeInfo(body, askedFor: "order_abc")
+      }
+    }
+    let read = try #require(
+      ended,
+      """
+      readTradeInfo had not ended after 10 s on a signed reply in which \(longText) is 1 MiB of combining marks, which \
+      takes it well under a second. Its time grows with the square of the length of that text: look on its way for a \
+      text that == or != takes as a String, and compare it with sameBytes.
+      """)
+    switch read {
+    case .success(let output):
+      #expect(isName)
+      #expect(output.fields.map(\.name.utf8.count) == [text.utf8.count])
+    case .failure(.replyForAnotherTrade(let asked, let answered)):
+      #expect(!isName)
+      #expect(asked == "order_abc")
+      #expect(answered.utf8.count == text.utf8.count)
+    case .failure(let error): throw error
+    }
+  }
+
+  @Test func aSignedReplyThatSpellsTheAccentOfItsTradeAnotherWayIsAboutAnotherTrade() throws {
+    let client = try paymentClient("https://ecpay.invalid")
+    let body = Data(signedFormReply([(name: "MerchantTradeNo", value: "\u{E9}")]).utf8)
+    #expect(try client.readTradeInfo(body, askedFor: "\u{E9}").fields.count == 1)
+    #expect(throws: EcpayError.replyForAnotherTrade(asked: "e\u{301}", answered: "\u{E9}")) {
+      try client.readTradeInfo(body, askedFor: "e\u{301}")
+    }
+  }
+
   /// What `queryTradeInfo` for `order_abc` makes of `body`.
   private func answered(_ body: String) async throws -> QueryTradeInfoOutput {
     try await withFakeECPay(answering: FakeAnswer(body: body)) { fake in

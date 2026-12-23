@@ -69,10 +69,10 @@ func checkMacValuePreimage(
   hashIV: String
 ) -> String {
   var signed = lastValueOfEachName(params)
-    .filter { $0.name != "CheckMacValue" }
+    .filter { !sameBytes($0.name, "CheckMacValue") }
     .map { (lower: $0.name.lowercased(), key: $0.name, value: $0.value) }
   signed.sort { a, b in
-    if !a.lower.utf8.elementsEqual(b.lower.utf8) {
+    if !sameBytes(a.lower, b.lower) {
       return a.lower.utf8.lexicographicallyPrecedes(b.lower.utf8)
     }
     // Names that differ only in case sort by their bytes, so one set of fields has one preimage.
@@ -288,7 +288,7 @@ func lastValueOfEachName(
 }
 
 func lastParamValue(_ name: String, in params: [(name: String, value: String)]) -> String? {
-  for pair in params.reversed() where pair.name.utf8.elementsEqual(name.utf8) {
+  for pair in params.reversed() where sameBytes(pair.name, name) {
     return pair.value
   }
   return nil

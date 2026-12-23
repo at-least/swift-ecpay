@@ -53,6 +53,42 @@ public enum EcpayError: Error, Equatable, Sendable, CustomStringConvertible {
     }
   }
 
+  public static func == (a: Self, b: Self) -> Bool {
+    let (a, b) = (a.parts, b.parts)
+    return a.numbers == b.numbers && sameBytes(a.texts, b.texts)
+  }
+
+  /// All that tells one error from another: its numbers, and its texts, of which the first is the name of its case.
+  private var parts: (numbers: [Int64?], texts: [String]) {
+    switch self {
+    case .validation(let message): ([], ["validation", message])
+    case .api(let code, let message): ([code], ["api", message])
+    case .httpStatus(let service, let status, let body):
+      ([Int64(status)], ["httpStatus", service.rawValue, body])
+    case .httpStatusBodyReadFailed(let service, let status, let reason):
+      ([Int64(status)], ["httpStatusBodyReadFailed", service.rawValue, reason])
+    case .responseTooLarge(let declared): ([declared], ["responseTooLarge"])
+    case .transCode(let code, let message): ([code], ["transCode", message])
+    case .notAnEnvelope(let body): ([], ["notAnEnvelope", body])
+    case .checkMacValueMismatch: ([], ["checkMacValueMismatch"])
+    case .replyForAnotherTrade(let asked, let answered):
+      ([], ["replyForAnotherTrade", asked, answered])
+    case .unsupportedEncryptType(let type): ([type], ["unsupportedEncryptType"])
+    case .aesKeySize(let size): ([Int64(size)], ["aesKeySize"])
+    case .invalidIVLength(let got, let want): ([Int64(got), Int64(want)], ["invalidIVLength"])
+    case .invalidCiphertextLength(let length): ([Int64(length)], ["invalidCiphertextLength"])
+    case .invalidPKCS7Padding: ([], ["invalidPKCS7Padding"])
+    case .invalidBase64(let reason): ([], ["invalidBase64", reason])
+    case .invalidDecryptedUTF8: ([], ["invalidDecryptedUTF8"])
+    case .invalidURLEscape(let escape): ([], ["invalidURLEscape", escape])
+    case .invalidJSON(let reason): ([], ["invalidJSON", reason])
+    case .invalidWireFloat(let reason): ([], ["invalidWireFloat", reason])
+    case .cryptoFailure(let reason): ([], ["cryptoFailure", reason])
+    case .bodyReadFailed(let reason): ([], ["bodyReadFailed", reason])
+    case .transportUnreachable(let reason): ([], ["transportUnreachable", reason])
+    }
+  }
+
   public var description: String {
     switch self {
     case .validation(let message):
