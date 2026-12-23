@@ -655,7 +655,7 @@ private func decodeInvalidOutput(_ value: JSONValue) throws(EcpayError) -> Inval
     invoiceNo: try decodeStringField("InvoiceNo", in: value))
 }
 
-private func decodeGetIssueOutput(_ value: JSONValue) throws(EcpayError) -> GetIssueInvoiceOutput {
+func decodeGetIssueOutput(_ value: JSONValue) throws(EcpayError) -> GetIssueInvoiceOutput {
   guard case .object = value else {
     throw .invalidJSON("expected JSON object for GetIssueOutput")
   }
