@@ -27,6 +27,38 @@ import Testing
     #expect(text(try read(#"{"n":100.250,"s":"é\/😀\n"}"#)) == "{\"n\":100.250,\"s\":\"é/😀\\n\"}")
   }
 
+  @Test(arguments: [
+    (opened: "[", element: "0", closed: "]"), (opened: "{", element: #""a":0"#, closed: "}"),
+  ])
+  func aListOrObjectOf524288ElementsIsReadWithoutCopyingItForEachElement(
+    opened: String, element: String, closed: String
+  ) async throws {
+    let count = 524_288
+    let json = opened + Array(repeating: element, count: count).joined(separator: ",") + closed
+    let ended = await resultWithin(.seconds(30)) {
+      Result { () throws(JSONReadError) in try parseJSON(json.utf8) }
+    }
+    let result = try #require(
+      ended,
+      """
+      parseJSON had not ended after 30 s on \(count) elements of \(opened)\(element),…\(closed), which take it about a \
+      second. Its time grows with the square of the number of elements again: look in parseValue for a list or an \
+      object that is held twice while an element is appended, so that each append copies it.
+      """)
+    let read: Int? =
+      switch try result.get() {
+      case .array(let elements): elements.count
+      case .object(let members): members.count
+      default: nil
+      }
+    #expect(
+      read == count,
+      """
+      parseJSON read another number of elements than were written, or (nil) neither a list nor an object: look in \
+      parseValue at what is appended to the open container.
+      """)
+  }
+
   @Test func whatIsNotJSONIsRefused() {
     for malformed in [
       "", " ", "{", "[1,]", #"{"a":1,}"#, #"{"a"}"#, #"{a:1}"#, "1.", ".5", "+1", "-", "1e",

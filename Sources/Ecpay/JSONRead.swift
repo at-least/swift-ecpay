@@ -84,13 +84,16 @@ private struct JSONParser {
     }
   }
 
-  private enum Container {
-    case array([JSONValue])
-    case object(members: [JSONValue.Member], pendingKey: String)
+  /// A list or an object whose end is not read yet.
+  private struct OpenContainer {
+    var elements: [JSONValue] = []
+    var members: [JSONValue.Member] = []
+    /// The name of the object's member whose value is read next; nil in a list.
+    var pendingKey: String?
   }
 
   private mutating func parseValue() throws(JSONReadError) -> JSONValue {
-    var stack: [Container] = []
+    var stack: [OpenContainer] = []
     var current: JSONValue
 
     parseNext: while true {
@@ -115,7 +118,7 @@ private struct JSONParser {
         skipWhitespace()
         guard index < bytes.count else { throw .malformed }
         guard bytes[index] == UInt8(ascii: "]") else {
-          stack.append(.array([]))
+          stack.append(OpenContainer())
           continue parseNext
         }
         index += 1
@@ -126,7 +129,7 @@ private struct JSONParser {
         skipWhitespace()
         guard index < bytes.count else { throw .malformed }
         guard bytes[index] == UInt8(ascii: "}") else {
-          stack.append(.object(members: [], pendingKey: try parseObjectKey()))
+          stack.append(OpenContainer(pendingKey: try parseObjectKey()))
           continue parseNext
         }
         index += 1
@@ -135,34 +138,34 @@ private struct JSONParser {
         throw .malformed
       }
 
-      while let frame = stack.popLast() {
-        switch frame {
-        case .array(var elements):
-          elements.append(current)
-          skipWhitespace()
-          guard index < bytes.count else { throw .malformed }
-          if bytes[index] == UInt8(ascii: "]") {
-            index += 1
-            current = .array(elements)
-          } else if bytes[index] == UInt8(ascii: ",") {
-            index += 1
-            skipWhitespace()
-            stack.append(.array(elements))
-            continue parseNext
-          } else {
-            throw .malformed
-          }
-        case .object(var members, let key):
-          members.append(.init(key, current))
+      // The value is appended where its container lies on the stack: a container taken off the stack into a variable can
+      // be held twice, and each append then copies all that was read before it.
+      while let top = stack.indices.last {
+        if let key = stack[top].pendingKey {
+          stack[top].members.append(.init(key, current))
           skipWhitespace()
           guard index < bytes.count else { throw .malformed }
           if bytes[index] == UInt8(ascii: "}") {
             index += 1
-            current = .object(members)
+            current = .object(stack.removeLast().members)
           } else if bytes[index] == UInt8(ascii: ",") {
             index += 1
             skipWhitespace()
-            stack.append(.object(members: members, pendingKey: try parseObjectKey()))
+            stack[top].pendingKey = try parseObjectKey()
+            continue parseNext
+          } else {
+            throw .malformed
+          }
+        } else {
+          stack[top].elements.append(current)
+          skipWhitespace()
+          guard index < bytes.count else { throw .malformed }
+          if bytes[index] == UInt8(ascii: "]") {
+            index += 1
+            current = .array(stack.removeLast().elements)
+          } else if bytes[index] == UInt8(ascii: ",") {
+            index += 1
+            skipWhitespace()
             continue parseNext
           } else {
             throw .malformed
