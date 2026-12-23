@@ -493,9 +493,9 @@ private let invoiceIVBytes = Array(stageInvoiceIV.utf8)
       let out = try await client.getIssue(
         .invoice(no: "AB12345678", date: "2024-01-02"), now: fixedNow)
       #expect(out.iisNumber == "AB12345678")
-      let request = try parseJSON(try #require(fake.received.first).body)
-      guard case .string(let data)? = request.member("Data") else {
-        Issue.record("the request has no Data")
+      let sent = try #require(fake.received.first)
+      guard case .string(let data)? = try parseJSON(sent.body).member("Data") else {
+        Issue.record("the request has no Data that is a string: \(sent.text)")
         return
       }
       #expect(
@@ -530,7 +530,7 @@ private let invoiceIVBytes = Array(stageInvoiceIV.utf8)
       var sent: [String] = []
       for request in fake.received {
         guard case .string(let data)? = try parseJSON(request.body).member("Data") else {
-          Issue.record("the request has no Data")
+          Issue.record("the request has no Data that is a string: \(request.text)")
           return
         }
         // the form ECPay url-decodes after decrypting: `~` as %7E, a space as `+`, `+` as %2B

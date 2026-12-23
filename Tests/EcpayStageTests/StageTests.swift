@@ -25,7 +25,10 @@ private func issueInput(_ relateNumber: String) -> IssueInvoiceInput {
     vat: .taxIncluded)
 }
 
-/// About thirty requests a run, one after another.
+/// The `RtnCode` of an `Issue` whose RelateNumber an invoice has already.
+private let relateNumberUsed: Int64 = 5_070_357
+
+/// About forty requests a run, one after another, with those of StageCertificateTests.
 @Suite(.serialized) struct StageTests {
   @Test func stageIssuesAnInvoiceReturnsItsTextAndNumbersUnchangedAndVoidsItOnce() async throws {
     let client = try stageInvoiceClient.get()
@@ -41,10 +44,8 @@ private func issueInput(_ relateNumber: String) -> IssueInvoiceInput {
         itemSeq: 2, itemName: "whole numbers", itemCount: 1, itemWord: "個", itemPrice: 25,
         itemTaxType: .dutiable, itemAmount: 25),
     ]
-    let issued = try await issueOnStage(input).accepted()
-    let day = String(issued.invoiceDate.prefix(10))
-    var failure: (any Error)?
-    do {
+    let issued = try await withStageInvoice(input) { issued in
+      let day = String(issued.invoiceDate.prefix(10))
       #expect(issued.rtnCode == 1)
       #expect(issued.invoiceNo.count == 10)
       #expect(issued.randomNumber.count == 4)
@@ -59,6 +60,8 @@ private func issueInput(_ relateNumber: String) -> IssueInvoiceInput {
       #expect(read.iisCustomerName == trickyText)
       #expect(read.invoiceRemark == trickyText)
       #expect(read.iisSalesAmount?.text == "100")
+      #expect(read.iisIssueStatus?.text == "1")
+      #expect(read.iisInvalidStatus?.text == "0")
       #expect(read.iisMerID?.text == client.merchantID)
       #expect(read.items?.map(\.itemName) == [trickyText, "whole numbers"])
       #expect(read.items?.map(\.itemCount) == [2, 1])
@@ -73,10 +76,14 @@ private func issueInput(_ relateNumber: String) -> IssueInvoiceInput {
 
       switch try await issueOnStage(input) {
       case .accepted(let twice):
-        Issue.record("stage issued one RelateNumber twice")
-        if twice.invoiceNo != issued.invoiceNo { try await voidStageInvoice(twice) }
+        Issue.record(
+          "stage issued RelateNumber \(relateNumber) twice: invoice \(issued.invoiceNo), then invoice \(twice.invoiceNo), where it was to refuse the second with RtnCode \(relateNumberUsed)"
+        )
+        if twice.invoiceNo != issued.invoiceNo {
+          try await voidWhatStageShouldHaveRefused(twice, input: input)
+        }
       case .refused(let code, let message):
-        #expect(code == 5_070_357)
+        #expect(code == relateNumberUsed)
         #expect(message == "B2C開立發票 自訂編號重覆，請重新設定")
       }
 
@@ -88,28 +95,51 @@ private func issueInput(_ relateNumber: String) -> IssueInvoiceInput {
       }
       switch longReason {
       case .accepted:
-        Issue.record("stage voided an invoice for a reason of 21 characters")
-        return
+        Issue.record(
+          "stage voided invoice \(issued.invoiceNo), RelateNumber \(relateNumber), for a reason of 21 characters, where it was to refuse it with RtnCode 2009005"
+        )
       case .refused(let code, let message):
         #expect(code == 2_009_005)
         #expect(message == "作廢原因長度錯誤")
       }
-    } catch {
-      failure = error
     }
-    try await voidStageInvoice(issued)
-    if let failure { throw failure }
+
+    // ECPay's document of GetIssue has IIS_Invalid_Status tell a voided invoice, 1 for one that is, beside the RtnCode 1
+    // of every invoice that is found. README's example relies on it.
+    let voided = try await stage { () async throws(EcpayError) in
+      try await client.getIssue(.relateNumber(relateNumber), now: Date())
+    }
+    #expect(voided.rtnCode == 1)
+    #expect(voided.iisNumber == issued.invoiceNo)
+    #expect(voided.iisInvalidStatus?.text == "1")
+    #expect(voided.iisIssueStatus?.text == "1")
+
+    // ECPay's document of Issue has a RelateNumber used once: a voided invoice's is not free again.
+    switch try await issueOnStage(input) {
+    case .accepted(let anew):
+      Issue.record(
+        "stage issued invoice \(anew.invoiceNo) for RelateNumber \(relateNumber), whose invoice \(issued.invoiceNo) is voided, where it was to refuse it with RtnCode \(relateNumberUsed)"
+      )
+      try await voidWhatStageShouldHaveRefused(anew, input: input)
+    case .refused(let code, let message):
+      #expect(code == relateNumberUsed)
+      #expect(message == "B2C開立發票 自訂編號重覆，請重新設定")
+    }
 
     let again = try await stageAnswer { () async throws(EcpayError) in
       try await client.invalid(
-        InvalidInvoiceInput(invoiceNo: issued.invoiceNo, invoiceDate: day, reason: "stage test"),
+        InvalidInvoiceInput(
+          invoiceNo: issued.invoiceNo, invoiceDate: String(issued.invoiceDate.prefix(10)),
+          reason: "stage test"),
         now: Date())
     }
     switch again {
     case .accepted:
-      Issue.record("stage voided one invoice twice")
+      Issue.record(
+        "stage voided invoice \(issued.invoiceNo), RelateNumber \(relateNumber), twice, where it was to refuse the second with RtnCode \(voidedAlready)"
+      )
     case .refused(let code, let message):
-      #expect(code == 5_070_453)
+      #expect(code == voidedAlready)
       #expect(message == "B2C作廢發票 該發票已被作廢過")
     }
   }
@@ -161,9 +191,48 @@ private func issueInput(_ relateNumber: String) -> IssueInvoiceInput {
     }
     switch try await issueOnStage(input) {
     case .accepted(let issued):
-      Issue.record("stage issued an invoice with \(field) it does not know")
-      try await voidStageInvoice(issued)
+      Issue.record(
+        "stage issued invoice \(issued.invoiceNo), RelateNumber \(input.relateNumber), with a \(field) it does not know, where it was to refuse it with RtnCode \(expected.code)"
+      )
+      try await voidWhatStageShouldHaveRefused(issued, input: input)
     case .refused(let code, let message):
+      #expect(code == expected.code)
+      #expect(message == expected.message)
+    }
+  }
+
+  @Test(arguments: ["CustomerEmail", "CustomerPhone", "CustomerIdentifier"])
+  func stageRefusesWhatABuyerGaveWrongWithoutRepeatingIt(_ field: String) async throws {
+    var input = issueInput(uniqueNumber("SB"))
+    // each made up, and nobody's
+    let wrong: String
+    let expected: (code: Int64, message: String)
+    switch field {
+    case "CustomerEmail":
+      wrong = "made-up-buyer@@example.com"
+      input.customerEmail = wrong
+      expected = (2_001_011, "EMail格式錯誤")
+    case "CustomerPhone":
+      wrong = "0900-made-up"
+      input.customerPhone = wrong
+      expected = (2_001_009, "客戶手機號碼格式錯誤")
+    default:
+      wrong = "1234567X"
+      input.customerIdentifier = wrong
+      input.customerName = "Stage Buyer"
+      input.customerAddr = "台北市南港區三重路19-2號"
+      input.print = .yes
+      expected = (2_001_005, "統一編號格式錯誤")
+    }
+    switch try await issueOnStage(input) {
+    case .accepted(let issued):
+      Issue.record(
+        "stage issued invoice \(issued.invoiceNo), RelateNumber \(input.relateNumber), with the \(field) \(wrong), where it was to refuse it with RtnCode \(expected.code)"
+      )
+      try await voidWhatStageShouldHaveRefused(issued, input: input)
+    case .refused(let code, let message):
+      // `EcpayError.api` holds this message, and a program logs it
+      #expect(!message.contains(wrong), "stage repeats what a buyer gave: \(message)")
       #expect(code == expected.code)
       #expect(message == expected.message)
     }
@@ -239,21 +308,6 @@ private func issueInput(_ relateNumber: String) -> IssueInvoiceInput {
         throw error
       }
     }
-  }
-
-  @Test(arguments: [0, 1])
-  func stageSignsItsQueryTradeInfoReplyAsThisPackageDoesAndAnUnknownTradeIs10200047(
-    _ merchant: Int
-  ) async throws {
-    let client = try stagePaymentClients.get()[merchant]
-    let tradeNo = uniqueNumber("SQ")
-    let reply = try await stage { () async throws(EcpayError) in
-      try await client.queryTradeInfo(merchantTradeNo: tradeNo, now: Date())
-    }
-    #expect(reply.tradeStatus == "10200047")
-    #expect(reply.merchantTradeNo == tradeNo)
-    #expect(reply.merchantID == client.merchantID)
-    #expect(reply.tradeNo.isEmpty)
   }
 
   @Test(arguments: [0, 1], ["1", "0"])

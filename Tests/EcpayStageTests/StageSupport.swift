@@ -8,7 +8,7 @@ import Testing
 // and nowhere else. This file holds every client, key and merchant of the target;
 // `theStageTestsReachOnlyTheStageHostsAsThePublishedMerchants`, in the unit tests, holds that.
 
-/// What one request to stage may take: the thirty or so of a run then end inside the gate's bound for the step
+/// What one request to stage may take: the forty or so of a run then end inside the gate's bound for the step
 /// even when every one of them waits it out.
 let stageRequestBound = Duration.seconds(15)
 
@@ -41,8 +41,8 @@ let stageInvoiceClientWithOtherKeys = Result {
     EcpayKeys(key: "pwFHCqoQZGmho4w6", iv: "EkRm7iFT261dpevs"))
 }
 
-/// The stage host gave no answer: the network or ECPay's host, not a behaviour of this package. The step `stage` of
-/// one-gate.json tells who reads its failure to look for this text.
+/// The stage host gave no answer: the network or ECPay's host, not a behaviour of this package. The steps `stage`
+/// and `stage-certificate` of one-gate.json tell who reads their failures to look for this text.
 struct StageUnreachable: Error, CustomStringConvertible {
   var reason: String
   var description: String {
@@ -124,6 +124,68 @@ func stageEnvelope(action: String, payload: String, timestamp: Date) async throw
   return body
 }
 
+/// The clean-up after an invoice's test failed, so that ECPay's stage may still hold the invoice: a person has to void it.
+struct StageInvoiceMayStand: Error, CustomStringConvertible {
+  var relateNumber: String
+  /// The invoice, nil where the answer that names it never came.
+  var invoice: StageInvoice?
+  /// What was thrown before the clean-up, nil where nothing was.
+  var failure: (any Error)?
+  /// What the look-up or the void of the clean-up failed with.
+  var cleanUp: any Error
+
+  var description: String {
+    let byHand =
+      invoice.map { "void invoice \($0.no) of \($0.day) with invalid" }
+      ?? "look it up with getIssue(.relateNumber(\"\(relateNumber)\")) and void what that finds with invalid"
+    let before =
+      failure.map { "Before the clean-up the test had thrown: \($0)" }
+      ?? "Nothing was thrown before the clean-up; an expectation that failed is reported on its own."
+    return """
+      the invoice with RelateNumber \(relateNumber) may stand at ECPay's stage and is to be voided by hand: \(byHand). \
+      The clean-up failed: \(cleanUp)
+      \(before)
+      """
+  }
+}
+
+/// An invoice as `Invalid` takes it.
+struct StageInvoice {
+  var no: String
+  /// The day it was issued, `yyyy-MM-dd`.
+  var day: String
+
+  /// `issuedAt` is `yyyy-MM-dd HH:mm:ss`.
+  init(no: String, issuedAt: String) {
+    self.no = no
+    day = String(issuedAt.prefix(10))
+  }
+}
+
+/// `Issue` got no answer, and a look-up right after it finds no invoice.
+struct StageInvoiceNotFoundYet: Error, CustomStringConvertible {
+  var description: String {
+    "a look-up right after the Issue that got no answer finds no invoice, and ECPay may issue it still: look again later"
+  }
+}
+
+/// What `result` holds, once `cleanUp` has seen to it that `invoice`, or any with `relateNumber` where it is nil, does
+/// not stand. A clean-up that fails throws `StageInvoiceMayStand`, which holds what `result` failed with too.
+func afterCleanUp<Value>(
+  _ result: Result<Value, any Error>, relateNumber: String, invoice: StageInvoice?,
+  _ cleanUp: () async throws -> Void
+) async throws -> Value {
+  do {
+    try await cleanUp()
+  } catch {
+    var failure: (any Error)?
+    if case .failure(let before) = result { failure = before }
+    throw StageInvoiceMayStand(
+      relateNumber: relateNumber, invoice: invoice, failure: failure, cleanUp: error)
+  }
+  return try result.get()
+}
+
 /// Issues `input` on stage. When the call fails otherwise than by ECPay's refusal, ECPay may have issued and
 /// the answer been lost: the invoice is then looked up by its RelateNumber and voided before the error goes on.
 func issueOnStage(_ input: IssueInvoiceInput) async throws -> StageAnswer<IssueInvoiceOutput> {
@@ -133,44 +195,69 @@ func issueOnStage(_ input: IssueInvoiceInput) async throws -> StageAnswer<IssueI
       try await client.issue(input, now: Date())
     }
   } catch {
-    if let found = try? await client.getIssue(.relateNumber(input.relateNumber), now: Date()),
-      found.rtnCode == 1
-    {
-      _ = try? await client.invalid(
-        InvalidInvoiceInput(
-          invoiceNo: found.iisNumber, invoiceDate: String(found.iisCreateDate.prefix(10)),
-          reason: "stage test"),
-        now: Date())
+    let gotNoAnswer = error is StageUnreachable
+    return try await afterCleanUp(
+      .failure(error), relateNumber: input.relateNumber, invoice: nil
+    ) {
+      let found = try await stage { () async throws(EcpayError) in
+        try await client.getIssue(.relateNumber(input.relateNumber), now: Date())
+      }
+      switch found.rtnCode {
+      case 1:
+        try await voidStageInvoice(StageInvoice(no: found.iisNumber, issuedAt: found.iisCreateDate))
+      case noSuchInvoice:
+        if gotNoAnswer { throw StageInvoiceNotFoundYet() }
+      default:
+        throw EcpayError.api(code: found.rtnCode, message: found.rtnMsg)
+      }
     }
-    throw error
   }
 }
 
 /// Issues `input` on stage, runs `body` with the invoice, and voids it however `body` ended: no run leaves an
-/// invoice standing.
+/// invoice standing. Returns the invoice, voided.
+@discardableResult
 func withStageInvoice(
   _ input: IssueInvoiceInput, _ body: (IssueInvoiceOutput) async throws -> Void
-) async throws {
+) async throws -> IssueInvoiceOutput {
   let issued = try await issueOnStage(input).accepted()
-  var failure: (any Error)?
+  let result: Result<IssueInvoiceOutput, any Error>
   do {
     try await body(issued)
+    result = .success(issued)
   } catch {
-    failure = error
+    result = .failure(error)
   }
-  try await voidStageInvoice(issued)
-  if let failure { throw failure }
+  let invoice = StageInvoice(no: issued.invoiceNo, issuedAt: issued.invoiceDate)
+  return try await afterCleanUp(result, relateNumber: input.relateNumber, invoice: invoice) {
+    try await voidStageInvoice(invoice)
+  }
 }
 
-/// Voids `issued`; throws when stage does not.
-func voidStageInvoice(_ issued: IssueInvoiceOutput) async throws {
+/// The `RtnCode` of a `GetIssue` that finds nothing.
+let noSuchInvoice: Int64 = 2
+/// The `RtnCode` of an `Invalid` for an invoice that is voided already.
+let voidedAlready: Int64 = 5_070_453
+
+/// Voids `invoice`. One that is voided already is what was asked for; every other refusal throws.
+private func voidStageInvoice(_ invoice: StageInvoice) async throws {
   let client = try stageInvoiceClient.get()
-  _ = try await stage { () async throws(EcpayError) in
+  let answer = try await stageAnswer { () async throws(EcpayError) in
     try await client.invalid(
-      InvalidInvoiceInput(
-        invoiceNo: issued.invoiceNo, invoiceDate: String(issued.invoiceDate.prefix(10)),
-        reason: "stage test"),
+      InvalidInvoiceInput(invoiceNo: invoice.no, invoiceDate: invoice.day, reason: "stage test"),
       now: Date())
+  }
+  if case .refused(voidedAlready, _) = answer { return }
+  _ = try answer.accepted()
+}
+
+/// Voids an invoice that stage issued for `input` where it was to refuse it.
+func voidWhatStageShouldHaveRefused(
+  _ issued: IssueInvoiceOutput, input: IssueInvoiceInput
+) async throws {
+  let invoice = StageInvoice(no: issued.invoiceNo, issuedAt: issued.invoiceDate)
+  try await afterCleanUp(.success(()), relateNumber: input.relateNumber, invoice: invoice) {
+    try await voidStageInvoice(invoice)
   }
 }
 
