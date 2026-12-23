@@ -111,41 +111,41 @@ extension EcpayClient {
     let base = try paymentBaseURL()
     let body = try await postForm(
       endpoint: joinEcpayURL(base, action: "QueryTradeInfo/V5"), params: params)
-    return try readTradeInfo(body, askedFor: merchantTradeNo)
+    return try tradeInfo(
+      ofReply: decodeLossyUTF8(body), askedFor: merchantTradeNo, keys: requirePaymentKeys())
   }
+}
 
-  /// The output of `queryTradeInfo` for `merchantTradeNo` that `body`, the reply's, holds once it is verified.
-  func readTradeInfo(
-    _ body: Data, askedFor merchantTradeNo: String
-  ) throws(EcpayError) -> QueryTradeInfoOutput {
-    let reply = parseEcpayForm(decodeLossyUTF8(body))
-    let keys = try requirePaymentKeys()
-    guard let got = lastParamValue("CheckMacValue", in: reply),
-      verifyMac(got: got, params: reply, hashKey: keys.key, hashIV: keys.iv)
-    else {
-      throw .checkMacValueMismatch
-    }
-    func field(_ name: String) -> String { lastParamValue(name, in: reply) ?? "" }
-    let answered = field("MerchantTradeNo")
-    guard answered.isEmpty || sameBytes(answered, merchantTradeNo) else {
-      throw .replyForAnotherTrade(asked: merchantTradeNo, answered: answered)
-    }
-    return QueryTradeInfoOutput(
-      merchantID: field("MerchantID"),
-      merchantTradeNo: answered,
-      storeID: field("StoreID"),
-      tradeNo: field("TradeNo"),
-      tradeAmt: field("TradeAmt"),
-      paymentDate: field("PaymentDate"),
-      paymentType: field("PaymentType"),
-      handlingCharge: field("HandlingCharge"),
-      paymentTypeChargeFee: field("PaymentTypeChargeFee"),
-      tradeDate: field("TradeDate"),
-      tradeStatus: field("TradeStatus"),
-      customField1: field("CustomField1"),
-      customField2: field("CustomField2"),
-      customField3: field("CustomField3"),
-      customField4: field("CustomField4"),
-      fields: reply.filter { !sameBytes($0.name, "CheckMacValue") })
+/// What `text`, which QueryTradeInfo answered about `merchantTradeNo`, says once `keys`, the payment ones, verify it.
+func tradeInfo(
+  ofReply text: String, askedFor merchantTradeNo: String, keys: EcpayKeys
+) throws(EcpayError) -> QueryTradeInfoOutput {
+  let reply = parseEcpayForm(text)
+  guard let got = lastParamValue("CheckMacValue", in: reply),
+    verifyMac(got: got, params: reply, hashKey: keys.key, hashIV: keys.iv)
+  else {
+    throw .checkMacValueMismatch
   }
+  func field(_ name: String) -> String { lastParamValue(name, in: reply) ?? "" }
+  let answered = field("MerchantTradeNo")
+  guard answered.isEmpty || sameBytes(answered, merchantTradeNo) else {
+    throw .replyForAnotherTrade(asked: merchantTradeNo, answered: answered)
+  }
+  return QueryTradeInfoOutput(
+    merchantID: field("MerchantID"),
+    merchantTradeNo: answered,
+    storeID: field("StoreID"),
+    tradeNo: field("TradeNo"),
+    tradeAmt: field("TradeAmt"),
+    paymentDate: field("PaymentDate"),
+    paymentType: field("PaymentType"),
+    handlingCharge: field("HandlingCharge"),
+    paymentTypeChargeFee: field("PaymentTypeChargeFee"),
+    tradeDate: field("TradeDate"),
+    tradeStatus: field("TradeStatus"),
+    customField1: field("CustomField1"),
+    customField2: field("CustomField2"),
+    customField3: field("CustomField3"),
+    customField4: field("CustomField4"),
+    fields: reply.filter { !sameBytes($0.name, "CheckMacValue") })
 }
