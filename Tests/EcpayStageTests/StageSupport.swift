@@ -42,7 +42,7 @@ let stageInvoiceClientWithOtherKeys = Result {
 }
 
 /// The stage host gave no answer: the network or ECPay's host, not a behaviour of this package. The step `stage` of
-/// onegate.json tells who reads its failure to look for this text.
+/// one-gate.json tells who reads its failure to look for this text.
 struct StageUnreachable: Error, CustomStringConvertible {
   var reason: String
   var description: String {

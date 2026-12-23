@@ -4,31 +4,31 @@ A client for ECPay's All-in-One payment API and B2C e-invoice API. `README.md` i
 
 ## Gate
 
-`onegate test`, run before each commit, is OneGate's: its standard, then what `onegate.json` lists, each program under a
+`one-gate test`, run before each commit, is OneGate's: its standard, then what `one-gate.json` lists, each program under a
 bound. `unit` runs the tests of `Tests/EcpayTests`, which reach no host but 127.0.0.1, in
 every run; where one fails the gate ends, so that `stage`, the tests of `Tests/EcpayStageTests`, which call ECPay's stage
-hosts, sends nothing. `onegate format` lays the files out.
+hosts, sends nothing. `one-gate format` lays the files out.
 
-- `onegate test` skips `stage`, on a line that says why, where it passed for the files it reads, or where it has no end
+- `one-gate test` skips `stage`, on a line that says why, where it passed for the files it reads, or where it has no end
   kept for them and they are those of the last commit every step passed for, or of main. Stage was asked only where a
   line says how many tests of `stage` ran. So the gate is run before the commit and not after it. A file those tests
   come to read is added to the step's `reads`.
 - When stage cannot be reached the gate fails, and the error of each test that met it says so (`StageUnreachable`): the
-  network or ECPay, not the change. The step runs again at each `onegate test` until it passed.
+  network or ECPay, not the change. The step runs again at each `one-gate test` until it passed.
 - GitHub's machines run every step, `stage` too, on each push of main (`.github/workflows/gate.yml`). Such a run is never
   cancelled by hand: one that is in `stage` would end without voiding the invoice it had issued.
-- `onegate.json` names no `"lock"`: a background's run that holds one is ended by a signal once another run waits for it,
+- `one-gate.json` names no `"lock"`: a background's run that holds one is ended by a signal once another run waits for it,
   and a stage run ended so can leave the invoice it had issued standing at ECPay.
 
 ### On macOS
 
-`on-mini onegate test`, run from the checkout on boss, runs the gate on the mini on what the checkout holds, what is not
-committed yet too: the build and `unit`, and not `stage`, which `onegate.json` leaves to Linux, so that main's whole runs
+`on-mini one-gate test`, run from the checkout on boss, runs the gate on the mini on what the checkout holds, what is not
+committed yet too: the build and `unit`, and not `stage`, which `one-gate.json` leaves to Linux, so that main's whole runs
 ask ECPay's stage hosts once and not once from each system. Only on the mini can
 `aClosedPortRefusesAtOnceDirectlyAndAsTheProxyWhichItNames` fail for the sockets it is about.
 
 ECPay's certificate is checked against macOS's own trust by the stage tests alone, so before the commit of a change to
-`Transport.swift` or to the version of AsyncHTTPClient or swift-nio they are run there by hand, once `onegate test`
+`Transport.swift` or to the version of AsyncHTTPClient or swift-nio they are run there by hand, once `one-gate test`
 passed on both:
 
 ```
