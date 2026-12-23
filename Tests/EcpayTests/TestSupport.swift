@@ -58,3 +58,23 @@ func encryptedEnvelope(_ payload: JSONValue) throws -> String {
 func text(_ value: JSONValue) -> String {
   String(decoding: value.bytes(), as: UTF8.self)
 }
+
+/// What `work` returns, or nil where it has not ended within `bound`. A loop that never waits cannot be cancelled, so
+/// `work` has a thread of its own, which is left running past the bound and ends with the process: the test then fails
+/// at its bound, with its message, and not when the gate stops the whole run.
+func resultWithin<Result: Sendable>(
+  _ bound: Duration, _ work: @escaping @Sendable () -> Result
+) async -> Result? {
+  let (results, sent) = AsyncStream.makeStream(of: Result.self)
+  Thread.detachNewThread {
+    sent.yield(work())
+    sent.finish()
+  }
+  let limit = Task {
+    try await Task.sleep(for: bound)
+    sent.finish()
+  }
+  defer { limit.cancel() }
+  for await result in results { return result }
+  return nil
+}

@@ -89,13 +89,9 @@ func parseEcpayForm(_ body: String) -> [(name: String, value: String)] {
       name = lenientDecode(segment)
       value = ""
     }
-    if let existing = pairs.firstIndex(where: { $0.name.utf8.elementsEqual(name.utf8) }) {
-      pairs[existing].value = value
-    } else {
-      pairs.append((name: name, value: value))
-    }
+    pairs.append((name: name, value: value))
   }
-  return pairs
+  return lastValueOfEachName(pairs)
 }
 
 private func lenientDecode(_ bytes: ArraySlice<UInt8>) -> String {

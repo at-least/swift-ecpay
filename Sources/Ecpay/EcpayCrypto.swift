@@ -68,18 +68,10 @@ func checkMacValuePreimage(
   hashKey: String,
   hashIV: String
 ) -> String {
-  // Of a repeated name the last value is signed.
-  var unique: [(lower: String, key: String, value: String)] = []
-  unique.reserveCapacity(params.count)
-  for pair in params {
-    if pair.name == "CheckMacValue" { continue }
-    if let existing = unique.firstIndex(where: { $0.key.utf8.elementsEqual(pair.name.utf8) }) {
-      unique[existing].value = pair.value
-    } else {
-      unique.append((lower: pair.name.lowercased(), key: pair.name, value: pair.value))
-    }
-  }
-  unique.sort { a, b in
+  var signed = lastValueOfEachName(params)
+    .filter { $0.name != "CheckMacValue" }
+    .map { (lower: $0.name.lowercased(), key: $0.name, value: $0.value) }
+  signed.sort { a, b in
     if !a.lower.utf8.elementsEqual(b.lower.utf8) {
       return a.lower.utf8.lexicographicallyPrecedes(b.lower.utf8)
     }
@@ -87,7 +79,7 @@ func checkMacValuePreimage(
     return a.key.utf8.lexicographicallyPrecedes(b.key.utf8)
   }
   var raw = "HashKey=" + hashKey + "&"
-  for entry in unique {
+  for entry in signed {
     raw += entry.key + "=" + entry.value + "&"
   }
   raw += "HashIV=" + hashIV
@@ -273,6 +265,26 @@ func constantTimeEqual(_ a: [UInt8], _ b: [UInt8]) -> Bool {
     diff |= a[i] ^ b[i]
   }
   return diff == 0
+}
+
+/// `pairs` with each name once, where it first stands, and with the last value given to it. Two names are one where
+/// their bytes are, and not as Swift compares a String, which takes two spellings of one accent as equal. The pairs may
+/// be an unknown sender's, as many as they like, so a name is looked up once and never among all those before it.
+func lastValueOfEachName(
+  _ pairs: [(name: String, value: String)]
+) -> [(name: String, value: String)] {
+  var unique: [(name: String, value: String)] = []
+  var indexOfName: [[UInt8]: Int] = [:]
+  for pair in pairs {
+    let name = Array(pair.name.utf8)
+    if let index = indexOfName[name] {
+      unique[index].value = pair.value
+    } else {
+      indexOfName[name] = unique.count
+      unique.append(pair)
+    }
+  }
+  return unique
 }
 
 func lastParamValue(_ name: String, in params: [(name: String, value: String)]) -> String? {

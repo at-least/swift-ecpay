@@ -173,6 +173,23 @@ private func named(_ pairs: [(String, String)]) -> [(name: String, value: String
         hashIV: "I") == plain)
   }
 
+  @Test func checkMacValueSignsTwoSpellingsOfOneAccentAsTwoFields() {
+    let composed = "\u{E9}"
+    let decomposed = "e\u{301}"
+    #expect(
+      composed == decomposed, "Swift compares the two as equal, which is what this test is about")
+    // Python's urllib.parse.quote_plus over the documented preimage, lowercased: "e" is before the first byte of "\u{E9}", C3.
+    #expect(
+      checkMacValuePreimage(
+        params: named([(composed, "1"), (decomposed, "2"), (composed, "3")]), hashKey: "K",
+        hashIV: "I") == "hashkey%3dk%26e%cc%81%3d2%26%c3%a9%3d3%26hashiv%3di")
+    // Python's hashlib.sha256 over the preimage
+    #expect(
+      checkMacValueFor(
+        params: named([(composed, "1"), (decomposed, "2"), (composed, "3")]), hashKey: "K",
+        hashIV: "I") == "200546ADF3355A746C9128532C45BC74F9A11AA8EEC30701A418DEB5EBADB85C")
+  }
+
   // ecpay-rs src/crypto.rs: encrypt_type_conversions_and_parse_defaults; tests/properties.rs:
   // unsupported_encrypt_types_are_rejected; tests/payment_apis.rs: generate_check_value_forces_the_merchant_id.
   @Test func aClientSignsAsItsOwnMerchantWithTheHashEncryptTypeChooses() throws {
@@ -315,6 +332,23 @@ private func named(_ pairs: [(String, String)]) -> [(name: String, value: String
       !client.verifyCheckMacValue(
         named([("MerchantID", sampleMerchantID), ("RtnCode", "1"), ("TradeAmt", "100")])
           + named([("CheckMacValue", mac)])))
+  }
+
+  @Test func aForgedCallbackOf200000FieldsIsRefusedWithoutLookingForEachNameAmongAllBeforeIt()
+    async throws
+  {
+    let client = try testClient(merchantID: sampleMerchantID, urls: EcpayURLs())
+      .withPaymentKeys(EcpayKeys(key: samplePaymentKey, iv: samplePaymentIV))
+    let fields = named((0..<200_000).map { ("f\($0)", "1") } + [("CheckMacValue", "forged")])
+    let verified = await resultWithin(.seconds(30)) { client.verifyCheckMacValue(fields) }
+    #expect(
+      verified == false,
+      """
+      nil: verifyCheckMacValue had not ended after 30 s on 200,000 fields of different names, which take it about a \
+      second. Its time grows with the square of the number of fields again, so one POST by anyone, signed by nobody, \
+      holds a core for minutes. Look for a loop over all fields inside a loop over all fields on its way \
+      (lastValueOfEachName, checkMacValuePreimage). true: a forged CheckMacValue was accepted.
+      """)
   }
 
   @Test func aCallbackBodyThatIsNotWellFormedIsReadWithoutATrapAndVerifiesOnlyAsItWasSigned() throws
