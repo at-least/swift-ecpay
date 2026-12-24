@@ -2,7 +2,7 @@ import Testing
 
 @testable import Ecpay
 
-// The bytes of each request for one input that gives everything and one that gives the least ECPay's documents require,
+// The bytes of each request for one input that gives everything and one that gives the least the package's types take,
 // and the signature of a checkout form. They are the ones version 0.1.3 writes, whose code this test was run against, and
 // they stay: a change of the package changes how these tests call it and never what they expect.
 //
@@ -34,6 +34,8 @@ private let lookUpInvoiceByRelateNumberData =
 private let lookUpInvoiceByInvoiceData =
   "XeEOdHpTRvxKEqs/JD9RSd16s7VtpyWVCN6AV44pKTUBUbt3mZEoyD3XQjjBRhcwgIoBmposlBeqKqWsP9uJ8SHq3Ze/EtmP0RKAaGQrWIveqkGPSQ8/2wsv8DoeCZqmG/cM9iStPRGltlZqx93lgxo4b4S2kyhDc1sYNlCvoJY="
 
+/// The least that the package's types let a program write. ECPay's document of `Issue` requires more, a CustomerEmail or a
+/// CustomerPhone, and ECPay would refuse this one: it is here for the bytes of what is left at its default.
 private func leastIssueInput() -> EcpayIssueInvoiceInput {
   EcpayIssueInvoiceInput(
     relateNumber: "order0001",

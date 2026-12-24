@@ -37,8 +37,8 @@ form body's order.
 ## Test vectors
 
 - A byte that goes to ECPay or a value ECPay computes is expected as a literal, with a comment naming where it
-  comes from: never made by running the code under test. (A test may still say two calls agree, as that a client
-  signs with its own MerchantID.)
+  comes from: never made by running the code under test. (A test may still say two calls agree, as that the
+  checkout form and the queries of one client go to one root.)
 - The baseline is ecpay-rs (https://github.com/at-least/ecpay-rs, MIT), at commit 6a38513: its `tests/*.rs`, the
   inline tests of its `src/`, and `tests/fixtures/python_sdk_vectors.json`, whose CheckMacValues ECPay's official
   Python SDK computed. `Tests/EcpayTests/PythonSDKVectors.swift` is that file's `check_value`, `differential` and
@@ -53,8 +53,8 @@ form body's order.
 ## Unit tests reach no host
 
 - A unit test that sends a request starts `FakeECPay` on 127.0.0.1 (`Tests/EcpayTests/FakeECPay.swift`) and makes
-  its client with `testClient` (`Tests/EcpayTests/TestSupport.swift`), whose proxy for every host but a loopback
-  one is a port nothing listens on.
+  its client with `paymentClient(_:)` or `invoiceClient(_:)` (`Tests/EcpayTests/TestSupport.swift`), whose proxy for
+  every host but a loopback one is a port nothing listens on.
 - A unit test that sends never names ECPay's hosts: it sends to the fake's origin, or, to see a request refused or
   proxied, to a `.invalid` host (`unroutableURLs`), so that a broken proxy rule still reaches nobody.
 - `NoTestReachesECPayTests` holds this: every ECPay URL is proxied by the dead proxy and refused by an unusable one,
