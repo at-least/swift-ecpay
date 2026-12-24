@@ -218,7 +218,8 @@ import Testing
         the invoice with RelateNumber SE1 may stand at ECPay's stage and is to be voided by hand: void invoice \
         AB12345679 of 2026-12-24 with voidInvoice. The clean-up failed: ecpay Invalid: ECPay refused it with RtnCode \
         5070999 and says "what the void failed with": look to what that names
-        Before the clean-up the test had thrown: ecpay Issue: the answer broke off: it broke off
+        Before the clean-up the test had thrown: ecpay Issue: the answer broke off: it broke off. ECPay may have issued the invoice: \
+        look it up with lookUpInvoice(.relateNumber(_:)) before you send again
         """)
   }
 

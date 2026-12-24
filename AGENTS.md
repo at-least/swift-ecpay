@@ -28,9 +28,10 @@ form body's order.
 
 ## Errors
 
-- A program tells `EcpayError`s apart by their case, never by their text. `everyErrorHasItsExactText` shows a change of a
-  text; it holds none of them for a reader.
-- A text names ECPay's call, what was found, what was wanted and the fix. What ECPay or anybody else wrote stands in it as
+- A program tells `EcpayError`s apart by their case, never by their text. `everyErrorHasItsExactText` is there
+  to show a change of a text, and no program is asked before one is made.
+- A text names ECPay's call, what was found, what was wanted and the fix, and, where ECPay may have done what was
+  asked, how to find out before it is sent again. What ECPay or anybody else wrote stands in it as
   `bodyExcerpt` writes it, and by nothing else.
 
 ## Test vectors

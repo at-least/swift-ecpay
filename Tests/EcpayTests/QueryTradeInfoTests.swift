@@ -270,7 +270,7 @@ import Testing
     }
     #expect(
       want.description
-        == #"ecpay QueryTradeInfo: ECPay's signed reply is about MerchantTradeNo "order_abd", and "order_abc" was asked about: take nothing from it and ask again"#
+        == #"ecpay QueryTradeInfo: ECPay's signed reply is about MerchantTradeNo "order_abd", and "order_abc" was asked about: take nothing from it. The call changes nothing at ECPay, and may be made again"#
     )
     #expect(
       throws: EcpayError.replyForAnotherTrade(asked: "order_abc", answered: "ORDER_ABC")

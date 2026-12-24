@@ -219,12 +219,23 @@ func invoicePaidTrade(clients: EcpayClients, tradeNo: String) async throws -> St
 }
 ```
 
+### When a call fails
+
+Every failure is an `EcpayError`. A program tells one from another by its case, never by its text, which changes. Its
+`requestOutcome` says what is known of the request:
+
+- `.notSent`: ECPay got nothing. What the error names is mended, and the call is made again.
+- `.refused`: ECPay said no, and its code and message say why.
+- `.unknown`: ECPay may have issued (or voided) the invoice, as when no answer came. Look it up with
+  `lookUpInvoice(.relateNumber(_:))` before you send again.
+
+An error's `description` names ECPay's call, what was found, what was wanted and the fix. It never holds a key, and text
+ECPay answered with has its control characters escaped and is cut at 512 characters, so one error stays one bounded log
+line.
+
 ECPay answers an invoice request it refuses before reading it (a `Timestamp` more than ten minutes off, `Data`
 it cannot decrypt) with status 500, so that failure is `EcpayError.httpStatus` with ECPay's `TransCode` and message
 in its body, not `.transCode`.
-
-Every failure is an `EcpayError`. Its `description` never holds a key, and text ECPay answered with has its
-control characters escaped and is cut at 512 characters, so one error stays one bounded log line.
 
 ## Hosts
 

@@ -8,6 +8,18 @@ public enum EcpayCall: String, Equatable, Sendable {
   case invalid = "Invalid"
   /// `EcpayInvoiceClient.lookUpInvoice`
   case getIssue = "GetIssue"
+
+  /// What to do once the call has failed and its error does not say what ECPay did.
+  fileprivate var afterAnUnknownOutcome: String {
+    switch self {
+    case .issue:
+      "ECPay may have issued the invoice: look it up with lookUpInvoice(.relateNumber(_:)) before you send again"
+    case .invalid:
+      "ECPay may have voided the invoice: look it up with lookUpInvoice(.relateNumber(_:)), whose iisInvalidStatus is 1 for a voided one, before you send again"
+    case .queryTradeInfo, .getIssue:
+      "The call changes nothing at ECPay, and may be made again"
+    }
+  }
 }
 
 /// What is known of the request of a call that failed.
@@ -137,11 +149,14 @@ public enum EcpayError: Error, Equatable, Sendable, CustomStringConvertible {
     case .issuedWithoutNumber(let relateNumber):
       (.issue, [], ["issuedWithoutNumber", relateNumber])
     case .replyNotSigned(let merchantID, let hasCheckMacValue):
-      (nil, [hasCheckMacValue ? 1 : 0], ["replyNotSigned", merchantID])
+      (.queryTradeInfo, [hasCheckMacValue ? 1 : 0], ["replyNotSigned", merchantID])
     case .replyForAnotherTrade(let asked, let answered):
-      (nil, [answered == nil ? 0 : 1], ["replyForAnotherTrade", asked, answered ?? ""])
+      (.queryTradeInfo, [answered == nil ? 0 : 1], ["replyForAnotherTrade", asked, answered ?? ""])
     case .replyForAnotherInvoice(let member, let asked, let answered):
-      (nil, [answered == nil ? 0 : 1], ["replyForAnotherInvoice", member, asked, answered ?? ""])
+      (
+        .getIssue, [answered == nil ? 0 : 1],
+        ["replyForAnotherInvoice", member, asked, answered ?? ""]
+      )
     case .callbackRepeatsField(let name): (nil, [], ["callbackRepeatsField", name])
     case .callbackNotSigned(let merchantID, let hasCheckMacValue):
       (nil, [hasCheckMacValue ? 1 : 0], ["callbackNotSigned", merchantID])
@@ -158,6 +173,11 @@ public enum EcpayError: Error, Equatable, Sendable, CustomStringConvertible {
   }
 
   public var description: String {
+    guard requestOutcome == .unknown, let call = parts.call else { return statement }
+    return "\(statement). \(call.afterAnUnknownOutcome)"
+  }
+
+  private var statement: String {
     switch self {
     case .validation(let call, let message):
       "ecpay\(call.map { " " + $0.rawValue } ?? ""): \(message)"
@@ -176,13 +196,13 @@ public enum EcpayError: Error, Equatable, Sendable, CustomStringConvertible {
     case .unexpectedReply(let call, let reason, let invoiceNo):
       "ecpay \(call.rawValue): in the Data of ECPay's answer\(invoiceNo.map { ", which names invoice \(bodyExcerpt($0))," } ?? "") \(reason): ECPay's document says otherwise, so tell https://github.com/at-least/swift-ecpay"
     case .issuedWithoutNumber(let relateNumber):
-      "ecpay Issue: ECPay says that it issued the invoice of RelateNumber \(bodyExcerpt(relateNumber)) and names no InvoiceNo: look it up with lookUpInvoice(.relateNumber(_:)) before you send again"
+      "ecpay Issue: ECPay says that it issued the invoice of RelateNumber \(bodyExcerpt(relateNumber)) and names no InvoiceNo"
     case .replyNotSigned(let merchantID, let hasCheckMacValue):
       "ecpay QueryTradeInfo: \(hasCheckMacValue ? "the CheckMacValue of ECPay's reply is not the one of its fields under the payment keys" : "ECPay's reply has no CheckMacValue"): check that the payment HashKey and HashIV are those of merchant \(merchantID)"
     case .replyForAnotherTrade(let asked, let answered):
-      "ecpay QueryTradeInfo: ECPay's signed reply \(answered.map { "is about MerchantTradeNo \(bodyExcerpt($0))" } ?? "names no MerchantTradeNo"), and \(bodyExcerpt(asked)) was asked about: take nothing from it and ask again"
+      "ecpay QueryTradeInfo: ECPay's signed reply \(answered.map { "is about MerchantTradeNo \(bodyExcerpt($0))" } ?? "names no MerchantTradeNo"), and \(bodyExcerpt(asked)) was asked about: take nothing from it"
     case .replyForAnotherInvoice(let member, let asked, let answered):
-      "ecpay GetIssue: ECPay's reply \(answered.map { "is about the invoice of \(member) \(bodyExcerpt($0))" } ?? "names no \(member)"), and \(bodyExcerpt(asked)) was asked about: take nothing from it and ask again"
+      "ecpay GetIssue: ECPay's reply \(answered.map { "is about the invoice of \(member) \(bodyExcerpt($0))" } ?? "names no \(member)"), and \(bodyExcerpt(asked)) was asked about: take nothing from it"
     case .callbackRepeatsField(let name):
       "ecpay callback: the field \(bodyExcerpt(name)) comes more than once, and ECPay gives each name once: take it as forged and record nothing"
     case .callbackNotSigned(let merchantID, let hasCheckMacValue):

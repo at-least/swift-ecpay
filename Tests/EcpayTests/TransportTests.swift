@@ -50,11 +50,11 @@ import Testing
     }
     #expect(
       EcpayError.responseTooLarge(call: .queryTradeInfo, declaredLength: 1_048_577).description
-        == "ecpay QueryTradeInfo: the answer is 1048577 bytes long, over the 1 MiB this package reads, and no answer of ECPay's is: look to what answers at the base URL and to the proxy"
+        == "ecpay QueryTradeInfo: the answer is 1048577 bytes long, over the 1 MiB this package reads, and no answer of ECPay's is: look to what answers at the base URL and to the proxy. The call changes nothing at ECPay, and may be made again"
     )
     #expect(
       EcpayError.responseTooLarge(call: .queryTradeInfo, declaredLength: nil).description
-        == "ecpay QueryTradeInfo: the answer is over the 1 MiB this package reads, and no answer of ECPay's is: look to what answers at the base URL and to the proxy"
+        == "ecpay QueryTradeInfo: the answer is over the 1 MiB this package reads, and no answer of ECPay's is: look to what answers at the base URL and to the proxy. The call changes nothing at ECPay, and may be made again"
     )
   }
 
@@ -70,7 +70,7 @@ import Testing
       }
       #expect(
         want.description
-          == "ecpay GetIssue: the answer has HTTP status 500, where 200 was wanted, and its body could not be read: it is 1048577 bytes long, over the 1 MiB this package reads"
+          == "ecpay GetIssue: the answer has HTTP status 500, where 200 was wanted, and its body could not be read: it is 1048577 bytes long, over the 1 MiB this package reads. The call changes nothing at ECPay, and may be made again"
       )
     }
   }
@@ -331,7 +331,7 @@ import Testing
       let text = error?.description ?? ""
       #expect(
         text
-          == #"ecpay QueryTradeInfo: the answer has HTTP status 502, where 200 was wanted, and the body "\#(String(repeating: "x", count: 512))"… (100000 bytes total): look to what that names"#
+          == #"ecpay QueryTradeInfo: the answer has HTTP status 502, where 200 was wanted, and the body "\#(String(repeating: "x", count: 512))"… (100000 bytes total): look to what that names. The call changes nothing at ECPay, and may be made again"#
       )
     }
   }

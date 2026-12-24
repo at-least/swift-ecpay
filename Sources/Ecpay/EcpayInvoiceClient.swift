@@ -32,8 +32,12 @@ public struct EcpayInvoiceClient: Sendable, CustomStringConvertible, CustomDebug
 
   public var debugDescription: String { description }
 
-  /// Issues a B2C invoice by ECPay's `Issue` (開立發票), sending `now` as the request's `Timestamp`. A `RtnCode` other than 1 throws
-  /// `.api`.
+  /// Issues a B2C invoice by ECPay's `Issue` (開立發票), sending `now` as the request's `Timestamp`. A `RtnCode` other than 1
+  /// throws `.api`.
+  ///
+  /// After an error whose `requestOutcome` is `.unknown`, as when no answer came, ECPay may have issued the invoice: look it
+  /// up with `lookUpInvoice(.relateNumber(_:))` before you send again. ECPay takes a `RelateNumber` once, so that the same
+  /// one sent again never makes a second invoice.
   public func issueInvoice(
     _ input: EcpayIssueInvoiceInput, now: Date
   ) async throws(EcpayError) -> EcpayIssueInvoiceOutput {
@@ -48,7 +52,11 @@ public struct EcpayInvoiceClient: Sendable, CustomStringConvertible, CustomDebug
     return try decodeIssueInvoiceOutput(reply, relateNumber: input.relateNumber)
   }
 
-  /// Voids a B2C invoice by ECPay's `Invalid` (作廢發票), sending `now` as the request's `Timestamp`. A `RtnCode` other than 1 throws `.api`.
+  /// Voids a B2C invoice by ECPay's `Invalid` (作廢發票), sending `now` as the request's `Timestamp`. A `RtnCode` other than 1
+  /// throws `.api`.
+  ///
+  /// After an error whose `requestOutcome` is `.unknown`, as when no answer came, ECPay may have voided the invoice: look it
+  /// up with `lookUpInvoice(.relateNumber(_:))`, whose `iisInvalidStatus` is 1 for a voided one, before you send again.
   @discardableResult
   public func voidInvoice(
     _ input: EcpayVoidInvoiceInput, now: Date

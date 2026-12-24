@@ -280,22 +280,22 @@ import Testing
     ),
     (
       .httpStatus(call: .queryTradeInfo, status: 500, body: "b"),
-      #"ecpay QueryTradeInfo: the answer has HTTP status 500, where 200 was wanted, and the body "b": look to what that names"#,
+      #"ecpay QueryTradeInfo: the answer has HTTP status 500, where 200 was wanted, and the body "b": look to what that names. The call changes nothing at ECPay, and may be made again"#,
       .unknown
     ),
     (
       .httpStatusBodyReadFailed(call: .getIssue, status: 500, reason: "r"),
-      "ecpay GetIssue: the answer has HTTP status 500, where 200 was wanted, and its body could not be read: r",
+      "ecpay GetIssue: the answer has HTTP status 500, where 200 was wanted, and its body could not be read: r. The call changes nothing at ECPay, and may be made again",
       .unknown
     ),
     (
       .responseTooLarge(call: .getIssue, declaredLength: 2_000_000),
-      "ecpay GetIssue: the answer is 2000000 bytes long, over the 1 MiB this package reads, and no answer of ECPay's is: look to what answers at the base URL and to the proxy",
+      "ecpay GetIssue: the answer is 2000000 bytes long, over the 1 MiB this package reads, and no answer of ECPay's is: look to what answers at the base URL and to the proxy. The call changes nothing at ECPay, and may be made again",
       .unknown
     ),
     (
       .responseTooLarge(call: .getIssue, declaredLength: nil),
-      "ecpay GetIssue: the answer is over the 1 MiB this package reads, and no answer of ECPay's is: look to what answers at the base URL and to the proxy",
+      "ecpay GetIssue: the answer is over the 1 MiB this package reads, and no answer of ECPay's is: look to what answers at the base URL and to the proxy. The call changes nothing at ECPay, and may be made again",
       .unknown
     ),
     (
@@ -305,53 +305,53 @@ import Testing
     ),
     (
       .notAnEnvelope(call: .getIssue, body: "b"),
-      #"ecpay GetIssue: the answer is no envelope of ECPay's, which is a JSON object with a TransCode, but "b": look to what answers at the base URL and to the proxy"#,
+      #"ecpay GetIssue: the answer is no envelope of ECPay's, which is a JSON object with a TransCode, but "b": look to what answers at the base URL and to the proxy. The call changes nothing at ECPay, and may be made again"#,
       .unknown
     ),
     (
       .unexpectedReply(call: .getIssue, reason: "Items is a string", invoiceNo: nil),
-      "ecpay GetIssue: in the Data of ECPay's answer Items is a string: ECPay's document says otherwise, so tell https://github.com/at-least/swift-ecpay",
+      "ecpay GetIssue: in the Data of ECPay's answer Items is a string: ECPay's document says otherwise, so tell https://github.com/at-least/swift-ecpay. The call changes nothing at ECPay, and may be made again",
       .unknown
     ),
     (
       .unexpectedReply(
         call: .issue, reason: "InvoiceDate is a number", invoiceNo: "AB12345678\n"),
-      #"ecpay Issue: in the Data of ECPay's answer, which names invoice "AB12345678\n", InvoiceDate is a number: ECPay's document says otherwise, so tell https://github.com/at-least/swift-ecpay"#,
+      #"ecpay Issue: in the Data of ECPay's answer, which names invoice "AB12345678\n", InvoiceDate is a number: ECPay's document says otherwise, so tell https://github.com/at-least/swift-ecpay. ECPay may have issued the invoice: look it up with lookUpInvoice(.relateNumber(_:)) before you send again"#,
       .unknown
     ),
     (
       .issuedWithoutNumber(relateNumber: "o1"),
-      #"ecpay Issue: ECPay says that it issued the invoice of RelateNumber "o1" and names no InvoiceNo: look it up with lookUpInvoice(.relateNumber(_:)) before you send again"#,
+      #"ecpay Issue: ECPay says that it issued the invoice of RelateNumber "o1" and names no InvoiceNo. ECPay may have issued the invoice: look it up with lookUpInvoice(.relateNumber(_:)) before you send again"#,
       .unknown
     ),
     (
       .replyNotSigned(merchantID: "2000132", hasCheckMacValue: true),
-      "ecpay QueryTradeInfo: the CheckMacValue of ECPay's reply is not the one of its fields under the payment keys: check that the payment HashKey and HashIV are those of merchant 2000132",
+      "ecpay QueryTradeInfo: the CheckMacValue of ECPay's reply is not the one of its fields under the payment keys: check that the payment HashKey and HashIV are those of merchant 2000132. The call changes nothing at ECPay, and may be made again",
       .unknown
     ),
     (
       .replyNotSigned(merchantID: "2000132", hasCheckMacValue: false),
-      "ecpay QueryTradeInfo: ECPay's reply has no CheckMacValue: check that the payment HashKey and HashIV are those of merchant 2000132",
+      "ecpay QueryTradeInfo: ECPay's reply has no CheckMacValue: check that the payment HashKey and HashIV are those of merchant 2000132. The call changes nothing at ECPay, and may be made again",
       .unknown
     ),
     (
       .replyForAnotherTrade(asked: "a", answered: "b\n"),
-      #"ecpay QueryTradeInfo: ECPay's signed reply is about MerchantTradeNo "b\n", and "a" was asked about: take nothing from it and ask again"#,
+      #"ecpay QueryTradeInfo: ECPay's signed reply is about MerchantTradeNo "b\n", and "a" was asked about: take nothing from it. The call changes nothing at ECPay, and may be made again"#,
       .unknown
     ),
     (
       .replyForAnotherTrade(asked: "a", answered: nil),
-      #"ecpay QueryTradeInfo: ECPay's signed reply names no MerchantTradeNo, and "a" was asked about: take nothing from it and ask again"#,
+      #"ecpay QueryTradeInfo: ECPay's signed reply names no MerchantTradeNo, and "a" was asked about: take nothing from it. The call changes nothing at ECPay, and may be made again"#,
       .unknown
     ),
     (
       .replyForAnotherInvoice(member: "RelateNumber", asked: "a", answered: "b\n"),
-      #"ecpay GetIssue: ECPay's reply is about the invoice of RelateNumber "b\n", and "a" was asked about: take nothing from it and ask again"#,
+      #"ecpay GetIssue: ECPay's reply is about the invoice of RelateNumber "b\n", and "a" was asked about: take nothing from it. The call changes nothing at ECPay, and may be made again"#,
       .unknown
     ),
     (
       .replyForAnotherInvoice(member: "InvoiceNo", asked: "a", answered: nil),
-      #"ecpay GetIssue: ECPay's reply names no InvoiceNo, and "a" was asked about: take nothing from it and ask again"#,
+      #"ecpay GetIssue: ECPay's reply names no InvoiceNo, and "a" was asked about: take nothing from it. The call changes nothing at ECPay, and may be made again"#,
       .unknown
     ),
     (
@@ -376,7 +376,7 @@ import Testing
     ),
     (
       .dataUnreadable(call: .getIssue, EcpayUnreadableData(stepForServerLog: .padding)),
-      "ecpay GetIssue: the Data of ECPay's answer cannot be read with the invoice keys: check that the invoice HashKey and HashIV are the merchant's own",
+      "ecpay GetIssue: the Data of ECPay's answer cannot be read with the invoice keys: check that the invoice HashKey and HashIV are the merchant's own. The call changes nothing at ECPay, and may be made again",
       .unknown
     ),
     (
@@ -389,12 +389,21 @@ import Testing
       "ecpay: the encryption library failed on a request that is right (r): tell https://github.com/at-least/swift-ecpay",
       .notSent
     ),
-    (.bodyReadFailed(call: .issue, "r"), "ecpay Issue: the answer broke off: r", .unknown),
+    (
+      .bodyReadFailed(call: .issue, "r"),
+      "ecpay Issue: the answer broke off: r. ECPay may have issued the invoice: look it up with lookUpInvoice(.relateNumber(_:)) before you send again",
+      .unknown
+    ),
     (.notSent(call: .issue, "r"), "ecpay Issue: r: mend that and send it again", .notSent),
-    (.noAnswer(call: .issue, "r"), "ecpay Issue: r", .unknown),
+    (
+      .noAnswer(call: .issue, "r"),
+      "ecpay Issue: r. ECPay may have issued the invoice: look it up with lookUpInvoice(.relateNumber(_:)) before you send again",
+      .unknown
+    ),
     (
       .cancelled(call: .issue, requestHandedOver: true),
-      "ecpay Issue: the call was cancelled while its request was under way", .unknown
+      "ecpay Issue: the call was cancelled while its request was under way. ECPay may have issued the invoice: look it up with lookUpInvoice(.relateNumber(_:)) before you send again",
+      .unknown
     ),
     (
       .cancelled(call: .issue, requestHandedOver: false),
@@ -407,6 +416,17 @@ import Testing
     for (error, want, _) in everyError {
       #expect(error.description == want)
     }
+  }
+
+  @Test func anUnknownOutcomesTextSaysToLookTheInvoiceUpBeforeItIsSentAgain() {
+    for (error, text, outcome) in everyError {
+      let mayHaveIssued = outcome == .unknown && text.hasPrefix("ecpay Issue")
+      #expect(text.contains("may have issued") == mayHaveIssued, "\(error)")
+    }
+    #expect(
+      EcpayError.noAnswer(call: .invalid, "r").description
+        == "ecpay Invalid: r. ECPay may have voided the invoice: look it up with lookUpInvoice(.relateNumber(_:)), whose iisInvalidStatus is 1 for a voided one, before you send again"
+    )
   }
 
   @Test func everyErrorSaysWhatIsKnownOfItsRequest() throws {
