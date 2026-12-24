@@ -229,6 +229,9 @@ struct TextComparison: Sendable, CustomTestStringConvertible {
       { .notAnEnvelope(call: .issue, body: $0) },
       { .replyForAnotherTrade(asked: $0, answered: "") },
       { .replyForAnotherTrade(asked: "", answered: $0) },
+      { .replyForAnotherInvoice(member: $0, asked: "", answered: "") },
+      { .replyForAnotherInvoice(member: "", asked: $0, answered: "") },
+      { .replyForAnotherInvoice(member: "", asked: "", answered: $0) },
       { .callbackRepeatsField(name: $0) }, { .unsupportedEncryptType($0) },
       { .callbackNotSigned(merchantID: $0, hasCheckMacValue: true) },
 
@@ -245,6 +248,7 @@ struct TextComparison: Sendable, CustomTestStringConvertible {
           .api(call: .invalid, code: 1, message: composed),
           .validation(call: .issue, composed),
           .replyForAnotherTrade(asked: composed, answered: nil),
+          .replyForAnotherInvoice(member: composed, asked: "", answered: nil),
           .api(call: .issue, code: 2, message: composed),
           .httpStatus(call: .invalid, status: 500, body: composed),
           .httpStatus(call: .issue, status: 501, body: composed),

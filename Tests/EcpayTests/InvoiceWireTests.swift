@@ -69,7 +69,7 @@ let lookUpInvoiceCiphertext =
 
   // ecpay-rs tests/conformance.rs: test_invalid_input_field_names, test_get_issue_input_field_names,
   // test_get_issue_input_omits_the_unused_query_mode.
-  @Test func anInvalidPayloadAndAGetIssuePayloadKeepTheirExactBytes() {
+  @Test func anInvalidPayloadAndAGetIssuePayloadKeepTheirExactBytes() throws {
     #expect(
       text(
         EcpayVoidInvoiceInput(invoiceNo: "AB12345678", invoiceDate: "2024-01-02", reason: "註銷訂單")
@@ -77,14 +77,11 @@ let lookUpInvoiceCiphertext =
         == #"{"MerchantID":"2000132","InvoiceNo":"AB12345678","InvoiceDate":"2024-01-02","Reason":"註銷訂單"}"#
     )
     #expect(
-      text(lookUpInvoiceWireJSON(merchantID: "2000132", query: .relateNumber("o1")))
+      text(try lookUpInvoiceWireJSON(merchantID: "2000132", query: .relateNumber("o1")))
         == #"{"MerchantID":"2000132","RelateNumber":"o1"}"#)
     #expect(
-      text(lookUpInvoiceWireJSON(merchantID: "2000132", query: .relateNumber("")))
-        == #"{"MerchantID":"2000132"}"#)
-    #expect(
       text(
-        lookUpInvoiceWireJSON(
+        try lookUpInvoiceWireJSON(
           merchantID: "2000132", query: .invoice(no: "AB12345678", date: "2024-01-02")))
         == #"{"MerchantID":"2000132","InvoiceNo":"AB12345678","InvoiceDate":"2024-01-02"}"#)
   }

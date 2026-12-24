@@ -66,7 +66,7 @@ import Testing
         call: .getIssue, status: 500,
         reason: "it is 1048577 bytes long, over the 1 MiB this package reads")
       await #expect(throws: want) {
-        try await client.lookUpInvoice(.relateNumber(""), now: fixedNow)
+        try await client.lookUpInvoice(.relateNumber("o1"), now: fixedNow)
       }
       #expect(
         want.description

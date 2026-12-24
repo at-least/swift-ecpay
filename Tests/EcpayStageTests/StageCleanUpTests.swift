@@ -72,7 +72,8 @@ import Testing
 
   /// What `GetIssue` answers with `json` as its `Data`.
   private static func answer(_ json: String) throws -> EcpayLookUpInvoiceOutput {
-    try decodeLookUpInvoiceOutput(parseJSON(json.utf8))
+    try decodeLookUpInvoiceOutput(
+      parseJSON(json.utf8), askedFor: .relateNumber("SE1"))
   }
 
   private let nothingFound: EcpayLookUpInvoiceOutput
@@ -82,9 +83,11 @@ import Testing
   init() throws {
     nothingFound = try Self.answer(#"{"RtnCode":2,"RtnMsg":"查無發票資料，請重新確認"}"#)
     foundFirst = try Self.answer(
-      #"{"RtnCode":1,"IIS_Number":"AB12345678","IIS_Create_Date":"2026-12-24 07:30:00"}"#)
+      #"{"RtnCode":1,"IIS_Relate_Number":"SE1","IIS_Number":"AB12345678","IIS_Create_Date":"2026-12-24 07:30:00"}"#
+    )
     foundSecond = try Self.answer(
-      #"{"RtnCode":1,"IIS_Number":"AB12345679","IIS_Create_Date":"2026-12-24 07:31:00"}"#)
+      #"{"RtnCode":1,"IIS_Relate_Number":"SE1","IIS_Number":"AB12345679","IIS_Create_Date":"2026-12-24 07:31:00"}"#
+    )
   }
 
   /// Failures of `Issue` after which ECPay may have issued: no answer, one that broke off, a gateway's, a status 500 with
@@ -214,7 +217,8 @@ import Testing
 
   @Test func anInvoiceWhoseAnswerLeavesItsNumberOutIsToBeLookedUpByHand() async throws {
     let end = try await outcome(
-      of: .bodyReadFailed(call: .issue, "it broke off"), found: Self.answer(#"{"RtnCode":1}"#),
+      of: .bodyReadFailed(call: .issue, "it broke off"),
+      found: Self.answer(#"{"RtnCode":1,"IIS_Relate_Number":"SE1"}"#),
       voidThrows: voidFailure)
     #expect(
       (end.error as? StageInvoiceMayStand)?.description.contains(

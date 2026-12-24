@@ -30,6 +30,7 @@ encrypted as ECPay specifies:
   ECPay requires of every invoice has no default.
 - `EcpayInvoiceClient.voidInvoice(_:now:)`: `Invalid` (作廢發票).
 - `EcpayInvoiceClient.lookUpInvoice(_:now:)`: `GetIssue` (查詢發票), by `RelateNumber` or by the invoice's number and date.
+  A reply with another invoice than the one asked for is refused.
 
 Each client takes a `platformID`: the platform (特約合作平台商) a merchant's requests are made through, or nil.
 

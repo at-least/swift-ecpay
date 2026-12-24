@@ -343,7 +343,8 @@ private let serverEnvironment = deadProxyEnvironment.merging([
   @Test func theExampleGivesTheNumberOfAnInvoiceThatStandsAndIssuesNoOther() async throws {
     let standing = try await invoicing(
       found:
-        #"{"RtnCode":1,"IIS_Number":"CD12345678","IIS_Issue_Status":"1","IIS_Invalid_Status":"0"}"#)
+        #"{"RtnCode":1,"IIS_Relate_Number":"order0001","IIS_Number":"CD12345678","IIS_Issue_Status":"1","IIS_Invalid_Status":"0"}"#
+    )
     #expect(try standing.result.get() == "CD12345678")
     #expect(standing.asked == ["QueryTradeInfo", "GetIssue"])
   }
@@ -366,7 +367,8 @@ private let serverEnvironment = deadProxyEnvironment.merging([
     _ statuses: String
   ) async throws {
     let voided = try await invoicing(
-      found: #"{"RtnCode":1,"IIS_Number":"CD12345678",\#(statuses)}"#)
+      found:
+        #"{"RtnCode":1,"IIS_Relate_Number":"order0001","IIS_Number":"CD12345678",\#(statuses)}"#)
     #expect(voided.asked == ["QueryTradeInfo", "GetIssue"])
     #expect(
       throws: InvoicingError.invoiceDoesNotStand(tradeNo: "order0001", invoiceNo: "CD12345678")
@@ -377,7 +379,9 @@ private let serverEnvironment = deadProxyEnvironment.merging([
 
   @Test func theExampleTakesAnEmptyInvoiceNumberForNoNumber() async throws {
     let found = try await invoicing(
-      found: #"{"RtnCode":1,"IIS_Issue_Status":"1","IIS_Invalid_Status":"0"}"#)
+      found:
+        #"{"RtnCode":1,"IIS_Relate_Number":"order0001","IIS_Issue_Status":"1","IIS_Invalid_Status":"0"}"#
+    )
     #expect(throws: InvoicingError.invoiceHasNoNumber(tradeNo: "order0001")) {
       try found.result.get()
     }

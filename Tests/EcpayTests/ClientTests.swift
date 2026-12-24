@@ -332,6 +332,14 @@ import Testing
         #"ecpay QueryTradeInfo: ECPay's signed reply names no MerchantTradeNo, and "a" was asked about: take nothing from it and ask again"#
       ),
       (
+        .replyForAnotherInvoice(member: "RelateNumber", asked: "a", answered: "b\n"),
+        #"ecpay GetIssue: ECPay's reply is about the invoice of RelateNumber "b\n", and "a" was asked about: take nothing from it and ask again"#
+      ),
+      (
+        .replyForAnotherInvoice(member: "InvoiceNo", asked: "a", answered: nil),
+        #"ecpay GetIssue: ECPay's reply names no InvoiceNo, and "a" was asked about: take nothing from it and ask again"#
+      ),
+      (
         .callbackRepeatsField(name: "a\n"),
         #"ecpay callback: the field "a\n" comes more than once, and ECPay gives each name once: take it as forged and record nothing"#
       ),

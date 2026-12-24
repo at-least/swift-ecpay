@@ -64,6 +64,9 @@ public enum EcpayError: Error, Equatable, Sendable, CustomStringConvertible {
   case replyNotSigned(merchantID: String, hasCheckMacValue: Bool)
   /// A QueryTradeInfo reply ECPay signed, about another trade than the one asked for: `answered`, nil where it names none.
   case replyForAnotherTrade(asked: String, answered: String?)
+  /// A GetIssue reply with another invoice than the one asked for: `member` (`RelateNumber` or `InvoiceNo`) is what the
+  /// query named it by, and `answered` the reply's own, nil where it has none.
+  case replyForAnotherInvoice(member: String, asked: String, answered: String?)
   /// A callback with two fields of the name `name`, `CheckMacValue` too: ECPay gives each name once.
   case callbackRepeatsField(name: String)
   /// A callback whose `CheckMacValue` is missing, or is not the one of its fields under the payment keys of `merchantID`:
@@ -93,7 +96,8 @@ public enum EcpayError: Error, Equatable, Sendable, CustomStringConvertible {
       true
     case .validation, .api, .responseTooLarge, .transCode, .notAnEnvelope, .unexpectedReply,
       .issuedWithoutNumber,
-      .replyNotSigned, .replyForAnotherTrade, .callbackRepeatsField, .callbackNotSigned,
+      .replyNotSigned, .replyForAnotherTrade, .replyForAnotherInvoice, .callbackRepeatsField,
+      .callbackNotSigned,
       .unsupportedEncryptType, .dataUnreadable, .cryptoFailure, .bodyReadFailed:
       false
     }
@@ -125,6 +129,8 @@ public enum EcpayError: Error, Equatable, Sendable, CustomStringConvertible {
       (nil, [hasCheckMacValue ? 1 : 0], ["replyNotSigned", merchantID])
     case .replyForAnotherTrade(let asked, let answered):
       (nil, [answered == nil ? 0 : 1], ["replyForAnotherTrade", asked, answered ?? ""])
+    case .replyForAnotherInvoice(let member, let asked, let answered):
+      (nil, [answered == nil ? 0 : 1], ["replyForAnotherInvoice", member, asked, answered ?? ""])
     case .callbackRepeatsField(let name): (nil, [], ["callbackRepeatsField", name])
     case .callbackNotSigned(let merchantID, let hasCheckMacValue):
       (nil, [hasCheckMacValue ? 1 : 0], ["callbackNotSigned", merchantID])
@@ -161,6 +167,8 @@ public enum EcpayError: Error, Equatable, Sendable, CustomStringConvertible {
       "ecpay QueryTradeInfo: \(hasCheckMacValue ? "the CheckMacValue of ECPay's reply is not the one of its fields under the payment keys" : "ECPay's reply has no CheckMacValue"): check that the payment HashKey and HashIV are those of merchant \(merchantID)"
     case .replyForAnotherTrade(let asked, let answered):
       "ecpay QueryTradeInfo: ECPay's signed reply \(answered.map { "is about MerchantTradeNo \(bodyExcerpt($0))" } ?? "names no MerchantTradeNo"), and \(bodyExcerpt(asked)) was asked about: take nothing from it and ask again"
+    case .replyForAnotherInvoice(let member, let asked, let answered):
+      "ecpay GetIssue: ECPay's reply \(answered.map { "is about the invoice of \(member) \(bodyExcerpt($0))" } ?? "names no \(member)"), and \(bodyExcerpt(asked)) was asked about: take nothing from it and ask again"
     case .callbackRepeatsField(let name):
       "ecpay callback: the field \(bodyExcerpt(name)) comes more than once, and ECPay gives each name once: take it as forged and record nothing"
     case .callbackNotSigned(let merchantID, let hasCheckMacValue):

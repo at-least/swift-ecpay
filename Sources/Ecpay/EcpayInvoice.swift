@@ -575,7 +575,7 @@ public struct EcpayLookUpInvoiceOutput: Equatable, Sendable {
 /// How `lookUpInvoice`, ECPay's `GetIssue`, finds its invoice. ECPay chooses the mode by which members the payload has, and answers
 /// "no such invoice" when a member of the other mode rides along, even empty: each case sends only its own.
 public enum EcpayLookUpInvoiceQuery: Equatable, Sendable {
-  /// By the `RelateNumber` it was issued with.
+  /// By the `RelateNumber` it was issued with, whose letters ECPay takes as the same in either case.
   case relateNumber(String)
   /// By its number and the day it was issued, `yyyy-MM-dd`: the first ten characters of `Issue`'s `InvoiceDate`.
   case invoice(no: String, date: String)
@@ -590,14 +590,26 @@ public enum EcpayLookUpInvoiceQuery: Equatable, Sendable {
   }
 }
 
-func lookUpInvoiceWireJSON(merchantID: String, query: EcpayLookUpInvoiceQuery) -> JSONValue {
+func lookUpInvoiceWireJSON(
+  merchantID: String, query: EcpayLookUpInvoiceQuery
+) throws(EcpayError) -> JSONValue {
   var members: [JSONValue.Member] = [.init("MerchantID", .string(merchantID))]
   switch query {
   case .relateNumber(let relateNumber):
-    if !relateNumber.isEmpty {
-      members.append(.init("RelateNumber", .string(relateNumber)))
+    guard !relateNumber.isEmpty else {
+      throw .validation(
+        call: .getIssue, "the RelateNumber is empty: give the one the invoice was issued with")
     }
+    members.append(.init("RelateNumber", .string(relateNumber)))
   case .invoice(let no, let date):
+    guard !no.isEmpty else {
+      throw .validation(call: .getIssue, "the InvoiceNo is empty: give the invoice's number")
+    }
+    guard !date.isEmpty else {
+      throw .validation(
+        call: .getIssue,
+        "the InvoiceDate is empty: give the day the invoice was issued, yyyy-MM-dd")
+    }
     members.append(.init("InvoiceNo", .string(no)))
     members.append(.init("InvoiceDate", .string(date)))
   }
@@ -780,10 +792,35 @@ func decodeVoidInvoiceOutput(_ value: JSONValue) throws(EcpayError) -> EcpayVoid
     invoiceNo: members.invoiceNo ?? "")
 }
 
-func decodeLookUpInvoiceOutput(_ value: JSONValue) throws(EcpayError) -> EcpayLookUpInvoiceOutput {
+/// `text` with its ASCII letters in lowercase: ECPay's document of `Issue` takes 123abc456 and 123ABC456 as one RelateNumber.
+private func lowercasedASCII(_ text: String) -> String {
+  String(
+    decoding: text.utf8.map { byte in
+      (UInt8(ascii: "A")...UInt8(ascii: "Z")).contains(byte) ? byte + 32 : byte
+    }, as: UTF8.self)
+}
+
+/// `value`, the `Data` that `GetIssue` answered `query` with. One with an invoice, which is its `RtnCode` 1, is about the
+/// invoice of the query, or it is refused before the rest of it is read.
+func decodeLookUpInvoiceOutput(
+  _ value: JSONValue, askedFor query: EcpayLookUpInvoiceQuery
+) throws(EcpayError) -> EcpayLookUpInvoiceOutput {
   let members = try ReplyMembers(value, of: .getIssue)
+  let rtnCode = try members.rtnCode()
+  if rtnCode == 1 {
+    let (member, asked, answered) =
+      switch query {
+      case .relateNumber(let asked):
+        ("RelateNumber", asked, try members.string("IIS_Relate_Number"))
+      case .invoice(let asked, _): ("InvoiceNo", asked, try members.string("IIS_Number"))
+      }
+    guard sameBytes(lowercasedASCII(asked), lowercasedASCII(answered)) else {
+      throw .replyForAnotherInvoice(
+        member: member, asked: asked, answered: answered.isEmpty ? nil : answered)
+    }
+  }
   return EcpayLookUpInvoiceOutput(
-    rtnCode: try members.rtnCode(),
+    rtnCode: rtnCode,
     rtnMsg: members.rtnMsg(),
     iisMerID: members.loose("IIS_Mer_ID"),
     channelPartner: try members.string("ChannelPartner"),

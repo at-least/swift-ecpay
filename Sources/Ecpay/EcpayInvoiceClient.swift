@@ -58,14 +58,16 @@ public struct EcpayInvoiceClient: Sendable, CustomStringConvertible, CustomDebug
     return try decodeVoidInvoiceOutput(reply)
   }
 
-  /// Looks a B2C invoice up by ECPay's `GetIssue` (查詢發票), sending `now` as the request's `Timestamp`. The reply's `RtnCode` is returned, not checked: "no such invoice" (2) is
-  /// an answer, not a failure.
+  /// Looks a B2C invoice up by ECPay's `GetIssue` (查詢發票), sending `now` as the request's `Timestamp`. The reply's
+  /// `RtnCode` is returned, not checked: "no such invoice" (2) is an answer, not a failure. An invoice that is found, with
+  /// `RtnCode` 1, is the one of `query`: a reply whose `RelateNumber`, or, for a query by number and day, whose number is
+  /// another's throws `.replyForAnotherInvoice`. The day is ECPay's to compare, and is in `iisCreateDate`.
   public func lookUpInvoice(
     _ query: EcpayLookUpInvoiceQuery, now: Date
   ) async throws(EcpayError) -> EcpayLookUpInvoiceOutput {
-    let payload = lookUpInvoiceWireJSON(merchantID: merchantID, query: query)
+    let payload = try lookUpInvoiceWireJSON(merchantID: merchantID, query: query)
     let reply = try await callInvoiceAPI(.getIssue, payload: payload, now: now)
-    return try decodeLookUpInvoiceOutput(reply)
+    return try decodeLookUpInvoiceOutput(reply, askedFor: query)
   }
 
   private func callInvoiceAPI(

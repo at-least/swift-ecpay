@@ -133,7 +133,8 @@ import Testing
       "IIS_Random_Number":"6866","InvoiceRemark":"發票備註","PosBarCode":"10810UV111000126866",
       "QRCode_Left":"left","QRCode_Right":"right"}
       """#
-    let out = try decodeLookUpInvoiceOutput(parseJSON(reply.utf8))
+    let out = try decodeLookUpInvoiceOutput(
+      parseJSON(reply.utf8), askedFor: .relateNumber("20181028000000020"))
     func string(_ content: String) -> EcpayLooseValue { EcpayLooseValue(value: .string(content)) }
     func number(_ literal: String) -> EcpayLooseValue {
       EcpayLooseValue(value: .number(JSONNumber(unchecked: literal)))
@@ -175,7 +176,10 @@ import Testing
     #expect(lowercase.rtnMsg == "")
 
     let nulls = try await lookUpInvoice(
-      .object([.init("RtnCode", .int(1)), .init("IIS_Number", .null), .init("Items", .null)]))
+      .object([
+        .init("RtnCode", .int(1)), .init("IIS_Relate_Number", .string("o1")),
+        .init("IIS_Number", .null), .init("Items", .null),
+      ]))
     #expect(nulls.rtnCode == 1)
     #expect(nulls.iisNumber == "")
     #expect(nulls.items == nil)
@@ -189,20 +193,20 @@ import Testing
         "RtnCode is a number that is no whole one, where a whole number was wanted", nil
       ),
       (
-        #"{"RtnCode":1,"IIS_Number":"AB12345678","Items":"x"}"#,
+        #"{"RtnCode":1,"IIS_Relate_Number":"o1","IIS_Number":"AB12345678","Items":"x"}"#,
         "Items is a string, where an array or null was wanted", "AB12345678"
       ),
       (
-        #"{"RtnCode":1,"IIS_Number":"AB12345678","Items":[1]}"#,
+        #"{"RtnCode":1,"IIS_Relate_Number":"o1","IIS_Number":"AB12345678","Items":[1]}"#,
         "item 1 of Items is a number, where an object was wanted", "AB12345678"
       ),
       (
-        #"{"RtnCode":1,"IIS_Number":"AB12345678","Items":[{},{"ItemPrice":"5"}]}"#,
+        #"{"RtnCode":1,"IIS_Relate_Number":"o1","IIS_Number":"AB12345678","Items":[{},{"ItemPrice":"5"}]}"#,
         "ItemPrice of item 2 of Items is a string, where a finite number or null was wanted",
         "AB12345678"
       ),
       (
-        #"{"RtnCode":1,"IIS_Number":5}"#,
+        #"{"RtnCode":1,"IIS_Relate_Number":"o1","IIS_Number":5}"#,
         "IIS_Number is a number, where a string or null was wanted",
         nil
       ),
@@ -543,7 +547,7 @@ import Testing
       }
     }
     let numbers = try await lookUpInvoice(
-      #"{"RtnCode":1,"IIS_Mer_ID":2000132,"IIS_Issue_Status":1,"IIS_Invalid_Status":0,"IIS_Upload_Status":1,"IIS_Category":0,"IIS_Tax_Rate":0.05,"Items":[{"ItemSeq":1,"ItemName":"a","ItemCount":1,"ItemWord":"個","ItemPrice":100.5,"ItemTaxType":"3","ItemAmount":100,"ItemRemark":null}]}"#
+      #"{"RtnCode":1,"IIS_Relate_Number":"o1","IIS_Mer_ID":2000132,"IIS_Issue_Status":1,"IIS_Invalid_Status":0,"IIS_Upload_Status":1,"IIS_Category":0,"IIS_Tax_Rate":0.05,"Items":[{"ItemSeq":1,"ItemName":"a","ItemCount":1,"ItemWord":"個","ItemPrice":100.5,"ItemTaxType":"3","ItemAmount":100,"ItemRemark":null}]}"#
     )
     #expect(numbers.iisMerID?.json == "2000132")
     #expect(numbers.iisMerID?.text == "2000132")
@@ -559,7 +563,7 @@ import Testing
           itemTaxType: .free, itemAmount: 100)
       ])
     let strings = try await lookUpInvoice(
-      #"{"RtnCode":1,"IIS_Mer_ID":"2000132","IIS_Issue_Status":"1","IIS_Invalid_Status":"0","IIS_Upload_Status":"1","IIS_Category":"B2C","Items":[{"ItemTaxType":"x9"}]}"#
+      #"{"RtnCode":1,"IIS_Relate_Number":"o1","IIS_Mer_ID":"2000132","IIS_Issue_Status":"1","IIS_Invalid_Status":"0","IIS_Upload_Status":"1","IIS_Category":"B2C","Items":[{"ItemTaxType":"x9"}]}"#
     )
     #expect(strings.iisMerID?.json == #""2000132""#)
     #expect(strings.iisMerID?.text == "2000132")
@@ -588,9 +592,80 @@ import Testing
     }
   }
 
+  @Test func aReplyWithAnotherInvoiceThanTheOneOfTheQueryIsRefused() throws {
+    func asked(
+      _ query: EcpayLookUpInvoiceQuery, answered json: String
+    ) throws -> EcpayLookUpInvoiceOutput {
+      try decodeLookUpInvoiceOutput(parseJSON(json.utf8), askedFor: query)
+    }
+    let reply = #"{"RtnCode":1,"IIS_Relate_Number":"Ord1","IIS_Number":"AB12345678"}"#
+    let byNumber = EcpayLookUpInvoiceQuery.invoice(no: "AB12345678", date: "2024-01-02")
+    #expect(try asked(.relateNumber("Ord1"), answered: reply).iisNumber == "AB12345678")
+    // by ECPay's document of Issue, 123abc456 and 123ABC456 are one RelateNumber
+    #expect(try asked(.relateNumber("oRD1"), answered: reply).iisNumber == "AB12345678")
+    #expect(try asked(byNumber, answered: reply).iisRelateNumber == "Ord1")
+    #expect(
+      throws: EcpayError.replyForAnotherInvoice(
+        member: "RelateNumber", asked: "Ord2", answered: "Ord1")
+    ) {
+      try asked(.relateNumber("Ord2"), answered: reply)
+    }
+    #expect(
+      throws: EcpayError.replyForAnotherInvoice(
+        member: "InvoiceNo", asked: "AB12345679", answered: "AB12345678")
+    ) {
+      try asked(.invoice(no: "AB12345679", date: "2024-01-02"), answered: reply)
+    }
+    // another invoice's reply is refused for that, whatever else is wrong with it
+    #expect(
+      throws: EcpayError.replyForAnotherInvoice(
+        member: "RelateNumber", asked: "Ord2", answered: "Ord1")
+    ) {
+      try asked(
+        .relateNumber("Ord2"), answered: #"{"RtnCode":1,"IIS_Relate_Number":"Ord1","Items":5}"#)
+    }
+    for unnamed in [#"{"RtnCode":1}"#, #"{"RtnCode":1,"IIS_Relate_Number":"","IIS_Number":null}"#] {
+      #expect(
+        throws: EcpayError.replyForAnotherInvoice(
+          member: "RelateNumber", asked: "Ord1", answered: nil)
+      ) {
+        try asked(.relateNumber("Ord1"), answered: unnamed)
+      }
+      #expect(
+        throws: EcpayError.replyForAnotherInvoice(
+          member: "InvoiceNo", asked: "AB12345678", answered: nil)
+      ) {
+        try asked(byNumber, answered: unnamed)
+      }
+    }
+    // no such invoice: there is nothing to name
+    #expect(try asked(.relateNumber("Ord1"), answered: #"{"RtnCode":2}"#).rtnCode == 2)
+    #expect(try asked(byNumber, answered: #"{"RtnCode":2}"#).rtnCode == 2)
+  }
+
+  @Test func aQueryWithAnEmptyTextIsRefusedBeforeItIsSent() async throws {
+    let refusals: [(EcpayLookUpInvoiceQuery, String)] = [
+      (.relateNumber(""), "the RelateNumber is empty: give the one the invoice was issued with"),
+      (.invoice(no: "", date: "2024-01-02"), "the InvoiceNo is empty: give the invoice's number"),
+      (
+        .invoice(no: "AB12345678", date: ""),
+        "the InvoiceDate is empty: give the day the invoice was issued, yyyy-MM-dd"
+      ),
+    ]
+    try await withFakeECPay(answering: FakeAnswer(status: 500)) { fake in
+      let client = try invoiceClient(fake.origin)
+      for (query, reason) in refusals {
+        await #expect(throws: EcpayError.validation(call: .getIssue, reason)) {
+          try await client.lookUpInvoice(query, now: fixedNow)
+        }
+      }
+      #expect(fake.received.isEmpty)
+    }
+  }
+
   // ecpay-rs tests/invoice_apis.rs: envelope_carries_the_platform_id.
   @Test func theEnvelopeNamesThePlatformTheClientWasGiven() async throws {
-    let found = try encryptedEnvelope(json: #"{"RtnCode":1}"#)
+    let found = try encryptedEnvelope(json: #"{"RtnCode":1,"IIS_Relate_Number":"o1"}"#)
     try await withFakeECPay(answering: FakeAnswer(body: found)) { fake in
       let client = try invoiceClient(fake.origin, platformID: "3002607")
       _ = try await client.lookUpInvoice(.relateNumber("o1"), now: fixedNow)
