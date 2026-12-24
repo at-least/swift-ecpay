@@ -36,31 +36,59 @@ func isLoopbackHost(_ host: String) -> Bool {
   loopbackHosts.contains { sameBytes($0, host) }
 }
 
-/// The parsed `urlString`, refused when a signed or encrypted request must not go to it: anything but `https://`
-/// with a host, except `http://` to a loopback host. That host is read twice and both readings must be loopback:
-/// from the text byte by byte (no userinfo, nothing after a bracketed address but a port), and from the URL as
-/// Foundation parses it, which is the host the request is dialed to.
+/// The parsed base URL `urlString`, refused when a signed or encrypted request must not go to it: anything but `https://`
+/// with a host, except `http://` to a loopback host, and any with a user part, a query or a fragment, as an action is
+/// joined to its end. A loopback host is read twice and both readings must be loopback: from the text byte by byte
+/// (nothing after a bracketed address but a port), and from the URL as Foundation parses it, which is the host the
+/// request is dialed to.
 @discardableResult
 func ensureEcpayHTTPS(_ urlString: String) throws(EcpayError) -> URL {
+  let text = Array(urlString.utf8)
+  let parsed = URL(string: urlString)
+  let afterScheme =
+    urlString.range(of: "://").map { urlString[$0.upperBound...].utf8 } ?? "".utf8[...]
+  let authority = afterScheme.prefix { !authorityEnds.contains($0) }
+  if authority.contains(UInt8(ascii: "@")) || parsed?.user != nil || parsed?.password != nil {
+    throw .validation(
+      "the base URL has a user part, which is not repeated here as it may hold a password: write it as https://host/path"
+    )
+  }
+  if text.contains(UInt8(ascii: "?")) || text.contains(UInt8(ascii: "#")) {
+    throw .validation(
+      "the base URL \(quotedURL(urlString)) has a query or a fragment after it: write it as https://host/path"
+    )
+  }
   let lowerPrefix = urlString.prefix(8).lowercased()
   if lowerPrefix.hasPrefix("https://") {
-    guard let parsed = URL(string: urlString), let host = parsed.host, !host.isEmpty else {
+    guard let parsed, let host = parsed.host, !host.isEmpty else {
       throw .validation(
-        "refusing to send signed payload to a URL without a host: \(urlString) (write it as https://host/path)"
-      )
+        "the base URL \(quotedURL(urlString)) names no host: write it as https://host/path")
     }
     return parsed
   }
-  if lowerPrefix.hasPrefix("http://"), let host = loopbackHost(ofHTTP: urlString),
-    let parsed = URL(string: urlString), parsed.user == nil, parsed.password == nil,
+  if lowerPrefix.hasPrefix("http://"), let host = loopbackHost(ofHTTP: urlString), let parsed,
     let dialed = parsed.host.map({ asciiLowercased($0.utf8) }),
     dialed.elementsEqual(host.utf8) || dialed.elementsEqual(("[" + host + "]").utf8)
   {
     return parsed
   }
   throw .validation(
-    "refusing to send signed payload over a non-https URL: \(urlString) (use https; http is allowed only for loopback hosts: \(loopbackHosts.joined(separator: ", ")))"
+    "the base URL \(quotedURL(urlString)) is not https, and nothing signed is sent to it: write it as https://host/path; http:// is for a loopback host alone (\(loopbackHosts.joined(separator: ", ")))"
   )
+}
+
+/// The bytes that end the authority of a URL.
+private let authorityEnds = Array("/?#".utf8)
+
+/// `urlString` as an error quotes it: up to its query or fragment, which may hold a secret, and not at all where an `@`
+/// may follow a password.
+private func quotedURL(_ urlString: String) -> String {
+  let bytes = urlString.utf8
+  guard !bytes.contains(UInt8(ascii: "@")) else {
+    return "(not repeated here, as it holds an @ and what stands before that may be a password)"
+  }
+  let path = bytes.prefix { $0 != UInt8(ascii: "?") && $0 != UInt8(ascii: "#") }
+  return bodyExcerpt(String(decoding: path, as: UTF8.self))
 }
 
 /// The lowercased host of an `http://` URL's text when it is a loopback one and the authority is nothing but

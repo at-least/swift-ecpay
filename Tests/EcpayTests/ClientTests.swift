@@ -111,27 +111,80 @@ import Testing
     }
     for refused in [
       "http://payment-stage.ecpay.com.tw/Cashier/", "http://payment.ecpay.com.tw/Cashier/",
-      "http://127.0.0.1.evil.com/", "http://192.168.1.10/", "http://user@127.0.0.1/",
-      "ftp://payment.ecpay.com.tw/", "ftp://x/", "payment.ecpay.com.tw", "", "http", "https",
-      "HTTP",
-      "HTTPS", "http://127.0.0.1:80@evil.com/x", "http://localhost:443@evil.com/x",
-      "http://[::1]:80@evil.com/", "http://localhost@evil.com:80/", "http://127.0.0.1%40evil.com/",
-      "http://127.0.0.1\\@evil.com/",
+      "http://127.0.0.1.evil.com/", "http://192.168.1.10/", "ftp://payment.ecpay.com.tw/",
+      "ftp://x/", "payment.ecpay.com.tw", "", "http", "https", "HTTP", "HTTPS",
+      "http://127.0.0.1%40evil.com/", "http://[::1]evil.com/", "http://[::1].evil.com/",
+      "http://[::1]:80evil.com/", "http://[::1", "http://[localhost]/", "http://::1/",
+      "http://127.0.0.1:80:80/", "http://localhost:8a/", "http:///x", "http://:80/",
+    ] {
+      #expect(refusals(of: refused) == Array(repeating: notHTTPS(#""\#(refused)""#), count: 3))
+    }
+    // a scalar that joins the character before it is quoted by its number
+    for (refused, quoted) in [
+      ("http://localhost\u{FE0F}/", #""http://localhost\u{fe0f}/""#),
+      ("http://127.0.0.1\u{301}/", #""http://127.0.0.1\u{301}/""#),
+    ] {
+      #expect(refusals(of: refused) == Array(repeating: notHTTPS(quoted), count: 3))
+    }
+  }
+
+  private func notHTTPS(_ quoted: String) -> EcpayError {
+    .validation(
+      "the base URL \(quoted) is not https, and nothing signed is sent to it: write it as https://host/path; http:// is for a loopback host alone (127.0.0.1, localhost, ::1)"
+    )
+  }
+
+  /// What the rule itself and each of the two clients throw for the base URL `url`, nil where one takes it.
+  private func refusals(of url: String) -> [EcpayError?] {
+    func refusal(_ make: () throws(EcpayError) -> Void) -> EcpayError? {
+      do {
+        try make()
+        return nil
+      } catch {
+        return error
+      }
+    }
+    return [
+      refusal { () throws(EcpayError) in _ = try ensureEcpayHTTPS(url) },
+      refusal { () throws(EcpayError) in _ = try paymentClient(url) },
+      refusal { () throws(EcpayError) in _ = try invoiceClient(url) },
+    ]
+  }
+
+  @Test func aURLWithAUserPartIsRefusedByAnErrorThatDoesNotRepeatIt() {
+    let userPart = EcpayError.validation(
+      "the base URL has a user part, which is not repeated here as it may hold a password: write it as https://host/path"
+    )
+    for refused in [
+      "https://user@payment.ecpay.com.tw/Cashier/", "https://user:hunter2@payment.ecpay.com.tw/",
+      "https://:hunter2@payment.ecpay.com.tw/", "https://@payment.ecpay.com.tw/",
+      "https://user:hunter2@payment.ecpay.com.tw/?x=1", "ftp://user:hunter2@x/",
+      "http://user@127.0.0.1/", "http://127.0.0.1:80@evil.com/x", "http://localhost:443@evil.com/x",
+      "http://[::1]:80@evil.com/", "http://localhost@evil.com:80/", "http://127.0.0.1\\@evil.com/",
       // an `@` with a combining scalar after it is one Character that is not "@"
       "http://localhost:80@\u{FE0F}evil.com/", "http://127.0.0.1@\u{301}evil.com/",
-      "http://[::1]evil.com/", "http://[::1].evil.com/", "http://[::1]:80evil.com/",
-      "http://[::1", "http://[localhost]/", "http://::1/", "http://127.0.0.1:80:80/",
-      "http://localhost:8a/", "http://localhost\u{FE0F}/", "http://127.0.0.1\u{301}/",
-      "http:///x", "http://:80/",
+      "https://user:hunter2@\u{301}payment.ecpay.com.tw/",
     ] {
-      let want = EcpayError.validation(
-        "refusing to send signed payload over a non-https URL: \(refused) (use https; http is allowed only for loopback hosts: 127.0.0.1, localhost, ::1)"
-      )
-      #expect(throws: want, "\(refused)") {
-        try ensureEcpayHTTPS(refused)
+      #expect(refusals(of: refused) == [userPart, userPart, userPart], "\(refused)")
+    }
+    // without a scheme, or with a slash in the password, no user part is read, and what may be one is not quoted either
+    for refused in ["user:hunter2@payment.ecpay.com.tw/", "http://user:hunter2/x@127.0.0.1/"] {
+      let want = notHTTPS(
+        "(not repeated here, as it holds an @ and what stands before that may be a password)")
+      #expect(refusals(of: refused) == [want, want, want], "\(refused)")
+    }
+  }
+
+  @Test func aURLWithAQueryOrAFragmentIsRefusedByAnErrorThatDoesNotRepeatThem() {
+    for after in ["?", "?token=hunter2", "#", "#part", "?a=1#b", "\u{301}?x"] {
+      for base in ["https://payment.ecpay.com.tw/Cashier/", "http://127.0.0.1:9527/Cashier/"] {
+        let errors = refusals(of: base + after)
+        #expect(Set(errors.map { $0?.description }).count == 1)
+        let text = errors.first??.description ?? ""
+        #expect(text.hasPrefix(#"ecpay: the base URL "\#(base)"#), "\(text)")
+        #expect(text.hasSuffix("has a query or a fragment after it: write it as https://host/path"))
+        #expect(!text.contains("hunter2"))
       }
-      #expect(throws: want, "\(refused)") { try paymentClient(refused) }
-      #expect(throws: want, "\(refused)") { try invoiceClient(refused) }
     }
   }
 
@@ -139,11 +192,11 @@ import Testing
   @Test func aURLThatNamesNoHostIsRefusedWhenTheClientIsMade() throws {
     let custom = EcpayURLs.custom(origin: "https://")
     for hostless in [
-      "https://", "https:///Cashier/", "https://:443/Cashier/", "https://?x", "HTTPS://",
+      "https://", "https:///Cashier/", "https://:443/Cashier/", "HTTPS://",
       custom.payment, custom.invoice,
     ] {
       let want = EcpayError.validation(
-        "refusing to send signed payload to a URL without a host: \(hostless) (write it as https://host/path)"
+        "the base URL \"\(hostless)\" names no host: write it as https://host/path"
       )
       #expect(throws: want, "\(hostless)") {
         try paymentClient(hostless)

@@ -21,15 +21,15 @@ let fixedNowUnixSeconds: Int64 = 1_788_753_600
 /// host is never proxied) and any other host not at all.
 let deadProxyEnvironment = ["HTTPS_PROXY": "http://127.0.0.1:1"]
 
-func stagePaymentKeys() throws -> EcpayPaymentKeys {
+func stagePaymentKeys() throws(EcpayError) -> EcpayPaymentKeys {
   try EcpayPaymentKeys(key: stagePaymentKey, iv: stagePaymentIV)
 }
 
-func samplePaymentKeys() throws -> EcpayPaymentKeys {
+func samplePaymentKeys() throws(EcpayError) -> EcpayPaymentKeys {
   try EcpayPaymentKeys(key: samplePaymentKey, iv: samplePaymentIV)
 }
 
-func stageInvoiceKeys() throws -> EcpayInvoiceKeys {
+func stageInvoiceKeys() throws(EcpayError) -> EcpayInvoiceKeys {
   try EcpayInvoiceKeys(key: stageInvoiceKey, iv: stageInvoiceIV)
 }
 
@@ -38,9 +38,11 @@ func stageInvoiceKeys() throws -> EcpayInvoiceKeys {
 func paymentClient(
   _ paymentURL: String, merchantID: String = stageMerchantID, platformID: String? = nil,
   keys: EcpayPaymentKeys? = nil
-) throws -> EcpayPaymentClient {
-  try EcpayPaymentClient(
-    merchantID: merchantID, platformID: platformID, keys: keys ?? stagePaymentKeys(),
+) throws(EcpayError) -> EcpayPaymentClient {
+  // `??` would lose the type of what stagePaymentKeys throws
+  let used = if let keys { keys } else { try stagePaymentKeys() }
+  return try EcpayPaymentClient(
+    merchantID: merchantID, platformID: platformID, keys: used,
     urls: EcpayURLs(payment: paymentURL, invoice: "not the payment API's"),
     environment: deadProxyEnvironment)
 }
@@ -48,7 +50,7 @@ func paymentClient(
 /// The other way, for the invoice API.
 func invoiceClient(
   _ invoiceURL: String, merchantID: String = stageMerchantID, platformID: String? = nil
-) throws -> EcpayInvoiceClient {
+) throws(EcpayError) -> EcpayInvoiceClient {
   try EcpayInvoiceClient(
     merchantID: merchantID, platformID: platformID, keys: stageInvoiceKeys(),
     urls: EcpayURLs(payment: "not the invoice API's", invoice: invoiceURL),
