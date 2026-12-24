@@ -93,7 +93,7 @@ import Testing
   /// Failures of `Issue` after which ECPay may have issued: no answer, one that broke off, a gateway's, a status 500 with
   /// another TransCode than the two stage gives before it reads the request, one that says nothing.
   private static let maybeIssued: [EcpayError] = [
-    .transportUnreachable(call: .issue, "no answer"), .bodyReadFailed(call: .issue, "it broke off"),
+    .noAnswer(call: .issue, "no answer"), .bodyReadFailed(call: .issue, "it broke off"),
     .httpStatus(call: .issue, status: 502, body: "Bad Gateway"),
     .httpStatus(call: .issue, status: 500, body: ""), refusedBeforeReading(transCode: 999),
     .httpStatusBodyReadFailed(call: .issue, status: 504, reason: "it broke off"),
@@ -101,7 +101,7 @@ import Testing
     .notAnEnvelope(call: .issue, body: "<html>"),
     .dataUnreadable(call: .issue, EcpayUnreadableData(stepForServerLog: .padding)),
     .unexpectedReply(call: .issue, reason: "RtnCode is missing", invoiceNo: nil),
-    .issuedWithoutNumber(relateNumber: "SE1"),
+    .issuedWithoutNumber(relateNumber: "SE1"), .cancelled(call: .issue, requestHandedOver: true),
   ]
 
   @Test(arguments: maybeIssued)
@@ -121,7 +121,7 @@ import Testing
   func anIssueThatFailedAndIsFoundIsVoidedAndItsOwnErrorGoesOn(_ failure: EcpayError) async {
     let end = await outcome(of: failure, found: foundFirst)
     #expect(end.voided == ["AB12345678"])
-    if case .transportUnreachable = failure {
+    if case .noAnswer = failure {
       #expect(end.error is StageUnreachable)
     } else {
       #expect(end.error as? EcpayError == failure)
@@ -149,9 +149,16 @@ import Testing
   @Test func anIssueThatWasNeverSentGoesOnAsItIsAndNothingIsLookedUp() async throws {
     for unsent in [
       EcpayError.validation(call: .issue, "SalesAmount"), .validation(call: nil, "HashKey"),
+      .cancelled(call: .issue, requestHandedOver: false),
     ] {
       #expect(try await errorWithNoLookUp(after: unsent) == unsent)
     }
+  }
+
+  @Test func aRequestThatDidNotGoOutIsNotLookedUp() async throws {
+    let end = await outcome(of: .notSent(call: .issue, "refused"), found: foundFirst)
+    #expect(end.voided == [])
+    #expect(end.error is StageUnreachable)
   }
 
   @Test func aTransCodeOtherThan1GoesOnAsItIsAndNothingIsLookedUp() async throws {
@@ -185,7 +192,7 @@ import Testing
 
   @Test func aLookUpThatFindsOnlyTheInvoiceKnownBeforeDoesNotTakeItForTheOneIssued() async {
     let end = await outcome(
-      of: .transportUnreachable(call: .issue, "no answer"), besides: first, found: foundFirst)
+      of: .noAnswer(call: .issue, "no answer"), besides: first, found: foundFirst)
     #expect(end.voided == [])
     let error = end.error as? StageInvoiceMayStand
     #expect(error?.cleanUp is StageInvoiceNotFoundYet, "\(String(describing: end.error))")
@@ -197,7 +204,7 @@ import Testing
 
   @Test func aLookUpThatFindsAnotherInvoiceThanTheOneKnownBeforeVoidsIt() async {
     let end = await outcome(
-      of: .transportUnreachable(call: .issue, "no answer"), besides: first, found: foundSecond)
+      of: .noAnswer(call: .issue, "no answer"), besides: first, found: foundSecond)
     #expect(end.voided == ["AB12345679"])
     #expect(end.error is StageUnreachable)
   }

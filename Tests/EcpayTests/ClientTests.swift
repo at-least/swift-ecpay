@@ -269,132 +269,160 @@ import Testing
     }
   }
 
+  /// Each case of `EcpayError`, with its text and what it says of the request.
+  private let everyError: [(error: EcpayError, text: String, outcome: EcpayRequestOutcome)] = [
+    (.validation(call: nil, "v"), "ecpay: v", .notSent),
+    (.validation(call: .issue, "v"), "ecpay Issue: v", .notSent),
+    (
+      .api(call: .issue, code: 2, message: "m"),
+      #"ecpay Issue: ECPay refused it with RtnCode 2 and says "m": look to what that names"#,
+      .refused
+    ),
+    (
+      .httpStatus(call: .queryTradeInfo, status: 500, body: "b"),
+      #"ecpay QueryTradeInfo: the answer has HTTP status 500, where 200 was wanted, and the body "b": look to what that names"#,
+      .unknown
+    ),
+    (
+      .httpStatusBodyReadFailed(call: .getIssue, status: 500, reason: "r"),
+      "ecpay GetIssue: the answer has HTTP status 500, where 200 was wanted, and its body could not be read: r",
+      .unknown
+    ),
+    (
+      .responseTooLarge(call: .getIssue, declaredLength: 2_000_000),
+      "ecpay GetIssue: the answer is 2000000 bytes long, over the 1 MiB this package reads, and no answer of ECPay's is: look to what answers at the base URL and to the proxy",
+      .unknown
+    ),
+    (
+      .responseTooLarge(call: .getIssue, declaredLength: nil),
+      "ecpay GetIssue: the answer is over the 1 MiB this package reads, and no answer of ECPay's is: look to what answers at the base URL and to the proxy",
+      .unknown
+    ),
+    (
+      .transCode(call: .invalid, code: 0, message: "m"),
+      #"ecpay Invalid: ECPay refused the request before it read its Data, with TransCode 0, and says "m": check the invoice HashKey and HashIV, the MerchantID and this machine's clock"#,
+      .refused
+    ),
+    (
+      .notAnEnvelope(call: .getIssue, body: "b"),
+      #"ecpay GetIssue: the answer is no envelope of ECPay's, which is a JSON object with a TransCode, but "b": look to what answers at the base URL and to the proxy"#,
+      .unknown
+    ),
+    (
+      .unexpectedReply(call: .getIssue, reason: "Items is a string", invoiceNo: nil),
+      "ecpay GetIssue: in the Data of ECPay's answer Items is a string: ECPay's document says otherwise, so tell https://github.com/at-least/swift-ecpay",
+      .unknown
+    ),
+    (
+      .unexpectedReply(
+        call: .issue, reason: "InvoiceDate is a number", invoiceNo: "AB12345678\n"),
+      #"ecpay Issue: in the Data of ECPay's answer, which names invoice "AB12345678\n", InvoiceDate is a number: ECPay's document says otherwise, so tell https://github.com/at-least/swift-ecpay"#,
+      .unknown
+    ),
+    (
+      .issuedWithoutNumber(relateNumber: "o1"),
+      #"ecpay Issue: ECPay says that it issued the invoice of RelateNumber "o1" and names no InvoiceNo: look it up with lookUpInvoice(.relateNumber(_:)) before you send again"#,
+      .unknown
+    ),
+    (
+      .replyNotSigned(merchantID: "2000132", hasCheckMacValue: true),
+      "ecpay QueryTradeInfo: the CheckMacValue of ECPay's reply is not the one of its fields under the payment keys: check that the payment HashKey and HashIV are those of merchant 2000132",
+      .unknown
+    ),
+    (
+      .replyNotSigned(merchantID: "2000132", hasCheckMacValue: false),
+      "ecpay QueryTradeInfo: ECPay's reply has no CheckMacValue: check that the payment HashKey and HashIV are those of merchant 2000132",
+      .unknown
+    ),
+    (
+      .replyForAnotherTrade(asked: "a", answered: "b\n"),
+      #"ecpay QueryTradeInfo: ECPay's signed reply is about MerchantTradeNo "b\n", and "a" was asked about: take nothing from it and ask again"#,
+      .unknown
+    ),
+    (
+      .replyForAnotherTrade(asked: "a", answered: nil),
+      #"ecpay QueryTradeInfo: ECPay's signed reply names no MerchantTradeNo, and "a" was asked about: take nothing from it and ask again"#,
+      .unknown
+    ),
+    (
+      .replyForAnotherInvoice(member: "RelateNumber", asked: "a", answered: "b\n"),
+      #"ecpay GetIssue: ECPay's reply is about the invoice of RelateNumber "b\n", and "a" was asked about: take nothing from it and ask again"#,
+      .unknown
+    ),
+    (
+      .replyForAnotherInvoice(member: "InvoiceNo", asked: "a", answered: nil),
+      #"ecpay GetIssue: ECPay's reply names no InvoiceNo, and "a" was asked about: take nothing from it and ask again"#,
+      .unknown
+    ),
+    (
+      .callbackRepeatsField(name: "a\n"),
+      #"ecpay callback: the field "a\n" comes more than once, and ECPay gives each name once: take it as forged and record nothing"#,
+      .notSent
+    ),
+    (
+      .callbackNotSigned(merchantID: "2000132", hasCheckMacValue: true),
+      "ecpay callback: the CheckMacValue is not the one of its fields under the payment keys: record nothing; it is forged, or, if ECPay sent it, check that the payment HashKey and HashIV are those of merchant 2000132",
+      .notSent
+    ),
+    (
+      .callbackNotSigned(merchantID: "2000132", hasCheckMacValue: false),
+      "ecpay callback: there is no CheckMacValue: record nothing; it is forged, or, if ECPay sent it, check that the payment HashKey and HashIV are those of merchant 2000132",
+      .notSent
+    ),
+    (
+      .unsupportedEncryptType("2"),
+      #"ecpay: the EncryptType of the form to sign is "2": make it 1 for SHA-256 or 0 for MD5"#,
+      .notSent
+    ),
+    (
+      .dataUnreadable(call: .getIssue, EcpayUnreadableData(stepForServerLog: .padding)),
+      "ecpay GetIssue: the Data of ECPay's answer cannot be read with the invoice keys: check that the invoice HashKey and HashIV are the merchant's own",
+      .unknown
+    ),
+    (
+      .dataUnreadable(call: nil, EcpayUnreadableData(stepForServerLog: .padding)),
+      "ecpay: the Data cannot be read with the invoice keys: it has to be what ECPay encrypts for the merchant of these keys",
+      .notSent
+    ),
+    (
+      .cryptoFailure("r"),
+      "ecpay: the encryption library failed on a request that is right (r): tell https://github.com/at-least/swift-ecpay",
+      .notSent
+    ),
+    (.bodyReadFailed(call: .issue, "r"), "ecpay Issue: the answer broke off: r", .unknown),
+    (.notSent(call: .issue, "r"), "ecpay Issue: r: mend that and send it again", .notSent),
+    (.noAnswer(call: .issue, "r"), "ecpay Issue: r", .unknown),
+    (
+      .cancelled(call: .issue, requestHandedOver: true),
+      "ecpay Issue: the call was cancelled while its request was under way", .unknown
+    ),
+    (
+      .cancelled(call: .issue, requestHandedOver: false),
+      "ecpay Issue: the call was cancelled before its request was sent", .notSent
+    ),
+  ]
+
   /// A change of an error's text is seen here. A program tells errors apart by their case, so that a text may change.
   @Test func everyErrorHasItsExactText() {
-    let texts: [(EcpayError, String)] = [
-      (.validation(call: nil, "v"), "ecpay: v"),
-      (.validation(call: .issue, "v"), "ecpay Issue: v"),
-      (
-        .api(call: .issue, code: 2, message: "m"),
-        #"ecpay Issue: ECPay refused it with RtnCode 2 and says "m": look to what that names"#
-      ),
-      (
-        .httpStatus(call: .queryTradeInfo, status: 500, body: "b"),
-        #"ecpay QueryTradeInfo: the answer has HTTP status 500, where 200 was wanted, and the body "b": look to what that names"#
-      ),
-      (
-        .httpStatusBodyReadFailed(call: .getIssue, status: 500, reason: "r"),
-        "ecpay GetIssue: the answer has HTTP status 500, where 200 was wanted, and its body could not be read: r"
-      ),
-      (
-        .responseTooLarge(call: .getIssue, declaredLength: 2_000_000),
-        "ecpay GetIssue: the answer is 2000000 bytes long, over the 1 MiB this package reads, and no answer of ECPay's is: look to what answers at the base URL and to the proxy"
-      ),
-      (
-        .responseTooLarge(call: .getIssue, declaredLength: nil),
-        "ecpay GetIssue: the answer is over the 1 MiB this package reads, and no answer of ECPay's is: look to what answers at the base URL and to the proxy"
-      ),
-      (
-        .transCode(call: .invalid, code: 0, message: "m"),
-        #"ecpay Invalid: ECPay refused the request before it read its Data, with TransCode 0, and says "m": check the invoice HashKey and HashIV, the MerchantID and this machine's clock"#
-      ),
-      (
-        .notAnEnvelope(call: .getIssue, body: "b"),
-        #"ecpay GetIssue: the answer is no envelope of ECPay's, which is a JSON object with a TransCode, but "b": look to what answers at the base URL and to the proxy"#
-      ),
-      (
-        .unexpectedReply(call: .getIssue, reason: "Items is a string", invoiceNo: nil),
-        "ecpay GetIssue: in the Data of ECPay's answer Items is a string: ECPay's document says otherwise, so tell https://github.com/at-least/swift-ecpay"
-      ),
-      (
-        .unexpectedReply(
-          call: .issue, reason: "InvoiceDate is a number", invoiceNo: "AB12345678\n"),
-        #"ecpay Issue: in the Data of ECPay's answer, which names invoice "AB12345678\n", InvoiceDate is a number: ECPay's document says otherwise, so tell https://github.com/at-least/swift-ecpay"#
-      ),
-      (
-        .issuedWithoutNumber(relateNumber: "o1"),
-        #"ecpay Issue: ECPay says that it issued the invoice of RelateNumber "o1" and names no InvoiceNo: look it up with lookUpInvoice(.relateNumber(_:)) before you send again"#
-      ),
-      (
-        .replyNotSigned(merchantID: "2000132", hasCheckMacValue: true),
-        "ecpay QueryTradeInfo: the CheckMacValue of ECPay's reply is not the one of its fields under the payment keys: check that the payment HashKey and HashIV are those of merchant 2000132"
-      ),
-      (
-        .replyNotSigned(merchantID: "2000132", hasCheckMacValue: false),
-        "ecpay QueryTradeInfo: ECPay's reply has no CheckMacValue: check that the payment HashKey and HashIV are those of merchant 2000132"
-      ),
-      (
-        .replyForAnotherTrade(asked: "a", answered: "b\n"),
-        #"ecpay QueryTradeInfo: ECPay's signed reply is about MerchantTradeNo "b\n", and "a" was asked about: take nothing from it and ask again"#
-      ),
-      (
-        .replyForAnotherTrade(asked: "a", answered: nil),
-        #"ecpay QueryTradeInfo: ECPay's signed reply names no MerchantTradeNo, and "a" was asked about: take nothing from it and ask again"#
-      ),
-      (
-        .replyForAnotherInvoice(member: "RelateNumber", asked: "a", answered: "b\n"),
-        #"ecpay GetIssue: ECPay's reply is about the invoice of RelateNumber "b\n", and "a" was asked about: take nothing from it and ask again"#
-      ),
-      (
-        .replyForAnotherInvoice(member: "InvoiceNo", asked: "a", answered: nil),
-        #"ecpay GetIssue: ECPay's reply names no InvoiceNo, and "a" was asked about: take nothing from it and ask again"#
-      ),
-      (
-        .callbackRepeatsField(name: "a\n"),
-        #"ecpay callback: the field "a\n" comes more than once, and ECPay gives each name once: take it as forged and record nothing"#
-      ),
-      (
-        .callbackNotSigned(merchantID: "2000132", hasCheckMacValue: true),
-        "ecpay callback: the CheckMacValue is not the one of its fields under the payment keys: record nothing; it is forged, or, if ECPay sent it, check that the payment HashKey and HashIV are those of merchant 2000132"
-      ),
-      (
-        .callbackNotSigned(merchantID: "2000132", hasCheckMacValue: false),
-        "ecpay callback: there is no CheckMacValue: record nothing; it is forged, or, if ECPay sent it, check that the payment HashKey and HashIV are those of merchant 2000132"
-      ),
-      (
-        .unsupportedEncryptType("2"),
-        #"ecpay: the EncryptType of the form to sign is "2": make it 1 for SHA-256 or 0 for MD5"#
-      ),
-      (
-        .dataUnreadable(call: .getIssue, EcpayUnreadableData(stepForServerLog: .padding)),
-        "ecpay GetIssue: the Data of ECPay's answer cannot be read with the invoice keys: check that the invoice HashKey and HashIV are the merchant's own"
-      ),
-      (
-        .dataUnreadable(call: nil, EcpayUnreadableData(stepForServerLog: .padding)),
-        "ecpay: the Data cannot be read with the invoice keys: it has to be what ECPay encrypts for the merchant of these keys"
-      ),
-      (
-        .cryptoFailure("r"),
-        "ecpay: the encryption library failed on a request that is right (r): tell https://github.com/at-least/swift-ecpay"
-      ),
-      (.bodyReadFailed(call: .issue, "r"), "ecpay Issue: the answer broke off: r"),
-      (.transportUnreachable(call: .issue, "r"), "ecpay Issue: r"),
-    ]
-    for (error, want) in texts {
+    for (error, want, _) in everyError {
       #expect(error.description == want)
     }
   }
 
-  @Test func anErrorSaysWhetherECPayWasReached() {
-    let unreachable = EcpayError.transportUnreachable(
-      call: .issue, "https://x did not answer: refused")
-    #expect(unreachable.isTransportUnreachable)
-    #expect(unreachable.isConnectivityFailure)
-    let status = EcpayError.httpStatus(call: .issue, status: 503, body: "")
-    #expect(!status.isTransportUnreachable)
-    #expect(status.isConnectivityFailure)
-    #expect(
-      EcpayError.httpStatusBodyReadFailed(call: .issue, status: 500, reason: "r")
-        .isConnectivityFailure)
-    for reached in [
-      EcpayError.api(call: .issue, code: 2, message: "m"),
-      .replyNotSigned(merchantID: "2000132", hasCheckMacValue: true),
-      .transCode(call: .issue, code: 0, message: ""),
-      .responseTooLarge(call: .issue, declaredLength: nil), .notAnEnvelope(call: .issue, body: ""),
-      .validation(call: .issue, "v"),
-    ] {
-      #expect(!reached.isTransportUnreachable)
-      #expect(!reached.isConnectivityFailure)
+  @Test func everyErrorSaysWhatIsKnownOfItsRequest() throws {
+    for (error, _, outcome) in everyError {
+      #expect(error.requestOutcome == outcome, "\(error)")
     }
+    let source = try String(
+      contentsOf: URL(filePath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+        .deletingLastPathComponent().appending(path: "Sources/Ecpay/EcpayErrors.swift"),
+      encoding: .utf8)
+    let declared = try #require(
+      source.components(separatedBy: "public enum EcpayError:").last?
+        .components(separatedBy: "\n  public ").first)
+    let cases = Set(declared.matches(of: #/\n  case (\w+)\(/#).map { String($0.output.1) })
+    let held = Set(everyError.compactMap { Mirror(reflecting: $0.error).children.first?.label })
+    #expect(cases.count > 20)
+    #expect(cases == held, "everyError has an error of each case of EcpayError")
   }
 }

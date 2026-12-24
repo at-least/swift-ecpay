@@ -32,8 +32,10 @@ struct EcpaySender: Sendable {
           throw .httpStatusBodyReadFailed(call: call, status: status, reason: reason)
         }
         throw .bodyReadFailed(call: call, reason)
-      case .unreachable(let text):
-        throw .transportUnreachable(call: call, text)
+      case .notSent(let text): throw .notSent(call: call, text)
+      case .noAnswer(let text): throw .noAnswer(call: call, text)
+      case .cancelled(let requestHandedOver):
+        throw .cancelled(call: call, requestHandedOver: requestHandedOver)
       }
     }
     guard (200...299).contains(answer.status) else {

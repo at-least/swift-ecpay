@@ -239,7 +239,7 @@ struct TextComparison: Sendable, CustomTestStringConvertible {
       { .unexpectedReply(call: .issue, reason: "", invoiceNo: $0) },
       { .issuedWithoutNumber(relateNumber: $0) },
       { .cryptoFailure($0) }, { .bodyReadFailed(call: .issue, $0) },
-      { .transportUnreachable(call: .issue, $0) },
+      { .notSent(call: .issue, $0) }, { .noAnswer(call: .issue, $0) },
       { .replyNotSigned(merchantID: $0, hasCheckMacValue: true) },
     ]
     #expect(
@@ -264,7 +264,11 @@ struct TextComparison: Sendable, CustomTestStringConvertible {
           .unexpectedReply(call: .invalid, reason: composed, invoiceNo: ""),
           .unexpectedReply(call: .issue, reason: composed, invoiceNo: nil),
           .bodyReadFailed(call: .invalid, composed),
-          .transportUnreachable(call: .invalid, composed),
+          .notSent(call: .invalid, composed),
+          .noAnswer(call: .invalid, composed),
+          .cancelled(call: .issue, requestHandedOver: true),
+          .cancelled(call: .invalid, requestHandedOver: true),
+          .cancelled(call: .issue, requestHandedOver: false),
           .callbackNotSigned(merchantID: composed, hasCheckMacValue: false),
           .dataUnreadable(call: nil, EcpayUnreadableData(stepForServerLog: .padding)),
           .dataUnreadable(call: .issue, EcpayUnreadableData(stepForServerLog: .padding)),

@@ -23,6 +23,9 @@ let package = Package(
     // the sockets AsyncHTTPClient is given (Transport.swift), and the tests' server on 127.0.0.1 standing in for
     // ECPay; AsyncHTTPClient brings it in already
     .package(url: "https://github.com/apple/swift-nio.git", from: "2.106.0"),
+    // the errors of a TLS connection that was not made, after which no request was sent (Transport.swift);
+    // AsyncHTTPClient brings it in already
+    .package(url: "https://github.com/apple/swift-nio-ssl.git", from: "2.38.1"),
   ],
   targets: [
     .target(
@@ -34,6 +37,7 @@ let package = Package(
         .product(name: "NIOCore", package: "swift-nio"),
         .product(name: "NIOHTTP1", package: "swift-nio"),
         .product(name: "NIOPosix", package: "swift-nio"),
+        .product(name: "NIOSSL", package: "swift-nio-ssl"),
       ],
       // the compiler requires each public type to say whether it is Sendable
       swiftSettings: strict + [.treatWarning("ExplicitSendable", as: .error)]),

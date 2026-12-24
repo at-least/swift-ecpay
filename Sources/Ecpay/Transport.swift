@@ -3,6 +3,7 @@ import Foundation
 import NIOCore
 import NIOHTTP1
 import NIOPosix
+import NIOSSL
 import Synchronization
 
 struct HTTPAnswer: Sendable {
@@ -11,9 +12,13 @@ struct HTTPAnswer: Sendable {
 }
 
 enum TransportError: Error {
-  /// No answer came: the address refused, the name did not resolve, the connection broke, the proxy setting
-  /// cannot be used, or the request's bound passed. The text names the URL and the reason.
-  case unreachable(String)
+  /// Not one byte of the request went out: the proxy setting cannot be used, or no connection was made. The text names the
+  /// URL and the reason, as that of `noAnswer` does.
+  case notSent(String)
+  /// The request may have gone out and no answer came: the connection broke, or the request's bound passed.
+  case noAnswer(String)
+  /// The task was cancelled: `requestHandedOver` is false where it was before the request was given to the HTTP client.
+  case cancelled(requestHandedOver: Bool)
   case answerTooLarge(status: Int, declaredLength: Int64?)
   case bodyReadFailed(status: Int, reason: String)
 }
@@ -22,12 +27,35 @@ let ecpayBodyLimit = 1 << 20
 /// What a request to ECPay is given for its answer's head and body together.
 let ecpayRequestBound: Duration = .seconds(30)
 
-private func noAnswer(_ url: URL, reason: String) -> TransportError {
-  .unreachable("\(url.absoluteString) did not answer: \(reason)")
+private func notSent(to url: URL, reason: String) -> TransportError {
+  .notSent("no request was sent to \(url.absoluteString): \(reason)")
+}
+
+private func noAnswer(from url: URL, reason: String) -> TransportError {
+  .noAnswer("\(url.absoluteString) did not answer: \(reason)")
 }
 
 private func timedOut(_ url: URL, bound: Duration) -> TransportError {
-  .unreachable("\(url.absoluteString) did not answer within \(bound)")
+  .noAnswer("\(url.absoluteString) did not answer within \(bound)")
+}
+
+/// Whether `error`, which AsyncHTTPClient ended a request with, says for certain that the request did not go out: each of
+/// these comes while the connection it was to go over is still being made, its tunnel through the proxy and its TLS
+/// handshake too. Any other error, and one of a later version, is taken as one that may have come after.
+private func saysNothingWasSent(_ error: any Error) -> Bool {
+  switch error {
+  case is NIOConnectionError: true
+  // what NIO gives for a refused address where there was no name to resolve; no socket that is connected has this error
+  case let error as IOError: error.errnoCode == ECONNREFUSED
+  case let error as HTTPClientError:
+    [
+      .connectTimeout, .getConnectionFromPoolTimeout, .httpProxyHandshakeTimeout,
+      .invalidProxyResponse, .proxyAuthenticationRequired, .tlsHandshakeTimeout,
+    ].contains(error)
+  case NIOSSLError.handshakeFailed: true
+  case let error as NIOSSLExtraError: error == .failedToValidateHostname
+  default: false
+  }
 }
 
 /// POSTs `body` to `url` and reads the whole answer, at most `ecpayBodyLimit` bytes, within `bound`. A redirect is
@@ -40,7 +68,7 @@ func post(
   case nil:
     client = directClient
   case .invalid(let reason):
-    throw noAnswer(url, reason: reason)
+    throw notSent(to: url, reason: reason)
   case .endpoint(let endpoint):
     client = proxyClient(endpoint)
   }
@@ -54,13 +82,20 @@ func post(
   let boundNanoseconds =
     bound.components.seconds * 1_000_000_000 + bound.components.attoseconds / 1_000_000_000
   return try await withDeadline(bound, url: url) {
+    // AsyncHTTPClient does not look for a cancellation before it sends
+    if Task.isCancelled { return .failure(.cancelled(requestHandedOver: false)) }
     let response: HTTPClientResponse
     do {
       response = try await client.execute(request, timeout: .nanoseconds(boundNanoseconds))
-    } catch let error as HTTPClientError where error == .deadlineExceeded || error == .readTimeout {
-      return .failure(timedOut(url, bound: bound))
     } catch {
-      return .failure(noAnswer(url, reason: String(describing: error)))
+      if Task.isCancelled { return .failure(.cancelled(requestHandedOver: true)) }
+      if let error = error as? HTTPClientError, [.deadlineExceeded, .readTimeout].contains(error) {
+        return .failure(timedOut(url, bound: bound))
+      }
+      let reason = String(describing: error)
+      return .failure(
+        saysNothingWasSent(error)
+          ? notSent(to: url, reason: reason) : noAnswer(from: url, reason: reason))
     }
     let status = Int(response.status.code)
     if let rawLength = response.headers.first(name: "content-length"),
@@ -78,6 +113,7 @@ func post(
         answer.append(contentsOf: chunk.readableBytesView)
       }
     } catch {
+      if Task.isCancelled { return .failure(.cancelled(requestHandedOver: true)) }
       return .failure(.bodyReadFailed(status: status, reason: String(describing: error)))
     }
     return .success(HTTPAnswer(status: status, body: answer))

@@ -58,6 +58,8 @@ let stageInvoiceClientWithOtherKeys = Result {
 /// and `stage-certificate` of one-gate.json tell who reads their failures to look for this text.
 struct StageUnreachable: Error, CustomStringConvertible {
   var reason: String
+  /// Whether not one byte of the request went out.
+  var nothingWasSent = false
   var description: String {
     "ECPay's stage host was unreachable, so nothing about its behaviour was tested: \(reason)"
   }
@@ -89,8 +91,8 @@ func stageAnswer<Value>(
     switch error {
     case .api(let call, let code, let message):
       return .refused(call: call, code: code, message: message)
-    case .transportUnreachable(_, let reason):
-      throw StageUnreachable(reason: reason)
+    case .notSent(_, let reason): throw StageUnreachable(reason: reason, nothingWasSent: true)
+    case .noAnswer(_, let reason): throw StageUnreachable(reason: reason)
     default:
       throw error
     }
@@ -117,8 +119,7 @@ func stagePost(_ body: String, contentType: String, to endpoint: String) async t
       within: stageRequestBound)
   } catch {
     switch error {
-    case .unreachable(let reason):
-      throw StageUnreachable(reason: reason)
+    case .notSent(let reason), .noAnswer(let reason): throw StageUnreachable(reason: reason)
     default:
       throw error
     }
@@ -226,8 +227,10 @@ func issueOnStage(
 /// refused the request before it read its `Data`, by a TransCode that is not 1, in an answer of its own or in the one that
 /// stage sends with status 500 (104 for a `Timestamp` more than ten minutes off, 110 for `Data` it cannot decrypt).
 private func cannotHaveIssued(_ failure: any Error) -> Bool {
-  switch failure as? EcpayError {
-  case .validation, .transCode: return true
+  if let unreachable = failure as? StageUnreachable { return unreachable.nothingWasSent }
+  guard let failure = failure as? EcpayError else { return false }
+  if failure.requestOutcome != .unknown { return true }
+  switch failure {
   case .httpStatus(.issue, 500, let body):
     guard let envelope = try? parseJSON(body.utf8),
       case .number(let code)? = envelope.member("TransCode")

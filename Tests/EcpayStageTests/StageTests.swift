@@ -279,7 +279,7 @@ private let relateNumberUsed: Int64 = 5_070_357
       Issue.record("stage read Data it could not decrypt: \(answer.rtnCode) \(answer.rtnMsg)")
     } catch {
       switch error {
-      case .transportUnreachable(_, let reason):
+      case .notSent(_, let reason), .noAnswer(_, let reason):
         throw StageUnreachable(reason: reason)
       case .httpStatus(.getIssue, let status, let body):
         #expect(status == 500)
@@ -301,7 +301,7 @@ private let relateNumberUsed: Int64 = 5_070_357
       Issue.record("stage answered a Timestamp of 2020: \(answer.rtnCode) \(answer.rtnMsg)")
     } catch {
       switch error {
-      case .transportUnreachable(_, let reason):
+      case .notSent(_, let reason), .noAnswer(_, let reason):
         throw StageUnreachable(reason: reason)
       case .httpStatus(.getIssue, let status, let body):
         #expect(status == 500)

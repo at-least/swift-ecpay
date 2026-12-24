@@ -143,9 +143,11 @@ import Testing
       let error = await #expect(throws: EcpayError.self) {
         try await client.queryTradeInfo(merchantTradeNo: "order_x", now: fixedNow)
       }
-      #expect(error?.isTransportUnreachable == true)
+      let isNotSent = if case .notSent? = error { true } else { false }
+      #expect(isNotSent, "\(String(describing: error))")
       let text = error?.description ?? ""
-      #expect(text.hasPrefix("ecpay QueryTradeInfo: \(request.url) did not answer: "), "\(text)")
+      #expect(
+        text.hasPrefix("ecpay QueryTradeInfo: no request was sent to \(request.url): "), "\(text)")
       #expect(text.contains("Connection refused"), "\(text)")
       // the port that refused: a direct request's own URL names it, a proxied one's only the refusal's reason
       #expect(text.contains("127.0.0.1:1"), "\(text)")
@@ -170,6 +172,35 @@ import Testing
     #expect(clients == 1, "Sources/ makes its HTTP clients in Transport.swift's makeClient alone")
   }
 
+  // The fake speaks no TLS, so that the handshake fails, as it does on a certificate that is not trusted.
+  @Test func aTLSConnectionThatIsNotMadeSendsNothing() async throws {
+    try await withFakeECPay(answering: FakeAnswer(status: 200)) { fake in
+      let origin = fake.origin.replacingOccurrences(of: "http://", with: "https://")
+      let error = await #expect(throws: EcpayError.self) {
+        try await paymentClient(origin).queryTradeInfo(
+          merchantTradeNo: "order_x", now: fixedNow)
+      }
+      #expect(error?.requestOutcome == .notSent, "\(String(describing: error))")
+      #expect(fake.received.isEmpty)
+    }
+  }
+
+  @Test func aConnectionThatEndsWithNoAnswerMayHaveTakenTheRequest() async throws {
+    var hangsUp = FakeAnswer()
+    hangsUp.closesBeforeHead = true
+    try await withFakeECPay(answering: hangsUp) { fake in
+      let error = await #expect(throws: EcpayError.self) {
+        try await invoiceClient(fake.origin).issueInvoice(blankIssueInput(), now: fixedNow)
+      }
+      guard case .noAnswer(.issue, let reason)? = error else {
+        Issue.record("a connection closed with no answer ended as \(String(describing: error))")
+        return
+      }
+      #expect(reason.hasPrefix("\(fake.origin)/Issue did not answer: "), "\(reason)")
+      #expect(fake.received.count == 1)
+    }
+  }
+
   // AsyncHTTPClient's own timeout ends when the answer's head arrives; this is the bound over the body.
   @Test func anAnswerWhoseBodyNeverComesEndsAtTheRequestsBound() async throws {
     #expect(ecpayRequestBound == .seconds(30))
@@ -181,7 +212,7 @@ import Testing
           Data("a=1".utf8), contentType: "application/x-www-form-urlencoded", to: url,
           proxies: ProxySettings(environment: [:]), within: .milliseconds(300))
       }
-      guard case .unreachable(let reason)? = error else {
+      guard case .noAnswer(let reason)? = error else {
         Issue.record("a body that never came ended as \(String(describing: error))")
         return
       }
@@ -225,15 +256,15 @@ import Testing
         try await invoice.lookUpInvoice(.relateNumber("o1"), now: fixedNow)
       }
       #expect(ContinuousClock.now - started < .seconds(10))
-      #expect(paymentError?.isTransportUnreachable == true)
       #expect(
-        paymentError?.description.hasPrefix(
-          "ecpay QueryTradeInfo: \(fake.origin)/QueryTradeInfo/V5 did not answer")
-          == true)
-      #expect(invoiceError?.isTransportUnreachable == true)
+        paymentError
+          == .noAnswer(
+            call: .queryTradeInfo,
+            "\(fake.origin)/QueryTradeInfo/V5 did not answer within 0.3 seconds"))
       #expect(
-        invoiceError?.description.hasPrefix(
-          "ecpay GetIssue: \(fake.origin)/GetIssue did not answer") == true)
+        invoiceError
+          == .noAnswer(
+            call: .getIssue, "\(fake.origin)/GetIssue did not answer within 0.3 seconds"))
     }
   }
 
@@ -319,56 +350,51 @@ import Testing
     }
   }
 
-  @Test func aCallCancelledBeforeItStartsEndsAsNoAnswer() async throws {
-    // AsyncHTTPClient does not look for a cancellation before it sends, and hands it on in a task of its own: the
-    // request may go out first, to a server that never answers.
-    var silence = FakeAnswer()
-    silence.stallsBeforeHead = true
-    try await withFakeECPay(answering: silence) { fake in
+  @Test func aCallCancelledBeforeItStartsSendsNothing() async throws {
+    try await withFakeECPay(answering: FakeAnswer(status: 500)) { fake in
       let client = try invoiceClient(fake.origin)
       let call = Task {
         await untilCancelled()
         return await #expect(throws: EcpayError.self) {
-          try await client.lookUpInvoice(.relateNumber("o1"), now: fixedNow)
+          try await client.issueInvoice(blankIssueInput(), now: fixedNow)
         }
       }
       call.cancel()
       let error = try #require(await call.value)
-      #expect(error.isTransportUnreachable, "\(error)")
-      #expect(
-        error.description.hasPrefix("ecpay GetIssue: \(fake.origin)/GetIssue did not answer: "),
-        "\(error)")
-      // a refused connection begins the same way
-      let namesTheCancellation = error.description.lowercased().contains("cancel")
-      #expect(namesTheCancellation, "\(error)")
+      #expect(error == .cancelled(call: .issue, requestHandedOver: false))
+      #expect(error.requestOutcome == .notSent)
+      #expect(fake.received.isEmpty)
     }
   }
 
-  @Test func aCallCancelledWhileItWaitsForItsAnswerEndsAsNoAnswer() async throws {
+  @Test(arguments: ["the head", "the body"])
+  func aCallCancelledOnceItsRequestHasArrivedIsCancelledWithAnUnknownOutcome(
+    waitingFor part: String
+  ) async throws {
     let (arrivals, arrived) = AsyncStream.makeStream(of: Void.self)
-    var silence = FakeAnswer()
-    silence.stallsBeforeHead = true
-    let stalled = silence
+    var stalled = FakeAnswer(stallsBeforeBody: true)
+    stalled.stallsBeforeHead = part == "the head"
+    let answer = stalled
     let responder: @Sendable (Received) -> FakeAnswer = { _ in
       arrived.yield()
-      return stalled
+      return answer
     }
     try await withFakeECPay(responding: responder) { fake in
       let client = try invoiceClient(fake.origin)
       let call = Task {
         await #expect(throws: EcpayError.self) {
-          try await client.lookUpInvoice(.relateNumber("o1"), now: fixedNow)
+          try await client.issueInvoice(blankIssueInput(), now: fixedNow)
         }
       }
       for await _ in arrivals { break }
+      // the head is then read, most likely; were it not, the end would be the same
+      if part == "the body" { try await Task.sleep(for: .milliseconds(100)) }
       let cancelledAt = ContinuousClock.now
       call.cancel()
       let error = try #require(await call.value)
       #expect(ContinuousClock.now - cancelledAt < .seconds(10), "it waited for the bound of 30 s")
-      #expect(error.isTransportUnreachable, "\(error)")
-      #expect(
-        error.description.hasPrefix("ecpay GetIssue: \(fake.origin)/GetIssue did not answer: "),
-        "\(error)")
+      #expect(error == .cancelled(call: .issue, requestHandedOver: true))
+      #expect(error.requestOutcome == .unknown)
     }
   }
 
@@ -387,7 +413,7 @@ import Testing
     }
     called.yield(call)
     let error = await #expect(throws: TransportError.self) { try await call.value }
-    guard case .unreachable(let reason)? = error else {
+    guard case .noAnswer(let reason)? = error else {
       Issue.record("a call cancelled as its bound passed ended as \(String(describing: error))")
       return
     }
@@ -441,19 +467,20 @@ private let unroutableURLs = EcpayURLs(
       try await paymentClient(unroutableURLs.payment).queryTradeInfo(
         merchantTradeNo: "order_x", now: fixedNow)
     }
-    #expect(payment?.isTransportUnreachable == true)
+    #expect(payment?.requestOutcome == .notSent)
     #expect(
       payment?.description.hasPrefix(
-        "ecpay QueryTradeInfo: https://payment.ecpay.invalid/Cashier/QueryTradeInfo/V5 did not answer: "
+        "ecpay QueryTradeInfo: no request was sent to https://payment.ecpay.invalid/Cashier/QueryTradeInfo/V5: "
       ) == true)
     let invoice = await #expect(throws: EcpayError.self) {
       try await invoiceClient(unroutableURLs.invoice).lookUpInvoice(
         .relateNumber("o1"), now: fixedNow)
     }
-    #expect(invoice?.isTransportUnreachable == true)
+    #expect(invoice?.requestOutcome == .notSent)
     #expect(
       invoice?.description.hasPrefix(
-        "ecpay GetIssue: https://einvoice.ecpay.invalid/B2CInvoice/GetIssue did not answer: ")
+        "ecpay GetIssue: no request was sent to https://einvoice.ecpay.invalid/B2CInvoice/GetIssue: "
+      )
         == true)
   }
 
@@ -466,7 +493,7 @@ private let unroutableURLs = EcpayURLs(
         let error = await #expect(throws: EcpayError.self) {
           try await client.queryTradeInfo(merchantTradeNo: "order_x", now: fixedNow)
         }
-        #expect(error?.isTransportUnreachable == true)
+        #expect(error?.requestOutcome == .notSent, "\(String(describing: error))")
       }
       #expect(proxy.received.map(\.method) == ["CONNECT", "CONNECT"])
       #expect(
@@ -480,9 +507,9 @@ private let unroutableURLs = EcpayURLs(
       merchantID: stageMerchantID, keys: stagePaymentKeys(), urls: unroutableURLs,
       environment: ["HTTPS_PROXY": "socks5://127.0.0.1:1080"])
     await #expect(
-      throws: EcpayError.transportUnreachable(
+      throws: EcpayError.notSent(
         call: .queryTradeInfo,
-        "https://payment.ecpay.invalid/Cashier/QueryTradeInfo/V5 did not answer: HTTPS_PROXY uses an unsupported proxy scheme (only http:// is supported)"
+        "no request was sent to https://payment.ecpay.invalid/Cashier/QueryTradeInfo/V5: HTTPS_PROXY uses an unsupported proxy scheme (only http:// is supported)"
       )
     ) {
       try await client.queryTradeInfo(merchantTradeNo: "order_x", now: fixedNow)

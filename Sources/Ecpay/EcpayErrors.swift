@@ -10,6 +10,16 @@ public enum EcpayCall: String, Equatable, Sendable {
   case getIssue = "GetIssue"
 }
 
+/// What is known of the request of a call that failed.
+public enum EcpayRequestOutcome: Equatable, Sendable {
+  /// ECPay got nothing: the call failed before a request went out, or it is one that sends none.
+  case notSent
+  /// ECPay got the request and did not do what it asks.
+  case refused
+  /// ECPay may have done what the request asks, and its answer does not say: ask it before the same is sent again.
+  case unknown
+}
+
 /// How invoice `Data` could not be read, of which its text, `dump` and a mirror say nothing: they are the same whichever
 /// step failed, so that a program that hands an error to whoever sent the `Data` tells them nothing.
 public struct EcpayUnreadableData: Equatable, Sendable, CustomStringConvertible, CustomReflectable {
@@ -80,26 +90,27 @@ public enum EcpayError: Error, Equatable, Sendable, CustomStringConvertible {
   /// The encryption library failed on a request that is right.
   case cryptoFailure(String)
   case bodyReadFailed(call: EcpayCall, String)
-  case transportUnreachable(call: EcpayCall, String)
+  /// Not one byte of the request went out: the proxy of the environment cannot be used, or no connection was made.
+  case notSent(call: EcpayCall, String)
+  /// The request may have gone out, and no answer came: the connection broke, or the time for a request passed.
+  case noAnswer(call: EcpayCall, String)
+  /// The task that made the call was cancelled, which is no failure of ECPay's. `requestHandedOver` is false where that was
+  /// before the request was given to the HTTP client; where it is true the request may have gone out.
+  case cancelled(call: EcpayCall, requestHandedOver: Bool)
 
-  /// Whether no HTTP status arrived: the network failed, the request timed out, or the proxy setting cannot be
-  /// used.
-  public var isTransportUnreachable: Bool {
-    if case .transportUnreachable = self { return true }
-    return false
-  }
-
-  /// Whether ECPay could not be reached or answered with a status outside 2xx.
-  public var isConnectivityFailure: Bool {
+  /// What is known of the request once a call has failed. Only `.unknown` asks for something before the call is made again.
+  public var requestOutcome: EcpayRequestOutcome {
     switch self {
-    case .transportUnreachable, .httpStatus, .httpStatusBodyReadFailed:
-      true
-    case .validation, .api, .responseTooLarge, .transCode, .notAnEnvelope, .unexpectedReply,
-      .issuedWithoutNumber,
-      .replyNotSigned, .replyForAnotherTrade, .replyForAnotherInvoice, .callbackRepeatsField,
-      .callbackNotSigned,
-      .unsupportedEncryptType, .dataUnreadable, .cryptoFailure, .bodyReadFailed:
-      false
+    case .validation, .notSent, .cancelled(_, requestHandedOver: false), .cryptoFailure,
+      .unsupportedEncryptType, .callbackRepeatsField, .callbackNotSigned,
+      .dataUnreadable(call: nil, _):
+      .notSent
+    case .api, .transCode: .refused
+    case .httpStatus, .httpStatusBodyReadFailed, .responseTooLarge, .notAnEnvelope,
+      .unexpectedReply, .issuedWithoutNumber, .replyNotSigned, .replyForAnotherTrade,
+      .replyForAnotherInvoice, .bodyReadFailed, .noAnswer, .cancelled(_, requestHandedOver: true),
+      .dataUnreadable(call: .some, _):
+      .unknown
     }
   }
 
@@ -139,7 +150,10 @@ public enum EcpayError: Error, Equatable, Sendable, CustomStringConvertible {
       (call, [], ["dataUnreadable", data.stepForServerLog.rawValue])
     case .cryptoFailure(let reason): (nil, [], ["cryptoFailure", reason])
     case .bodyReadFailed(let call, let reason): (call, [], ["bodyReadFailed", reason])
-    case .transportUnreachable(let call, let reason): (call, [], ["transportUnreachable", reason])
+    case .notSent(let call, let reason): (call, [], ["notSent", reason])
+    case .noAnswer(let call, let reason): (call, [], ["noAnswer", reason])
+    case .cancelled(let call, let requestHandedOver):
+      (call, [requestHandedOver ? 1 : 0], ["cancelled"])
     }
   }
 
@@ -185,8 +199,12 @@ public enum EcpayError: Error, Equatable, Sendable, CustomStringConvertible {
       "ecpay: the encryption library failed on a request that is right (\(reason)): tell https://github.com/at-least/swift-ecpay"
     case .bodyReadFailed(let call, let reason):
       "ecpay \(call.rawValue): the answer broke off: \(reason)"
-    case .transportUnreachable(let call, let reason):
+    case .notSent(let call, let reason):
+      "ecpay \(call.rawValue): \(reason): mend that and send it again"
+    case .noAnswer(let call, let reason):
       "ecpay \(call.rawValue): \(reason)"
+    case .cancelled(let call, let requestHandedOver):
+      "ecpay \(call.rawValue): the call was cancelled \(requestHandedOver ? "while its request was under way" : "before its request was sent")"
     }
   }
 }

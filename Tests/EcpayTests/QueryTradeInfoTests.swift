@@ -272,7 +272,6 @@ import Testing
       want.description
         == #"ecpay QueryTradeInfo: ECPay's signed reply is about MerchantTradeNo "order_abd", and "order_abc" was asked about: take nothing from it and ask again"#
     )
-    #expect(!want.isConnectivityFailure)
     #expect(
       throws: EcpayError.replyForAnotherTrade(asked: "order_abc", answered: "ORDER_ABC")
     ) {

@@ -28,6 +28,8 @@ struct FakeAnswer: Sendable {
   var stallsBeforeBody: Bool
   /// True sends nothing at all, not even the head, and keeps the connection open.
   var stallsBeforeHead = false
+  /// True closes the connection with nothing sent, once the request has arrived whole.
+  var closesBeforeHead = false
   /// True sends the body as HTTP/1.0 does, with neither a length nor chunks: it ends where the connection closes.
   var endsBodyByClosing = false
 
@@ -147,6 +149,10 @@ private final class FakeHandler: ChannelInboundHandler {
       }
       let bytes = answer.body
       if answer.stallsBeforeHead {
+        return
+      }
+      if answer.closesBeforeHead {
+        context.close(promise: nil)
         return
       }
       if answer.stallsBeforeBody {
