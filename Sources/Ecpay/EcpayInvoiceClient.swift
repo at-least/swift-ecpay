@@ -53,18 +53,18 @@ public struct EcpayInvoiceClient: Sendable, CustomStringConvertible, CustomDebug
   }
 
   /// Voids a B2C invoice by ECPay's `Invalid` (作廢發票), sending `now` as the request's `Timestamp`. A `RtnCode` other than 1
-  /// throws `.api`.
+  /// throws `.api`, and a reply that names another invoice than `input` `.replyForAnotherInvoice`.
   ///
   /// After an error whose `requestOutcome` is `.unknown`, as when no answer came, ECPay may have voided the invoice:
-  /// look it up with `lookUpInvoice(.relateNumber(_:))`, whose `iisInvalidStatus` is 1 for a voided one, before you
-  /// send again.
+  /// look it up with `lookUpInvoice`, by `.invoice(no:date:)`, both of which `input` has, or by `.relateNumber(_:)`, before
+  /// you send again. Its `iisInvalidStatus` is 1 for a voided one.
   @discardableResult
   public func voidInvoice(
     _ input: EcpayVoidInvoiceInput, now: Date
   ) async throws(EcpayError) -> EcpayVoidInvoiceOutput {
     let payload = input.wireJSON(merchantID: merchantID)
     let reply = try await callInvoiceAPI(.invalid, payload: payload, now: now)
-    return try decodeVoidInvoiceOutput(reply)
+    return try decodeVoidInvoiceOutput(reply, askedFor: input.invoiceNo)
   }
 
   /// Looks a B2C invoice up by ECPay's `GetIssue` (查詢發票), sending `now` as the request's `Timestamp`. Two answers are

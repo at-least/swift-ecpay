@@ -639,20 +639,20 @@ import Testing
     #expect(try asked(byNumber, answered: reply).iisRelateNumber == "Ord1")
     #expect(
       throws: EcpayError.replyForAnotherInvoice(
-        member: "RelateNumber", asked: "Ord2", answered: "Ord1")
+        call: .getIssue, member: "RelateNumber", asked: "Ord2", answered: "Ord1")
     ) {
       try asked(.relateNumber("Ord2"), answered: reply)
     }
     #expect(
       throws: EcpayError.replyForAnotherInvoice(
-        member: "InvoiceNo", asked: "AB12345679", answered: "AB12345678")
+        call: .getIssue, member: "InvoiceNo", asked: "AB12345679", answered: "AB12345678")
     ) {
       try asked(.invoice(no: "AB12345679", date: "2024-01-02"), answered: reply)
     }
     // another invoice's reply is refused for that, whatever else is wrong with it
     #expect(
       throws: EcpayError.replyForAnotherInvoice(
-        member: "RelateNumber", asked: "Ord2", answered: "Ord1")
+        call: .getIssue, member: "RelateNumber", asked: "Ord2", answered: "Ord1")
     ) {
       try asked(
         .relateNumber("Ord2"), answered: #"{"RtnCode":1,"IIS_Relate_Number":"Ord1","Items":5}"#)
@@ -660,13 +660,13 @@ import Testing
     for unnamed in [#"{"RtnCode":1}"#, #"{"RtnCode":1,"IIS_Relate_Number":"","IIS_Number":null}"#] {
       #expect(
         throws: EcpayError.replyForAnotherInvoice(
-          member: "RelateNumber", asked: "Ord1", answered: nil)
+          call: .getIssue, member: "RelateNumber", asked: "Ord1", answered: nil)
       ) {
         try asked(.relateNumber("Ord1"), answered: unnamed)
       }
       #expect(
         throws: EcpayError.replyForAnotherInvoice(
-          member: "InvoiceNo", asked: "AB12345678", answered: nil)
+          call: .getIssue, member: "InvoiceNo", asked: "AB12345678", answered: nil)
       ) {
         try asked(byNumber, answered: unnamed)
       }
@@ -674,6 +674,25 @@ import Testing
     // no such invoice: there is nothing to name
     #expect(try asked(.relateNumber("Ord1"), answered: #"{"RtnCode":2}"#).rtnCode == 2)
     #expect(try asked(byNumber, answered: #"{"RtnCode":2}"#).rtnCode == 2)
+  }
+
+  @Test func aReplyThatAnotherInvoiceThanTheOneAskedForIsVoidedIsRefused() async throws {
+    func voided(_ no: String, answered json: String) async throws -> EcpayVoidInvoiceOutput {
+      try await withFakeECPay(answering: FakeAnswer(body: try encryptedEnvelope(json: json))) {
+        fake in
+        try await invoiceClient(fake.origin).voidInvoice(
+          EcpayVoidInvoiceInput(invoiceNo: no, invoiceDate: "2024-01-02", reason: "r"),
+          now: fixedNow)
+      }
+    }
+    let reply = #"{"RtnCode":1,"InvoiceNo":"AB12345678"}"#
+    #expect(try await voided("AB12345678", answered: reply).invoiceNo == "AB12345678")
+    await #expect(
+      throws: EcpayError.replyForAnotherInvoice(
+        call: .invalid, member: "InvoiceNo", asked: "AB12345679", answered: "AB12345678")
+    ) {
+      try await voided("AB12345679", answered: reply)
+    }
   }
 
   @Test func aQueryWithAnEmptyTextIsRefusedBeforeItIsSent() async throws {

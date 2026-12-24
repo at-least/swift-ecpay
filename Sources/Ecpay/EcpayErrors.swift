@@ -15,7 +15,7 @@ public enum EcpayCall: String, Equatable, Sendable {
     case .issue:
       "ECPay may have issued the invoice: look it up with lookUpInvoice(.relateNumber(_:)) before you send again"
     case .invalid:
-      "ECPay may have voided the invoice: look it up with lookUpInvoice(.relateNumber(_:)), whose iisInvalidStatus is 1 for a voided one, before you send again"
+      "ECPay may have voided the invoice: look it up with lookUpInvoice, by .invoice(no:date:) or .relateNumber(_:), whose iisInvalidStatus is 1 for a voided one, before you send again"
     case .queryTradeInfo, .getIssue:
       "The call changes nothing at ECPay, and may be made again"
     }
@@ -88,9 +88,9 @@ public enum EcpayError: Error, Equatable, Sendable, CustomStringConvertible {
   case replyNotSigned(merchantID: String, hasCheckMacValue: Bool)
   /// A QueryTradeInfo reply ECPay signed, about another trade than the one asked for: `answered`, nil where it names none.
   case replyForAnotherTrade(asked: String, answered: String?)
-  /// A GetIssue reply with another invoice than the one asked for: `member` (`RelateNumber` or `InvoiceNo`) is what the
-  /// query named it by, and `answered` the reply's own, nil where it has none.
-  case replyForAnotherInvoice(member: String, asked: String, answered: String?)
+  /// A reply to `lookUpInvoice` or `voidInvoice` about another invoice than the one asked for: `member` (`RelateNumber` or
+  /// `InvoiceNo`) is what the call named it by, and `answered` the reply's own, nil where that of a look-up has none.
+  case replyForAnotherInvoice(call: EcpayCall, member: String, asked: String, answered: String?)
   /// A callback with two fields of the name `name`, `CheckMacValue` too: ECPay gives each name once.
   case callbackRepeatsField(name: String)
   /// A callback whose `CheckMacValue` is missing, or is not the one of its fields under the payment keys of `merchantID`:
@@ -158,9 +158,9 @@ public enum EcpayError: Error, Equatable, Sendable, CustomStringConvertible {
       (.queryTradeInfo, [hasCheckMacValue ? 1 : 0], ["replyNotSigned", merchantID])
     case .replyForAnotherTrade(let asked, let answered):
       (.queryTradeInfo, [answered == nil ? 0 : 1], ["replyForAnotherTrade", asked, answered ?? ""])
-    case .replyForAnotherInvoice(let member, let asked, let answered):
+    case .replyForAnotherInvoice(let call, let member, let asked, let answered):
       (
-        .getIssue, [answered == nil ? 0 : 1],
+        call, [answered == nil ? 0 : 1],
         ["replyForAnotherInvoice", member, asked, answered ?? ""]
       )
     case .callbackRepeatsField(let name): (nil, [], ["callbackRepeatsField", name])
@@ -209,8 +209,8 @@ public enum EcpayError: Error, Equatable, Sendable, CustomStringConvertible {
       "ecpay QueryTradeInfo: \(hasCheckMacValue ? "the CheckMacValue of ECPay's reply is not the one of its fields under the payment keys" : "ECPay's reply has no CheckMacValue"): check that the payment HashKey and HashIV are those of merchant \(merchantID)"
     case .replyForAnotherTrade(let asked, let answered):
       "ecpay QueryTradeInfo: ECPay's signed reply \(answered.map { "is about MerchantTradeNo \(bodyExcerpt($0))" } ?? "names no MerchantTradeNo"), and \(bodyExcerpt(asked)) was asked about: take nothing from it"
-    case .replyForAnotherInvoice(let member, let asked, let answered):
-      "ecpay GetIssue: ECPay's reply \(answered.map { "is about the invoice of \(member) \(bodyExcerpt($0))" } ?? "names no \(member)"), and \(bodyExcerpt(asked)) was asked about: take nothing from it"
+    case .replyForAnotherInvoice(let call, let member, let asked, let answered):
+      "ecpay \(call.rawValue): ECPay's reply \(answered.map { "is about the invoice of \(member) \(bodyExcerpt($0))" } ?? "names no \(member)"), and \(bodyExcerpt(asked)) was asked about: take nothing from it"
     case .callbackRepeatsField(let name):
       "ecpay callback: the field \(bodyExcerpt(name)) comes more than once, and ECPay gives each name once: take it as forged and record nothing"
     case .callbackNotSigned(let merchantID, let hasCheckMacValue):

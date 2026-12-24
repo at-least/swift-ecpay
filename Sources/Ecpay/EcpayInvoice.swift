@@ -780,16 +780,32 @@ func decodeIssueInvoiceOutput(
     randomNumber: try members.string("RandomNumber"))
 }
 
-func decodeVoidInvoiceOutput(_ value: JSONValue) throws(EcpayError) -> EcpayVoidInvoiceOutput {
+/// Refuses a reply to `call` whose `answered` is not `asked`, the `member` that the call named its invoice by. ECPay's
+/// document of `Issue` takes 123abc456 and 123ABC456 as one RelateNumber.
+private func checkReply(
+  to call: EcpayCall, isAbout asked: String, member: String, answered: String
+) throws(EcpayError) {
+  guard asciiLowercased(asked.utf8) == asciiLowercased(answered.utf8) else {
+    throw .replyForAnotherInvoice(
+      call: call, member: member, asked: asked, answered: answered.isEmpty ? nil : answered)
+  }
+}
+
+/// `value`, the `Data` that `Invalid` answered about the invoice `asked`. One that names another invoice is refused; one
+/// that names none is about the invoice asked for, as its `RtnCode` of 1 says that this is voided.
+func decodeVoidInvoiceOutput(
+  _ value: JSONValue, askedFor asked: String
+) throws(EcpayError) -> EcpayVoidInvoiceOutput {
   let members = try ReplyMembers(value, of: .invalid)
   let rtnCode = try members.rtnCode()
   guard rtnCode == 1 else {
     throw .api(call: .invalid, code: rtnCode, message: members.rtnMsg())
   }
-  return EcpayVoidInvoiceOutput(
-    rtnCode: rtnCode,
-    rtnMsg: members.rtnMsg(),
-    invoiceNo: members.invoiceNo ?? "")
+  let invoiceNo = members.invoiceNo ?? ""
+  if !invoiceNo.isEmpty {
+    try checkReply(to: .invalid, isAbout: asked, member: "InvoiceNo", answered: invoiceNo)
+  }
+  return EcpayVoidInvoiceOutput(rtnCode: rtnCode, rtnMsg: members.rtnMsg(), invoiceNo: invoiceNo)
 }
 
 /// `value`, the `Data` that `GetIssue` answered `query` with: an invoice (`RtnCode` 1), or that there is none (2). One with
@@ -803,16 +819,15 @@ func decodeLookUpInvoiceOutput(
     throw .api(call: .getIssue, code: rtnCode, message: members.rtnMsg())
   }
   if rtnCode == 1 {
-    let (member, asked, answered) =
-      switch query {
-      case .relateNumber(let asked):
-        ("RelateNumber", asked, try members.string("IIS_Relate_Number"))
-      case .invoice(let asked, _): ("InvoiceNo", asked, try members.string("IIS_Number"))
-      }
-    // ECPay's document of `Issue` takes 123abc456 and 123ABC456 as one RelateNumber
-    guard asciiLowercased(asked.utf8) == asciiLowercased(answered.utf8) else {
-      throw .replyForAnotherInvoice(
-        member: member, asked: asked, answered: answered.isEmpty ? nil : answered)
+    switch query {
+    case .relateNumber(let asked):
+      try checkReply(
+        to: .getIssue, isAbout: asked, member: "RelateNumber",
+        answered: try members.string("IIS_Relate_Number"))
+    case .invoice(let asked, _):
+      try checkReply(
+        to: .getIssue, isAbout: asked, member: "InvoiceNo",
+        answered: try members.string("IIS_Number"))
     }
   }
   return EcpayLookUpInvoiceOutput(

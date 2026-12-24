@@ -349,13 +349,19 @@ import Testing
       .unknown
     ),
     (
-      .replyForAnotherInvoice(member: "RelateNumber", asked: "a", answered: "b\n"),
+      .replyForAnotherInvoice(
+        call: .getIssue, member: "RelateNumber", asked: "a", answered: "b\n"),
       #"ecpay GetIssue: ECPay's reply is about the invoice of RelateNumber "b\n", and "a" was asked about: take nothing from it. The call changes nothing at ECPay, and may be made again"#,
       .unknown
     ),
     (
-      .replyForAnotherInvoice(member: "InvoiceNo", asked: "a", answered: nil),
+      .replyForAnotherInvoice(call: .getIssue, member: "InvoiceNo", asked: "a", answered: nil),
       #"ecpay GetIssue: ECPay's reply names no InvoiceNo, and "a" was asked about: take nothing from it. The call changes nothing at ECPay, and may be made again"#,
+      .unknown
+    ),
+    (
+      .replyForAnotherInvoice(call: .invalid, member: "InvoiceNo", asked: "a", answered: "b"),
+      #"ecpay Invalid: ECPay's reply is about the invoice of InvoiceNo "b", and "a" was asked about: take nothing from it. ECPay may have voided the invoice: look it up with lookUpInvoice, by .invoice(no:date:) or .relateNumber(_:), whose iisInvalidStatus is 1 for a voided one, before you send again"#,
       .unknown
     ),
     (
@@ -434,7 +440,7 @@ import Testing
     }
     #expect(
       EcpayError.noAnswer(call: .invalid, "r").description
-        == "ecpay Invalid: r. ECPay may have voided the invoice: look it up with lookUpInvoice(.relateNumber(_:)), whose iisInvalidStatus is 1 for a voided one, before you send again"
+        == "ecpay Invalid: r. ECPay may have voided the invoice: look it up with lookUpInvoice, by .invoice(no:date:) or .relateNumber(_:), whose iisInvalidStatus is 1 for a voided one, before you send again"
     )
   }
 

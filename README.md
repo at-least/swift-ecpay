@@ -32,7 +32,8 @@ encrypted as ECPay specifies:
 - `EcpayInvoiceClient.issueInvoice(_:now:)`: `Issue` (開立發票). Its flags (`TaxType`, `Print`, `Donation`, `CarrierType`,
   `ClearanceMark`, `InvType`, `vat`, an item's `ItemTaxType`) are each a type with ECPay's documented values named. What
   ECPay requires of every invoice has no default.
-- `EcpayInvoiceClient.voidInvoice(_:now:)`: `Invalid` (作廢發票).
+- `EcpayInvoiceClient.voidInvoice(_:now:)`: `Invalid` (作廢發票). A reply that names another invoice than the one to be
+  voided is refused.
 - `EcpayInvoiceClient.lookUpInvoice(_:now:)`: `GetIssue` (查詢發票), by `RelateNumber` or by the invoice's number and date.
   It returns the invoice (`rtnCode` 1) or that there is none (2); any other `RtnCode` is an error, and so is a reply with
   another invoice than the one asked for.
