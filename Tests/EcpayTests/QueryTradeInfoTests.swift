@@ -305,16 +305,7 @@ import Testing
     // a field that the reply does not have is nil both ways
     #expect(out.merchantID == nil)
     #expect(out.field("MerchantID") == nil)
-    var other = out
-    try #require(other.fields.count == fields.count)
-    other.fields[1].value = "0"
-    #expect(other != out)
-    #expect(
-      out
-        == blankTradeOutput {
-          $0.merchantTradeNo = "order_abc"
-          $0.fields = fields
-        })
+    #expect(out == EcpayQueryTradeInfoOutput(merchantTradeNo: "order_abc", fields: fields))
   }
 
   @Test func queryTradeInfoNamesThePlatformOnlyWhenTheClientHasOne() async throws {

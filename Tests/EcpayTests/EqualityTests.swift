@@ -19,13 +19,13 @@ struct TextComparison: Sendable, CustomTestStringConvertible {
 
 @Suite struct EqualityTests {
   @Test(arguments: [
-    TextComparison("EcpayQueryTradeInfoOutput") { text in
-      blankTradeOutput { $0.merchantTradeNo = text }
-        != blankTradeOutput { $0.merchantTradeNo = "1" }
+    TextComparison("EcpayQueryTradeInfoOutput") {
+      EcpayQueryTradeInfoOutput(merchantTradeNo: $0, fields: [])
+        != EcpayQueryTradeInfoOutput(merchantTradeNo: "1", fields: [])
     },
-    TextComparison("EcpayQueryTradeInfoOutput.fields") { text in
-      blankTradeOutput { $0.fields = [(name: text, value: "")] }
-        != blankTradeOutput { $0.fields = [(name: "1", value: "")] }
+    TextComparison("EcpayQueryTradeInfoOutput.fields") {
+      EcpayQueryTradeInfoOutput(merchantTradeNo: "", fields: [(name: $0, value: "")])
+        != EcpayQueryTradeInfoOutput(merchantTradeNo: "", fields: [(name: "1", value: "")])
     },
     TextComparison("EcpayIssueInvoiceOutput") { text in
       blankIssueOutput { $0.rtnMsg = text } != blankIssueOutput { $0.rtnMsg = "1" }
@@ -120,14 +120,22 @@ struct TextComparison: Sendable, CustomTestStringConvertible {
   }
 
   @Test func theOutputsAreEqualOnlyWhereEachFieldIsTheSameBytes() {
+    // the properties of a trade's output cannot be changed, so each value here differs from the first in one
+    let trades = [
+      EcpayQueryTradeInfoOutput(
+        merchantTradeNo: composed, fields: [(name: composed, value: composed)]),
+      EcpayQueryTradeInfoOutput(
+        merchantTradeNo: decomposed, fields: [(name: composed, value: composed)]),
+      EcpayQueryTradeInfoOutput(
+        merchantTradeNo: composed, fields: [(name: decomposed, value: composed)]),
+      EcpayQueryTradeInfoOutput(
+        merchantTradeNo: composed, fields: [(name: composed, value: decomposed)]),
+      EcpayQueryTradeInfoOutput(merchantTradeNo: composed, fields: []),
+    ]
+    #expect(wronglyCompared(trades) == [])
     #expect(
-      faultsOfEquality(
-        of: blankTradeOutput { $0.fields = [(name: composed, value: composed)] },
-        texts: [\.merchantTradeNo],
-        others: [{ $0.fields[0].name = decomposed }]) == [])
-    #expect(
-      blankTradeOutput { $0.fields = [(name: "a", value: composed)] }
-        != blankTradeOutput { $0.fields = [(name: "a", value: decomposed)] })
+      Mirror(reflecting: trades[0]).children.count == 2,
+      "EcpayQueryTradeInfoOutput has another stored property: name it in its == and here")
     #expect(
       faultsOfEquality(
         of: blankIssueOutput(),

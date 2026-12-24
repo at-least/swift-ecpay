@@ -62,11 +62,3 @@ func blankLookUpOutput(
   change(&output)
   return output
 }
-
-func blankTradeOutput(
-  _ change: (inout EcpayQueryTradeInfoOutput) -> Void = { _ in }
-) -> EcpayQueryTradeInfoOutput {
-  var output = EcpayQueryTradeInfoOutput(merchantTradeNo: "", fields: [])
-  change(&output)
-  return output
-}

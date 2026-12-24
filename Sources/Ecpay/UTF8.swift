@@ -17,6 +17,11 @@ func sameBytes(_ a: [String], _ b: [String]) -> Bool {
   a.elementsEqual(b) { sameBytes($0, $1) }
 }
 
+/// `bytes` with the ASCII letters among them in lowercase and every other byte as it is.
+func asciiLowercased(_ bytes: some Sequence<UInt8>) -> [UInt8] {
+  bytes.map { (UInt8(ascii: "A")...UInt8(ascii: "Z")).contains($0) ? $0 + 32 : $0 }
+}
+
 /// Whether `bytes` is valid UTF-8 by RFC 3629: no overlong form, no surrogate, nothing above U+10FFFF.
 func isValidUTF8(_ bytes: [UInt8]) -> Bool {
   var i = 0

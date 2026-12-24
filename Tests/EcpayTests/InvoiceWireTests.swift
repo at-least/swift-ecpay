@@ -99,12 +99,8 @@ let lookUpInvoiceCiphertext =
     for (value, want) in vectors {
       #expect(try ecpayWireFloat(value) == want, "\(value)")
     }
-    let refused: [(Double, Int)] = [
-      (1e-6, -6), (1e-7, -7), (Double.leastNonzeroMagnitude, -324), (1e16, 16), (1e21, 21),
-      (1.5e21, 21), (1e300, 300),
-    ]
-    for (value, exponent) in refused {
-      #expect(throws: FloatFormatError.outOfFixedRange(exponent: exponent), "\(value)") {
+    for value in [1e-6, 1e-7, Double.leastNonzeroMagnitude, 1e16, 1e21, 1.5e21, 1e300] {
+      #expect(throws: FloatFormatError.outOfFixedRange, "\(value)") {
         try ecpayWireFloat(value)
       }
     }

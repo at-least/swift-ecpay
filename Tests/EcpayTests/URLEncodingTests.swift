@@ -79,8 +79,8 @@ import Testing
   }
 
   @Test func theInvoicePayloadDecodingRefusesABrokenEscapeAndBytesThatAreNotUTF8() {
-    for (input, escape) in [("%zz", "%zz"), ("a%2", "%2"), ("%", "%"), ("ab%4g!", "%4g")] {
-      #expect(throws: QueryUnescapeError.invalidEscape(escape), "\(input)") {
+    for input in ["%zz", "a%2", "%", "ab%4g!"] {
+      #expect(throws: QueryUnescapeError.invalidEscape, "\(input)") {
         try queryUnescapeStrict(input)
       }
     }

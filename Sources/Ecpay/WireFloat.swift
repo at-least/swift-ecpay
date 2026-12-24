@@ -1,6 +1,6 @@
 enum FloatFormatError: Error, Equatable {
   case nonFinite
-  case outOfFixedRange(exponent: Int)
+  case outOfFixedRange
 }
 
 /// A quantity or an amount of an invoice item as its JSON number: the shortest digits that read back as `value`,
@@ -9,9 +9,7 @@ enum FloatFormatError: Error, Equatable {
 func ecpayWireFloat(_ value: Double) throws(FloatFormatError) -> String {
   guard value.isFinite else { throw .nonFinite }
   let parts = decimalParts(of: value)
-  if parts.exponent < -5 || parts.exponent > 15 {
-    throw .outOfFixedRange(exponent: parts.exponent)
-  }
+  guard (-5...15).contains(parts.exponent) else { throw .outOfFixedRange }
   return formatFixed(parts)
 }
 

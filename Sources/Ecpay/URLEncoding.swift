@@ -37,7 +37,7 @@ func phpURLEncode(_ text: String) -> String {
 }
 
 enum QueryUnescapeError: Error, Equatable {
-  case invalidEscape(String)
+  case invalidEscape
   case invalidUTF8
 }
 
@@ -53,10 +53,7 @@ func queryUnescapeStrict(_ text: String) throws(QueryUnescapeError) -> String {
     case UInt8(ascii: "%"):
       guard i + 2 < bytes.count, let hi = unhexNibble(bytes[i + 1]),
         let lo = unhexNibble(bytes[i + 2])
-      else {
-        let rest = String(decoding: bytes[i...], as: UTF8.self)
-        throw .invalidEscape(String(rest.unicodeScalars.prefix(3)))
-      }
+      else { throw .invalidEscape }
       out.append((hi << 4) | lo)
       i += 3
     case UInt8(ascii: "+"):

@@ -126,10 +126,6 @@ private func loopbackHost(ofHTTP urlString: String) -> String? {
   return isLoopbackHost(host) && bracketed == isIPv6 ? host : nil
 }
 
-private func asciiLowercased(_ bytes: some Sequence<UInt8>) -> [UInt8] {
-  bytes.map { $0 >= UInt8(ascii: "A") && $0 <= UInt8(ascii: "Z") ? $0 + 32 : $0 }
-}
-
 /// The URL of `action` under `base`: the one rule every endpoint is made by, so the checkout form and the calls
 /// of one client go to one root.
 func joinEcpayURL(_ base: String, action: String) -> String {

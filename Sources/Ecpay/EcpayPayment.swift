@@ -154,11 +154,11 @@ public struct EcpayCallback: Sendable {
 /// A QueryTradeInfo reply whose `CheckMacValue` verified.
 public struct EcpayQueryTradeInfoOutput: Equatable, Sendable {
   /// The trade that was asked about, which the reply names.
-  public internal(set) var merchantTradeNo: String
+  public let merchantTradeNo: String
   /// Every field of the reply but its `CheckMacValue`, decoded, in the order ECPay sent them: those that have a property
   /// here and whatever else the reply has (`ItemName`, a card's or a store code's own fields). Of a repeated name only its
   /// last value is here, the one that was verified.
-  public internal(set) var fields: [(name: String, value: String)]
+  public let fields: [(name: String, value: String)]
 
   // Each of these is the field of its name as `field(_:)` gives it, nil when the reply has none.
   public var merchantID: String? { field("MerchantID") }

@@ -151,13 +151,7 @@ public struct EcpayInvoiceItem: Equatable, Sendable {
     func number(_ name: String, _ value: Double) throws(EcpayError) -> JSONValue {
       try wireFloatValue(value, name: name, position: position)
     }
-    return try json(number)
-  }
-
-  private func json(
-    _ number: (_ name: String, _ value: Double) throws(EcpayError) -> JSONValue
-  ) throws(EcpayError) -> JSONValue {
-    JSONValue.object([
+    return .object([
       .init("ItemSeq", .int(itemSeq)),
       .init("ItemName", .string(itemName)),
       .init("ItemCount", try number("ItemCount", itemCount)),
@@ -797,15 +791,6 @@ func decodeVoidInvoiceOutput(_ value: JSONValue) throws(EcpayError) -> EcpayVoid
     invoiceNo: members.invoiceNo ?? "")
 }
 
-/// `text` with its ASCII letters in lowercase: ECPay's document of `Issue` takes 123abc456 and 123ABC456 as one
-/// RelateNumber.
-private func lowercasedASCII(_ text: String) -> String {
-  String(
-    decoding: text.utf8.map { byte in
-      (UInt8(ascii: "A")...UInt8(ascii: "Z")).contains(byte) ? byte + 32 : byte
-    }, as: UTF8.self)
-}
-
 /// `value`, the `Data` that `GetIssue` answered `query` with. One with an invoice, which is its `RtnCode` 1, is about the
 /// invoice of the query, or it is refused before the rest of it is read.
 func decodeLookUpInvoiceOutput(
@@ -820,7 +805,8 @@ func decodeLookUpInvoiceOutput(
         ("RelateNumber", asked, try members.string("IIS_Relate_Number"))
       case .invoice(let asked, _): ("InvoiceNo", asked, try members.string("IIS_Number"))
       }
-    guard sameBytes(lowercasedASCII(asked), lowercasedASCII(answered)) else {
+    // ECPay's document of `Issue` takes 123abc456 and 123ABC456 as one RelateNumber
+    guard asciiLowercased(asked.utf8) == asciiLowercased(answered.utf8) else {
       throw .replyForAnotherInvoice(
         member: member, asked: asked, answered: answered.isEmpty ? nil : answered)
     }
