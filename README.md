@@ -22,8 +22,9 @@ All-in-One payment (全方位金流), `EcpayPaymentClient` with `EcpayPaymentKey
   escapes neither, and ignores letter case, so that one signed callback can be cut into other fields with the same
   signature, and so can a checkout form of your own, which has the same keys' signature and which the buyer can read. A
   callback that may be such a cut is refused: one with `&` or `=` in a name, with a name of ECPay's in other letter case,
-  with a value that holds `&`, a name of ECPay's and `=`, as `&TradeAmt=`, or with a `TotalAmount`, which every checkout
-  form has and no callback. Give no `CustomField` such a text, or its callback is refused too.
+  with a value that holds `&`, a name of ECPay's and `=`, as `&TradeAmt=`, with any `&` in a field of ECPay's but
+  `CustomField1` to `CustomField4` and `RtnMsg`, or with a `TotalAmount`, which every checkout form has and no callback.
+  Give no `CustomField` such a text, or its callback is refused too.
 - `EcpayPaymentClient.queryTradeInfo(merchantTradeNo:now:)`: `QueryTradeInfo/V5`. The reply's `CheckMacValue` is verified
   and a reply that names another trade, or none, is refused; every other field of it is returned in `fields`,
   and most have a property of their own too: `ItemName` is one that `fields` alone has.

@@ -76,9 +76,11 @@ public struct EcpayPaymentClient: Sendable, CustomStringConvertible, CustomDebug
   /// each with its `CheckMacValue`: a `RtnCode` of 1 can be cut out of a `Remark`. `.callbackFieldAmbiguous` refuses what
   /// such a cut needs: a name with `&` or `=` in it, a name that is ECPay's but for its letter case, a value with `&`, one
   /// of ECPay's names and `=` in it, and `TotalAmount`, which every checkout form has and no callback, as a name and in a
-  /// value. A `CustomField` that your own form gave such a text is refused with them; any other `&` in a value passes.
-  /// ECPay's names are those of a payment's callback and of the callbacks of its payment information. One that is not
-  /// among them, as those that `NeedExtraPaidInfo` adds, may be missing or made up though the callback verifies.
+  /// value. A `CustomField` that your own form gave such a text is refused with them. Any other `&` passes in the
+  /// `CustomField`s, in `RtnMsg` and in a field whose name is not ECPay's, and is refused in every other: `SimulatePaid`
+  /// is `1`, and never `1&staed=0`. ECPay's names are those of a payment's callback and of the callbacks of its payment
+  /// information. One that is not among them, as those that `NeedExtraPaidInfo` adds, may be missing or made up though the
+  /// callback verifies.
   ///
   /// The letter case of a value is not signed: `Order1` may have been sent as `ORDER1`.
   public func verifiedCallback(
@@ -161,6 +163,12 @@ private let signedFieldNameOfLowercase = Dictionary(
     (asciiLowercased($0.utf8), $0)
   })
 
+/// The fields of a callback whose value is free text: the shop's own, and ECPay's message. No other of
+/// `callbackFieldNames` has a value with an & in it.
+private let freeTextFieldNames = [
+  "RtnMsg", "CustomField1", "CustomField2", "CustomField3", "CustomField4",
+]
+
 private let longestSignedFieldName = signedFieldNameOfLowercase.values.map(\.utf8.count).max() ?? 0
 
 /// Why a callback's field may be cut out of others, or have others in it, under one `CheckMacValue`; nil where it may not.
@@ -168,6 +176,7 @@ private func ambiguity(name: String, value: String) -> String? {
   if name.utf8.contains(where: { $0 == UInt8(ascii: "&") || $0 == UInt8(ascii: "=") }) {
     return "its name has an & or an = in it, which no name of ECPay's has"
   }
+  var isFreeText = true
   if name.utf8.count <= longestSignedFieldName,
     let ecpays = signedFieldNameOfLowercase[asciiLowercased(name.utf8)]
   {
@@ -175,6 +184,7 @@ private func ambiguity(name: String, value: String) -> String? {
       return "a checkout form has a field of that name, and no callback of ECPay's has"
     }
     if !sameBytes(name, ecpays) { return "ECPay writes that name \(ecpays)" }
+    isFreeText = freeTextFieldNames.contains(ecpays)
   }
   let bytes = Array(value.utf8)
   for ampersand in bytes.indices where bytes[ampersand] == UInt8(ascii: "&") {
@@ -184,6 +194,9 @@ private func ambiguity(name: String, value: String) -> String? {
     {
       return "its value has &\(ecpays)= in it, as the start of another field"
     }
+  }
+  if !isFreeText, bytes.contains(UInt8(ascii: "&")) {
+    return "its value has an & in it, which no \(name) of ECPay's has"
   }
   return nil
 }

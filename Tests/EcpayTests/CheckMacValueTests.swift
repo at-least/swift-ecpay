@@ -501,6 +501,115 @@ private let unsigned = EcpayError.callbackNotSigned(
     }
   }
 
+  @Test func aSimulatedPaymentWhoseSimulatePaidHasAnotherFieldInItIsRefused() throws {
+    let mac = "722F4DE5CA17BD0D6C91882CFC3D5758B3587C17C196F66364B4F1E4471EEB1A"
+    let trade = [
+      ("MerchantID", "2000132"), ("MerchantTradeNo", "A1"), ("process_date", "2025/01/01"),
+      ("RtnCode", "1"), ("RtnMsg", "ok"), ("TradeAmt", "10"),
+    ]
+    #expect(
+      try refusalOfStages(
+        trade + [("SimulatePaid", "1"), ("staed", "0"), ("stage", "0"), ("stast", "0")], mac: mac)
+        == nil)
+    #expect(
+      try refusalOfStages(
+        trade + [("SimulatePaid", "1&staed=0"), ("stage", "0"), ("stast", "0")], mac: mac)
+        == .callbackFieldAmbiguous(
+          name: "SimulatePaid",
+          reason: "its value has an & in it, which no SimulatePaid of ECPay's has"))
+  }
+
+  /// What the callbacks say that a client of 2000132 takes of all that the text of `signed`, whose CheckMacValue is `mac`
+  /// and whose fields stand in the order they are signed in, can be cut into: each choice of its `&`s as the ends of fields.
+  private func taken(ofEveryCutOf signed: [(String, String)], mac: String) throws -> Set<String> {
+    let client = try paymentClient("http://127.0.0.1:1")
+    let pieces = signed.map { "\($0.0)=\($0.1)" }.joined(separator: "&")
+      .split(separator: "&", omittingEmptySubsequences: false)
+    var taken: Set<String> = []
+    for choice in 0..<(1 << (pieces.count - 1)) {
+      var texts = [String(pieces[0])]
+      for (index, piece) in pieces.dropFirst().enumerated() {
+        if choice >> index & 1 == 1 {
+          texts.append(String(piece))
+        } else {
+          texts[texts.count - 1] += "&\(piece)"
+        }
+      }
+      var fields = named([("CheckMacValue", mac)])
+      for text in texts {
+        guard let equals = text.firstIndex(of: "=") else { break }
+        fields.append(
+          (name: String(text[..<equals]), value: String(text[text.index(after: equals)...])))
+      }
+      // a piece with no = is no field
+      guard fields.count == texts.count + 1, refusal(of: fields, by: client) == nil else {
+        continue
+      }
+      let callback = try client.verifiedCallback(fields)
+      taken.insert(
+        ["MerchantID", "MerchantTradeNo", "TradeAmt", "RtnCode", "SimulatePaid"]
+          .map { "\($0)=\(callback.field($0) ?? "none")" }.joined(separator: " "))
+    }
+    return taken
+  }
+
+  @Test func noCutOfASignedTextIsTakenThatSaysAnythingElseOfThePayment() throws {
+    let simulated = "MerchantID=2000132 MerchantTradeNo=A1 TradeAmt=10 RtnCode=1 SimulatePaid=1"
+    let trade = [("MerchantID", "2000132"), ("MerchantTradeNo", "A1")]
+    #expect(
+      try taken(
+        ofEveryCutOf: trade + [
+          ("RtnCode", "1"), ("RtnMsg", "ok"), ("SimulatePaid", "1"), ("TradeAmt", "10"),
+        ], mac: "1C24BC588CB6036D3A0D9A7C09B32AEDA1091F271D874581BAA4899164764FCE") == [simulated])
+    #expect(
+      try taken(
+        ofEveryCutOf: trade + [
+          ("process_date", "2025/01/01"), ("RtnCode", "1"), ("RtnMsg", "ok"),
+          ("SimulatePaid", "1"), ("staed", "0"), ("stage", "0"), ("stast", "0"),
+          ("TradeAmt", "10"),
+        ], mac: "722F4DE5CA17BD0D6C91882CFC3D5758B3587C17C196F66364B4F1E4471EEB1A") == [simulated])
+    #expect(
+      try taken(
+        ofEveryCutOf: [
+          ("CustomField1", "x&MerchantID=2000132&MerchantTradeNo=B&N="),
+          ("CustomField2", "&RtnCode=1&TradeAmt=9999&z="),
+        ] + trade + [("RtnCode", "1"), ("SimulatePaid", "1"), ("TradeAmt", "10")],
+        mac: "6B9F94976B5A2C237AC47A69B6737132A323673ADDAC717E0698DA03CCA8D030") == [])
+    #expect(try taken(ofEveryCutOf: formWithAHostileRemark, mac: macOfThatForm) == [])
+  }
+
+  /// The fields that ECPay's documents 2878, 2881 and 37517 give a callback.
+  private let namesOfACallback = [
+    "MerchantID", "MerchantTradeNo", "StoreID", "RtnCode", "RtnMsg", "TradeNo", "TradeAmt",
+    "PaymentDate", "PaymentType", "PaymentTypeChargeFee", "TradeDate", "PlatformID", "SimulatePaid",
+    "CustomField1", "CustomField2", "CustomField3", "CustomField4", "CheckMacValue", "BankCode",
+    "vAccount", "ExpireDate", "PaymentNo", "Barcode1", "Barcode2", "Barcode3", "BNPLTradeNo",
+    "BNPLInstallment",
+  ]
+
+  /// What a client of 2000132 throws for `fields` once they are signed with its keys, nil where it verifies them.
+  private func refusalOnceSigned(_ fields: [(String, String)]) throws -> EcpayError? {
+    let mac = checkMacValueFor(
+      params: named(fields), hashKey: stagePaymentKey, hashIV: stagePaymentIV)
+    return try refusalOfStages(fields, mac: mac)
+  }
+
+  @Test func onlyTheFreeTextOfACallbackMayHaveAnAmpersandInItsValue() throws {
+    let freeText = ["CustomField1", "CustomField2", "CustomField3", "CustomField4", "RtnMsg"]
+    for name in namesOfACallback where name != "CheckMacValue" {
+      #expect(try refusalOnceSigned([(name, "1")]) == nil, "\(name)")
+      #expect(
+        try refusalOnceSigned([(name, "1&staed=0")])
+          == (freeText.contains(name)
+            ? nil
+            : .callbackFieldAmbiguous(
+              name: name, reason: "its value has an & in it, which no \(name) of ECPay's has")),
+        "\(name)")
+    }
+    // a name that ECPay's documents of a callback do not give may be anything
+    #expect(try refusalOnceSigned([("ItemName", "a & b")]) == nil)
+  }
+
   // Two spellings of one accent, which Swift compares as equal, are two names: each stands once.
   @Test func twoNamesOfACallbackAreTheSameOnlyByTheirBytes() throws {
     let client = try sampleClient()
