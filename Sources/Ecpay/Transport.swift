@@ -4,7 +4,6 @@ import NIOCore
 import NIOHTTP1
 import NIOPosix
 import NIOSSL
-import Synchronization
 
 struct HTTPAnswer: Sendable {
   var status: Int
@@ -71,7 +70,7 @@ func post(
   case .invalid(let reason):
     throw notSent(to: url, reason: reason)
   case .endpoint(let endpoint):
-    client = proxyClient(endpoint)
+    client = await proxyClients.client(of: endpoint)
   }
   var outgoing = HTTPClientRequest(url: url.absoluteString)
   outgoing.method = .POST
@@ -141,13 +140,16 @@ private func makeClient(proxy: ProxyEndpoint?) -> HTTPClient {
 // The clients live as long as the process, like `HTTPClient.shared`: an HTTPClient that is deallocated before its
 // shutdown stops the program.
 private let directClient = makeClient(proxy: nil)
-/// One client for each proxy, none of them ever taken out: as many as the program gives values of `HTTPS_PROXY` in the
-/// environments it makes its clients with, which is one for a program that gives its process's own. No reply and no
-/// callback adds one.
-private let proxyClients = Mutex<[ProxyEndpoint: HTTPClient]>([:])
+private let proxyClients = ProxyClients()
 
-private func proxyClient(_ endpoint: ProxyEndpoint) -> HTTPClient {
-  proxyClients.withLock { clients in
+private actor ProxyClients {
+  /// One client for each proxy, none of them ever taken out: as many as the program gives values of `HTTPS_PROXY` in the
+  /// environments it makes its clients with, which is one for a program that gives its process's own. No reply and no
+  /// callback adds one.
+  private var clients: [ProxyEndpoint: HTTPClient] = [:]
+
+  /// The client of `endpoint`, made where there is none. Nothing in it awaits, so that two calls never make two.
+  func client(of endpoint: ProxyEndpoint) -> HTTPClient {
     if let existing = clients[endpoint] { return existing }
     let created = makeClient(proxy: endpoint)
     clients[endpoint] = created
