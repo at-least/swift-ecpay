@@ -33,7 +33,8 @@ public enum EcpayRequestOutcome: Equatable, Sendable {
 }
 
 /// How invoice `Data` could not be read, of which its text, `dump` and a mirror say nothing: they are the same whichever
-/// step failed, so that a program that hands an error to whoever sent the `Data` tells them nothing.
+/// step failed, so that a program that hands an error to whoever sent the `Data` tells them nothing by it. The time that
+/// the reading took may still tell them: `EcpayInvoiceKeys.decryptData` says what an endpoint does about that.
 public struct EcpayUnreadableData: Equatable, Sendable, CustomStringConvertible, CustomReflectable {
   /// The step of the reading that failed, the first of these in the order they stand.
   public enum Step: String, Equatable, Sendable {

@@ -40,8 +40,9 @@ Each client takes a `platformID`: the platform (特約合作平台商) a merchan
 
 For a program that stands in for ECPay in its own tests, the keys sign and encrypt as ECPay does:
 `EcpayPaymentKeys.checkMacValue(_:encryptType:)`, and `EcpayInvoiceKeys.encryptData(json:)` and `decryptData(_:)`. Every
-failure of `decryptData` is one error with one text, so that a sender who is told it learns nothing; which step failed is
-in its `stepForServerLog`, for the server's own log alone.
+failure of `decryptData` is one error with one text, so that a sender who is told it learns nothing by it; which step
+failed is in its `stepForServerLog`, for the server's own log alone. The time it takes still differs by that step, so an
+endpoint that strangers can reach makes sure who the sender is before it decrypts anything.
 
 Nothing else of ECPay's APIs is here: no builder or HTML for the checkout form, no `QueryPaymentInfo`, no
 credit-card actions (`DoAction`), no periodic payments, no reconciliation downloads, none of the other B2C invoice

@@ -63,8 +63,10 @@ public struct EcpayInvoiceKeys: Equatable, Sendable, CustomStringConvertible,
 
   /// Decrypts the `Data` field of an invoice request or reply into the JSON text it carries.
   ///
-  /// Whatever is wrong with `ciphertext`, the error is `.dataUnreadable` with one text, which may go to whoever sent it.
-  /// Which step failed is in its `stepForServerLog`, which may not.
+  /// Whatever is wrong with `ciphertext`, the error is `.dataUnreadable` with one text. Which step failed is in its
+  /// `stepForServerLog`, for this server's own log alone. The time the call takes still differs by the step that failed,
+  /// and who measures that over many tries may learn what the text keeps from them. An endpoint that strangers can reach
+  /// therefore makes sure who the sender is before it decrypts what they sent, and does not rely on the one text alone.
   public func decryptData(_ ciphertext: String) throws(EcpayError) -> String {
     try ecpayDecryptJSON(ciphertext, of: nil, keys: self).json
   }
