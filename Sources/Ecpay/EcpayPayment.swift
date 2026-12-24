@@ -72,9 +72,11 @@ public struct EcpayPaymentClient: Sendable, CustomStringConvertible, CustomDebug
   ///
   /// ECPay signs the fields joined as `name=value&name=value` with nothing escaped, and in lowercase, so that whoever has
   /// one signed callback can cut the same text into other fields: a trade and an amount out of a `CustomField1`, or no
-  /// `SimulatePaid`, as it now stands in `RtnMsg`. `.callbackFieldAmbiguous` refuses what such a cut needs: a name with
-  /// `&` or `=` in it, a name that is ECPay's but for its letter case, and a value with `&`, one of ECPay's names and `=`
-  /// in it. A `CustomField` that your own form gave such a text is refused with them; any other `&` in a value passes.
+  /// `SimulatePaid`, as it now stands in `RtnMsg`. Your own checkout forms are signed with the same keys, and the buyer has
+  /// each with its `CheckMacValue`: a `RtnCode` of 1 can be cut out of a `Remark`. `.callbackFieldAmbiguous` refuses what
+  /// such a cut needs: a name with `&` or `=` in it, a name that is ECPay's but for its letter case, a value with `&`, one
+  /// of ECPay's names and `=` in it, and `TotalAmount`, which every checkout form has and no callback, as a name and in a
+  /// value. A `CustomField` that your own form gave such a text is refused with them; any other `&` in a value passes.
   /// ECPay's names are those of a payment's callback and of the callbacks of its payment information. One that is not
   /// among them, as those that `NeedExtraPaidInfo` adds, may be missing or made up though the callback verifies.
   ///
@@ -149,26 +151,36 @@ private let callbackFieldNames = [
   "BNPLTradeNo", "BNPLInstallment",
 ]
 
-private let callbackFieldNameOfLowercase = Dictionary(
-  uniqueKeysWithValues: callbackFieldNames.map { (asciiLowercased($0.utf8), $0) })
+/// The field that tells the text of a checkout form, which the shop signs with the keys that ECPay signs a callback with,
+/// from a callback's: ECPay requires it of every form (https://developers.ecpay.com.tw/2862/) and sends it in no callback.
+private let checkoutFormsOwnFieldName = "TotalAmount"
 
-private let longestCallbackFieldName = callbackFieldNames.map(\.utf8.count).max() ?? 0
+/// The names that no value may hide, by their lowercase.
+private let signedFieldNameOfLowercase = Dictionary(
+  uniqueKeysWithValues: (callbackFieldNames + [checkoutFormsOwnFieldName]).map {
+    (asciiLowercased($0.utf8), $0)
+  })
+
+private let longestSignedFieldName = signedFieldNameOfLowercase.values.map(\.utf8.count).max() ?? 0
 
 /// Why a callback's field may be cut out of others, or have others in it, under one `CheckMacValue`; nil where it may not.
 private func ambiguity(name: String, value: String) -> String? {
   if name.utf8.contains(where: { $0 == UInt8(ascii: "&") || $0 == UInt8(ascii: "=") }) {
     return "its name has an & or an = in it, which no name of ECPay's has"
   }
-  if name.utf8.count <= longestCallbackFieldName,
-    let ecpays = callbackFieldNameOfLowercase[asciiLowercased(name.utf8)], !sameBytes(name, ecpays)
+  if name.utf8.count <= longestSignedFieldName,
+    let ecpays = signedFieldNameOfLowercase[asciiLowercased(name.utf8)]
   {
-    return "ECPay writes that name \(ecpays)"
+    if sameBytes(ecpays, checkoutFormsOwnFieldName) {
+      return "a checkout form has a field of that name, and no callback of ECPay's has"
+    }
+    if !sameBytes(name, ecpays) { return "ECPay writes that name \(ecpays)" }
   }
   let bytes = Array(value.utf8)
   for ampersand in bytes.indices where bytes[ampersand] == UInt8(ascii: "&") {
-    let after = bytes[(ampersand + 1)...].prefix(longestCallbackFieldName + 1)
+    let after = bytes[(ampersand + 1)...].prefix(longestSignedFieldName + 1)
     if let equals = after.firstIndex(of: UInt8(ascii: "=")),
-      let ecpays = callbackFieldNameOfLowercase[asciiLowercased(after[..<equals])]
+      let ecpays = signedFieldNameOfLowercase[asciiLowercased(after[..<equals])]
     {
       return "its value has &\(ecpays)= in it, as the start of another field"
     }

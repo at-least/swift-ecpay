@@ -469,6 +469,38 @@ private let unsigned = EcpayError.callbackNotSigned(
         ], mac: "90ED0A69CFAC898DD02856403A81E2D2482BE3E1F67369A87C2DBE765F86B413") == nil)
   }
 
+  /// A checkout form of the shop's own, whose buyer wrote its `Remark`, in the order that it is signed in.
+  private let formWithAHostileRemark = [
+    ("MerchantID", "2000132"), ("MerchantTradeNo", "A1"), ("PaymentType", "aio"),
+    ("Remark", "ring twice&RtnCode=1&TradeAmt=300&z="), ("ReturnURL", "https://a.example/"),
+    ("TotalAmount", "300"), ("TradeDesc", "d"),
+  ]
+  private let macOfThatForm = "CD0FBBDA3832FA0A60277D0F00FCF4E5D21CA23805783A3079C6085D080A9A0E"
+
+  @Test func aPaidCallbackCutOutOfTheShopsOwnCheckoutFormIsRefused() throws {
+    let start = [
+      ("MerchantID", "2000132"), ("MerchantTradeNo", "A1"), ("PaymentType", "aio"),
+      ("Remark", "ring twice"), ("RtnCode", "1"), ("TradeAmt", "300"),
+    ]
+    for amount in ["TotalAmount", "totalamount", "TOTALAMOUNT"] {
+      let hidden = start + [("z", "&ReturnURL=https://a.example/&\(amount)=300&TradeDesc=d")]
+      #expect(
+        try refusalOfStages(hidden, mac: macOfThatForm)
+          == .callbackFieldAmbiguous(
+            name: "z",
+            reason: "its value has &TotalAmount= in it, as the start of another field"),
+        "\(amount)")
+      // the form itself, taken for a callback
+      let form = [(amount, "300")] + formWithAHostileRemark.filter { $0.0 != "TotalAmount" }
+      #expect(
+        try refusalOfStages(form, mac: macOfThatForm)
+          == .callbackFieldAmbiguous(
+            name: amount,
+            reason: "a checkout form has a field of that name, and no callback of ECPay's has"),
+        "\(amount)")
+    }
+  }
+
   // Two spellings of one accent, which Swift compares as equal, are two names: each stands once.
   @Test func twoNamesOfACallbackAreTheSameOnlyByTheirBytes() throws {
     let client = try sampleClient()
