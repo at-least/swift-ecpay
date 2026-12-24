@@ -31,9 +31,9 @@ public enum EcpayRequestOutcome: Equatable, Sendable {
   /// tell a buyer that there is none.
   case refused
   /// ECPay may have done what the request asks: no answer came, or one that cannot be read whole or is about something else,
-  /// or one with status 500 or another that is not 2xx (`.transCode` is `.refused` with any status). After `issueInvoice` and `voidInvoice` the invoice may be issued or
-  /// voided: look it up before you send the same again. `queryTradeInfo` and `lookUpInvoice` change nothing at ECPay, and
-  /// can be made again.
+  /// or one with status 500 or another that is not 2xx (`.transCode` is `.refused` with any status). After `issueInvoice`
+  /// and `voidInvoice` the invoice may be issued or voided: look it up before you send the same again. `queryTradeInfo` and
+  /// `lookUpInvoice` change nothing at ECPay, and can be made again.
   case unknown
 }
 
