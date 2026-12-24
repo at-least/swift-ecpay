@@ -53,12 +53,27 @@ public struct EcpayPaymentClient: Sendable, CustomStringConvertible, CustomDebug
     return keys.checkMacValue(signed, encryptType: encryptType)
   }
 
-  /// Whether the `CheckMacValue` among `params`, the decoded fields of a callback ECPay POSTed, is the SHA-256
-  /// one of the other fields under the payment keys. Of a repeated name the last value counts. An `EncryptType`
-  /// field is never obeyed: a callback cannot choose MD5 for itself.
-  public func verifyCheckMacValue(_ params: [(name: String, value: String)]) -> Bool {
-    guard let got = lastParamValue("CheckMacValue", in: params) else { return false }
-    return verifyMac(got: got, params: params, hashKey: keys.key, hashIV: keys.iv)
+  /// The fields of a callback ECPay POSTed (`ReturnURL`, `OrderResultURL`), once they are verified; `params` are the
+  /// decoded fields of its body, and are not to be read themselves. The `CheckMacValue` is the SHA-256 one of the other
+  /// fields under the payment keys: an `EncryptType` field is never obeyed, as a callback cannot choose MD5 for itself.
+  ///
+  /// Throws `.callbackRepeatsField` where a name comes twice, and `.callbackNotSigned` where the `CheckMacValue` is
+  /// missing or another. That ECPay signed the fields does not say that they are about your order: compare the merchant,
+  /// the trade and the amount with your own record.
+  public func verifiedCallback(
+    _ params: [(name: String, value: String)]
+  ) throws(EcpayError) -> EcpayCallback {
+    var names: Set<[UInt8]> = []
+    for param in params where !names.insert(Array(param.name.utf8)).inserted {
+      throw .callbackRepeatsField(name: param.name)
+    }
+    guard let got = lastParamValue("CheckMacValue", in: params) else {
+      throw .callbackNotSigned(merchantID: merchantID, hasCheckMacValue: false)
+    }
+    guard verifyMac(got: got, params: params, hashKey: keys.key, hashIV: keys.iv) else {
+      throw .callbackNotSigned(merchantID: merchantID, hasCheckMacValue: true)
+    }
+    return EcpayCallback(fields: params.filter { !sameBytes($0.name, "CheckMacValue") })
   }
 
   /// Asks ECPay for the state of the trade `merchantTradeNo`, sending `now` as the request's `TimeStamp`. The
@@ -124,6 +139,17 @@ func tradeInfo(
     customField3: field("CustomField3"),
     customField4: field("CustomField4"),
     fields: reply.filter { !sameBytes($0.name, "CheckMacValue") })
+}
+
+/// A callback whose fields `EcpayPaymentClient.verifiedCallback(_:)` verified.
+public struct EcpayCallback: Sendable {
+  /// Every field of the callback but its `CheckMacValue`, one for each name, in the order they were given.
+  public let fields: [(name: String, value: String)]
+
+  /// The value of the field `name`, nil when the callback has none. Names are compared by their bytes.
+  public func field(_ name: String) -> String? {
+    lastParamValue(name, in: fields)
+  }
 }
 
 /// A QueryTradeInfo reply whose `CheckMacValue` verified.

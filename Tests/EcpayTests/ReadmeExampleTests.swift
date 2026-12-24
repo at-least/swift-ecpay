@@ -69,27 +69,33 @@ struct Order {
   var paid: Bool
 }
 
-/// What a ReturnURL handler answers ECPay. `callback` is the decoded fields of the POST body, `order` finds the
-/// shop's own record of a MerchantTradeNo, and `markPaid` records the payment.
+/// What a ReturnURL handler answers ECPay. `body` is the decoded fields of the POST body, `order` finds the shop's own
+/// record of a MerchantTradeNo, `markPaid` records the payment, and `log` writes a line for the shop's own eyes.
 func answerToCallback(
-  client: EcpayPaymentClient, callback: [(name: String, value: String)],
-  order: (String) -> Order?, markPaid: (String) -> Void
+  client: EcpayPaymentClient, body: [(name: String, value: String)],
+  order: (String) -> Order?, markPaid: (String) -> Void, log: (String) -> Void
 ) -> String {
-  // Names are compared by their bytes. Swift's == of two Strings takes two spellings of one accent as equal, and takes
-  // time that grows with the square of the length of a run of combining marks.
-  func field(_ name: String) -> String? {
-    callback.last { $0.name.utf8.elementsEqual(name.utf8) }?.value
+  // Every refusal is the same answer, so a forger learns nothing from it.
+  let refusal = "0|Error"
+  let callback: EcpayCallback
+  do {
+    callback = try client.verifiedCallback(body)
+  } catch {
+    log("\(error)")
+    return refusal
   }
   // A signature proves ECPay sent the fields, not that they are about this order: the merchant and the amount
-  // are compared with the shop's own record. Every refusal is the same answer, so a forger learns nothing from it.
-  guard client.verifyCheckMacValue(callback),
-    field("MerchantID") == client.merchantID,
-    let tradeNo = field("MerchantTradeNo"), let recorded = order(tradeNo),
-    field("TradeAmt") == String(recorded.amount)
-  else { return "0|Error" }
+  // are compared with the shop's own record.
+  guard callback.field("MerchantID") == client.merchantID,
+    let tradeNo = callback.field("MerchantTradeNo"), let recorded = order(tradeNo),
+    callback.field("TradeAmt") == String(recorded.amount)
+  else {
+    log("a callback ECPay signed is about no order of this shop, or about another amount")
+    return refusal
+  }
   // ECPay repeats a callback until it reads "1|OK": one that comes again changes nothing. `SimulatePaid` is 1
   // for the test callback ECPay's merchant console sends, which is no payment.
-  if field("RtnCode") == "1", field("SimulatePaid") != "1", !recorded.paid {
+  if callback.field("RtnCode") == "1", callback.field("SimulatePaid") != "1", !recorded.paid {
     markPaid(tradeNo)
   }
   return "1|OK"
@@ -234,6 +240,7 @@ private let serverEnvironment = deadProxyEnvironment.merging([
         form.fields.last?.value
           == "3FF3A1CF9601DD097D9E3C340C2654D88261A811316D89E01CBC34C1C74FB255")
       let orders = Mutex([Order(tradeNo: "order0001", amount: 300, paid: false)])
+      let logged = Mutex<[String]>([])
       func answer(_ changes: [(name: String, value: String)]) throws -> String {
         var fields: [(name: String, value: String)] = [
           (name: "MerchantID", value: stageMerchantID),
@@ -251,7 +258,7 @@ private let serverEnvironment = deadProxyEnvironment.merging([
           fields.append((name: "CheckMacValue", value: mac))
         }
         return answerToCallback(
-          client: client, callback: fields,
+          client: client, body: fields,
           order: { tradeNo in orders.withLock { $0.first { $0.tradeNo == tradeNo } } },
           markPaid: { tradeNo in
             orders.withLock { all in
@@ -260,7 +267,7 @@ private let serverEnvironment = deadProxyEnvironment.merging([
                 all[index].paid = true
               }
             }
-          })
+          }, log: { line in logged.withLock { $0.append(line) } })
       }
       func paid() -> Bool { orders.withLock { $0[0].paid } }
       // each of these is signed by ECPay's keys and still not this order's payment
@@ -269,6 +276,9 @@ private let serverEnvironment = deadProxyEnvironment.merging([
       #expect(try answer([(name: "MerchantTradeNo", value: "order0002")]) == "0|Error")
       #expect(try answer([(name: "TradeAmt", value: "1")]) == "0|Error")
       #expect(!paid())
+      let lines = logged.withLock { $0 }
+      #expect(lines.count == 4)
+      #expect(lines.first?.hasPrefix("ecpay callback: the CheckMacValue is not the one") == true)
       #expect(try answer([(name: "SimulatePaid", value: "1")]) == "1|OK")
       #expect(try answer([(name: "RtnCode", value: "10100058")]) == "1|OK")
       #expect(!paid())
@@ -395,15 +405,15 @@ private let serverEnvironment = deadProxyEnvironment.merging([
       ]
       let mac = keys.checkMacValue(fields, encryptType: .sha256)
       return answerToCallback(
-        client: client, callback: fields + [(name: "CheckMacValue", value: mac)],
-        order: { Order(tradeNo: $0, amount: 300, paid: true) }, markPaid: { _ in })
+        client: client, body: fields + [(name: "CheckMacValue", value: mac)],
+        order: { Order(tradeNo: $0, amount: 300, paid: true) }, markPaid: { _ in }, log: { _ in })
     }
     let answer = try #require(
       ended,
       """
       answerToCallback had not ended after 10 s on a signed callback with a field whose name is 1 MiB of combining \
-      marks, which takes it well under a second: compare each name by its bytes, as \
-      $0.name.utf8.elementsEqual(name.utf8), and not with ==.
+      marks, which takes it well under a second: look in verifiedCallback and EcpayCallback.field for a name that is \
+      compared with == and not by its bytes.
       """)
     #expect(answer == "1|OK")
   }

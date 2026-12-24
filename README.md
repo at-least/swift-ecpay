@@ -15,8 +15,9 @@ All-in-One payment (全方位金流), `EcpayPaymentClient` with `EcpayPaymentKey
 - `EcpayPaymentClient.checkoutURL`: the `AioCheckOut/V5` URL a browser POSTs the checkout form to.
 - `EcpayPaymentClient.checkMacValue(_:)`: the `CheckMacValue` of the form's fields, SHA-256 or MD5 as their `EncryptType`
   says. ECPay's stage cashier accepts both.
-- `EcpayPaymentClient.verifyCheckMacValue(_:)`: whether a payment callback (`ReturnURL`, `OrderResultURL`) is signed by
-  ECPay, always with SHA-256.
+- `EcpayPaymentClient.verifiedCallback(_:)`: the fields of a payment callback (`ReturnURL`, `OrderResultURL`), once their
+  signature is ECPay's, always with SHA-256, and no name comes twice. What it returns is the only thing to read of a
+  callback: the body that was given may hold a field ECPay never signed.
 - `EcpayPaymentClient.queryTradeInfo(merchantTradeNo:now:)`: `QueryTradeInfo/V5`. The reply's `CheckMacValue` is verified
   and a reply that names another trade is refused; every other field of it is returned in `fields`,
   and most have a property of their own too: `ItemName` is one that `fields` alone has.
@@ -123,27 +124,33 @@ struct Order {
   var paid: Bool
 }
 
-/// What a ReturnURL handler answers ECPay. `callback` is the decoded fields of the POST body, `order` finds the
-/// shop's own record of a MerchantTradeNo, and `markPaid` records the payment.
+/// What a ReturnURL handler answers ECPay. `body` is the decoded fields of the POST body, `order` finds the shop's own
+/// record of a MerchantTradeNo, `markPaid` records the payment, and `log` writes a line for the shop's own eyes.
 func answerToCallback(
-  client: EcpayPaymentClient, callback: [(name: String, value: String)],
-  order: (String) -> Order?, markPaid: (String) -> Void
+  client: EcpayPaymentClient, body: [(name: String, value: String)],
+  order: (String) -> Order?, markPaid: (String) -> Void, log: (String) -> Void
 ) -> String {
-  // Names are compared by their bytes. Swift's == of two Strings takes two spellings of one accent as equal, and takes
-  // time that grows with the square of the length of a run of combining marks.
-  func field(_ name: String) -> String? {
-    callback.last { $0.name.utf8.elementsEqual(name.utf8) }?.value
+  // Every refusal is the same answer, so a forger learns nothing from it.
+  let refusal = "0|Error"
+  let callback: EcpayCallback
+  do {
+    callback = try client.verifiedCallback(body)
+  } catch {
+    log("\(error)")
+    return refusal
   }
   // A signature proves ECPay sent the fields, not that they are about this order: the merchant and the amount
-  // are compared with the shop's own record. Every refusal is the same answer, so a forger learns nothing from it.
-  guard client.verifyCheckMacValue(callback),
-    field("MerchantID") == client.merchantID,
-    let tradeNo = field("MerchantTradeNo"), let recorded = order(tradeNo),
-    field("TradeAmt") == String(recorded.amount)
-  else { return "0|Error" }
+  // are compared with the shop's own record.
+  guard callback.field("MerchantID") == client.merchantID,
+    let tradeNo = callback.field("MerchantTradeNo"), let recorded = order(tradeNo),
+    callback.field("TradeAmt") == String(recorded.amount)
+  else {
+    log("a callback ECPay signed is about no order of this shop, or about another amount")
+    return refusal
+  }
   // ECPay repeats a callback until it reads "1|OK": one that comes again changes nothing. `SimulatePaid` is 1
   // for the test callback ECPay's merchant console sends, which is no payment.
-  if field("RtnCode") == "1", field("SimulatePaid") != "1", !recorded.paid {
+  if callback.field("RtnCode") == "1", callback.field("SimulatePaid") != "1", !recorded.paid {
     markPaid(tradeNo)
   }
   return "1|OK"

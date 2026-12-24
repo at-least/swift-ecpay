@@ -292,6 +292,18 @@ import Testing
         .replyForAnotherTrade(asked: "a", answered: "b\n"),
         #"ecpay: asked about MerchantTradeNo "a", the signed reply is about "b\n""#
       ),
+      (
+        .callbackRepeatsField(name: "a\n"),
+        #"ecpay callback: the field "a\n" comes more than once, and ECPay gives each name once: take it as forged and record nothing"#
+      ),
+      (
+        .callbackNotSigned(merchantID: "2000132", hasCheckMacValue: true),
+        "ecpay callback: the CheckMacValue is not the one of its fields under the payment keys: record nothing; it is forged, or, if ECPay sent it, check that the payment HashKey and HashIV are those of merchant 2000132"
+      ),
+      (
+        .callbackNotSigned(merchantID: "2000132", hasCheckMacValue: false),
+        "ecpay callback: there is no CheckMacValue: record nothing; it is forged, or, if ECPay sent it, check that the payment HashKey and HashIV are those of merchant 2000132"
+      ),
       (.unsupportedEncryptType(2), "unsupported EncryptType: 2"),
       (.aesKeySize(5), "crypto/aes: invalid key size 5"),
       (.invalidIVLength(got: 5, want: 16), "invalid IV length: 5 (must be 16)"),

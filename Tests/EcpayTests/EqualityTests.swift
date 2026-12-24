@@ -232,6 +232,8 @@ struct TextComparison: Sendable, CustomTestStringConvertible {
       { .transCode(code: 1, message: $0) }, { .notAnEnvelope(body: $0) },
       { .replyForAnotherTrade(asked: $0, answered: "") },
       { .replyForAnotherTrade(asked: "", answered: $0) }, { .invalidBase64($0) },
+      { .callbackRepeatsField(name: $0) },
+      { .callbackNotSigned(merchantID: $0, hasCheckMacValue: true) },
       { .invalidURLEscape($0) }, { .invalidJSON($0) }, { .invalidWireFloat($0) },
       { .cryptoFailure($0) }, { .bodyReadFailed($0) }, { .transportUnreachable($0) },
     ]
@@ -245,6 +247,7 @@ struct TextComparison: Sendable, CustomTestStringConvertible {
           .httpStatusBodyReadFailed(service: .payment, status: 501, reason: composed),
           .responseTooLarge(declaredLength: nil), .responseTooLarge(declaredLength: 1),
           .transCode(code: 2, message: composed), .checkMacValueMismatch,
+          .callbackNotSigned(merchantID: composed, hasCheckMacValue: false),
           .unsupportedEncryptType(1),
           .unsupportedEncryptType(2), .aesKeySize(1), .aesKeySize(2),
           .invalidIVLength(got: 1, want: 16),

@@ -11,6 +11,23 @@ private func sampleClient() throws -> EcpayPaymentClient {
     "http://127.0.0.1:1", merchantID: sampleMerchantID, keys: samplePaymentKeys())
 }
 
+/// What `verifiedCallback` throws for `fields`, nil where it verifies them.
+private func refusal(
+  of fields: [(name: String, value: String)], by client: EcpayPaymentClient
+) -> EcpayError? {
+  do {
+    _ = try client.verifiedCallback(fields)
+    return nil
+  } catch {
+    return error
+  }
+}
+
+private let forged = EcpayError.callbackNotSigned(
+  merchantID: sampleMerchantID, hasCheckMacValue: true)
+private let unsigned = EcpayError.callbackNotSigned(
+  merchantID: sampleMerchantID, hasCheckMacValue: false)
+
 @Suite struct CheckMacValueTests {
   // ecpay-rs tests/ecpay.rs: test_hash_mac_sample, test_hash_mac_official_vectors; tests/official_skill_vectors.rs:
   // official_skill_vectors.
@@ -264,31 +281,29 @@ private func sampleClient() throws -> EcpayPaymentClient {
       ("TradeDate", "2025/01/01 12:00:00"), ("SimulatePaid", "0"),
     ])
     let mac = "2AB536D86AFF8E1086744D59175040A32538C96B1C28C4135B551BD728E913B8"
-    func verifies(_ extra: [(String, String)]) -> Bool {
-      client.verifyCheckMacValue(fields + named(extra))
+    func refusalOfFields(with extra: [(String, String)]) -> EcpayError? {
+      refusal(of: fields + named(extra), by: client)
     }
-    #expect(verifies([("CheckMacValue", mac)]))
-    #expect(verifies([("CheckMacValue", mac.lowercased())]))
+    #expect(refusalOfFields(with: [("CheckMacValue", mac)]) == nil)
+    #expect(refusalOfFields(with: [("CheckMacValue", mac.lowercased())]) == nil)
     // Uppercasing by Unicode's rules would turn the ligature U+FB00 into "FF" and accept this.
     #expect(
-      !verifies([
+      refusalOfFields(with: [
         ("CheckMacValue", "2AB536D86A\u{FB00}8E1086744D59175040A32538C96B1C28C4135B551BD728E913B8")
-      ]))
-    #expect(!verifies([("CheckMacValue", mac), ("TradeAmt", "1")]))
-    #expect(!verifies([("CheckMacValue", mac), ("CustomField1", "x")]))
-    #expect(!verifies([]))
-    #expect(!verifies([("CheckMacValue", "")]))
-    #expect(!verifies([("CheckMacValue", mac), ("CheckMacValue", "QUERY_SPOOF")]))
-    #expect(verifies([("CheckMacValue", "QUERY_SPOOF"), ("CheckMacValue", mac)]))
+      ]) == forged)
+    #expect(refusalOfFields(with: [("CheckMacValue", mac), ("CustomField1", "x")]) == forged)
+    #expect(refusalOfFields(with: []) == unsigned)
+    #expect(refusalOfFields(with: [("CheckMacValue", "")]) == forged)
+    #expect(refusalOfFields(with: [("checkmacvalue", mac)]) == unsigned)
 
     // A callback that says EncryptType=0 is still verified with SHA-256.
     let withZero = fields + named([("EncryptType", "0")])
     let md5 = try client.checkMacValue(withZero)
     #expect(md5.count == 32)
-    #expect(!client.verifyCheckMacValue(withZero + named([("CheckMacValue", md5)])))
+    #expect(refusal(of: withZero + named([("CheckMacValue", md5)]), by: client) == forged)
     let sha = checkMacValueFor(
       params: withZero, hashKey: samplePaymentKey, hashIV: samplePaymentIV)
-    #expect(client.verifyCheckMacValue(withZero + named([("CheckMacValue", sha)])))
+    #expect(refusal(of: withZero + named([("CheckMacValue", sha)]), by: client) == nil)
   }
 
   // ecpay-rs tests/verify.rs: parse_form_decodes_a_raw_callback_body_for_verification.
@@ -306,26 +321,64 @@ private func sampleClient() throws -> EcpayPaymentClient {
     let parsed = parseEcpayForm(body)
     #expect(lastParamValue("PaymentDate", in: parsed) == "2025/01/01 12:05:00")
     #expect(lastParamValue("ItemName", in: parsed) == "商品壹#商品貳")
-    #expect(client.verifyCheckMacValue(parsed))
+    let verified = try client.verifiedCallback(parsed)
+    #expect(verified.fields.map(\.name) == fields.map(\.name))
+    #expect(verified.fields.map(\.value) == fields.map(\.value))
+    #expect(verified.field("ItemName") == "商品壹#商品貳")
+    #expect(verified.field("itemname") == nil)
+    #expect(verified.field("CheckMacValue") == nil)
     let stillEncoded =
       fields.map { (name: $0.name, value: dotNetURLEncode($0.value)) }
       + named([("CheckMacValue", mac)])
-    #expect(!client.verifyCheckMacValue(stillEncoded))
+    #expect(refusal(of: stillEncoded, by: client) == forged)
   }
 }
 
 @Suite struct CallbackTests {
+  @Test func aSignedCallbackWithASecondFieldOfOneNameIsRefusedAndTheErrorNamesTheField() throws {
+    let client = try sampleClient()
+    let signed = named([
+      ("MerchantID", "3002607"), ("MerchantTradeNo", "Test1234567890"), ("RtnCode", "1"),
+      ("RtnMsg", "Succeeded"), ("TradeNo", "2301011234567890"), ("TradeAmt", "100"),
+      ("PaymentDate", "2025/01/01 12:05:00"), ("PaymentType", "Credit_CreditCard"),
+      ("TradeDate", "2025/01/01 12:00:00"), ("SimulatePaid", "0"),
+      // ECPay's published CheckMacValue of these fields
+      ("CheckMacValue", "2AB536D86AFF8E1086744D59175040A32538C96B1C28C4135B551BD728E913B8"),
+    ])
+    #expect(refusal(of: signed, by: client) == nil)
+    for name in ["MerchantTradeNo", "CheckMacValue"] {
+      let second = named([(name, "another")])
+      #expect(refusal(of: second + signed, by: client) == .callbackRepeatsField(name: name))
+      #expect(refusal(of: signed + second, by: client) == .callbackRepeatsField(name: name))
+      // the same value once more is refused too
+      let again = signed.filter { $0.name == name }
+      #expect(refusal(of: signed + again, by: client) == .callbackRepeatsField(name: name))
+    }
+  }
+
+  // Two spellings of one accent, which Swift compares as equal, are two names: each stands once.
+  @Test func twoNamesOfACallbackAreTheSameOnlyByTheirBytes() throws {
+    let client = try sampleClient()
+    let fields = named([("\u{E9}", "1"), ("e\u{301}", "2")])
+    let mac = checkMacValueFor(params: fields, hashKey: samplePaymentKey, hashIV: samplePaymentIV)
+    let verified = try client.verifiedCallback(fields + named([("CheckMacValue", mac)]))
+    #expect(verified.field("\u{E9}") == "1")
+    #expect(verified.field("e\u{301}") == "2")
+  }
+
   // ecpay-rs tests/verify.rs: test_verify_check_mac_value.
   @Test func aCallbackForAnotherMerchantIDVerifiesOnItsOwnFieldsNotTheClients() throws {
     let client = try sampleClient()
     let fields = named([("MerchantID", "1111111"), ("RtnCode", "1"), ("TradeAmt", "100")])
     // Python's hashlib.sha256 over the documented preimage, under 3002607's payment keys.
     let mac = "EA867F28C081FD801720822D04E0238BAA803E24A71088E0F20C4035DD56442B"
-    #expect(client.verifyCheckMacValue(fields + named([("CheckMacValue", mac)])))
+    #expect(refusal(of: fields + named([("CheckMacValue", mac)]), by: client) == nil)
     #expect(
-      !client.verifyCheckMacValue(
-        named([("MerchantID", sampleMerchantID), ("RtnCode", "1"), ("TradeAmt", "100")])
-          + named([("CheckMacValue", mac)])))
+      refusal(
+        of: named([
+          ("MerchantID", sampleMerchantID), ("RtnCode", "1"), ("TradeAmt", "100"),
+          ("CheckMacValue", mac),
+        ]), by: client) == forged)
   }
 
   @Test func aForgedCallbackOf200000FieldsIsRefusedWithoutLookingForEachNameAmongAllBeforeIt()
@@ -333,14 +386,16 @@ private func sampleClient() throws -> EcpayPaymentClient {
   {
     let client = try sampleClient()
     let fields = named((0..<200_000).map { ("f\($0)", "1") } + [("CheckMacValue", "forged")])
-    let verified = await resultWithin(.seconds(30)) { client.verifyCheckMacValue(fields) }
+    let refused = await resultWithin(.seconds(30)) {
+      refusal(of: fields, by: client) == forged
+    }
     #expect(
-      verified == false,
+      refused == true,
       """
-      nil: verifyCheckMacValue had not ended after 30 s on 200,000 fields of different names, which take it about a \
+      nil: verifiedCallback had not ended after 30 s on 200,000 fields of different names, which take it about a \
       second. Its time grows with the square of the number of fields again, so one POST by anyone, signed by nobody, \
       holds a core for minutes. Look for a loop over all fields inside a loop over all fields on its way \
-      (lastValueOfEachName, checkMacValuePreimage). true: a forged CheckMacValue was accepted.
+      (lastValueOfEachName, checkMacValuePreimage). false: a forged CheckMacValue was accepted.
       """)
   }
 
@@ -349,14 +404,16 @@ private func sampleClient() throws -> EcpayPaymentClient {
   {
     let client = try sampleClient()
     let fields = named([(slowestTextAsAString, "1"), ("CheckMacValue", "forged")])
-    let verified = await resultWithin(.seconds(10)) { client.verifyCheckMacValue(fields) }
+    let refused = await resultWithin(.seconds(10)) {
+      refusal(of: fields, by: client) == forged
+    }
     #expect(
-      verified == false,
+      refused == true,
       """
-      nil: verifyCheckMacValue had not ended after 10 s on one field whose name is 1 MiB of combining marks, which takes \
+      nil: verifiedCallback had not ended after 10 s on one field whose name is 1 MiB of combining marks, which takes \
       it well under a second. Its time grows with the square of the length of the name: look on its way \
       (checkMacValuePreimage, lastValueOfEachName) for a name or a value that ==, != or a Dictionary's key takes as a \
-      String, and compare it with sameBytes. true: a forged CheckMacValue was accepted.
+      String, and compare it with sameBytes. false: a forged CheckMacValue was accepted.
       """)
   }
 
@@ -366,8 +423,8 @@ private func sampleClient() throws -> EcpayPaymentClient {
     let signed = named([("MerchantID", sampleMerchantID), ("RtnCode", "1")])
     let mac = checkMacValueFor(params: signed, hashKey: samplePaymentKey, hashIV: samplePaymentIV)
     #expect(
-      client.verifyCheckMacValue(
-        parseEcpayForm("MerchantID=3002607&RtnCode=1&CheckMacValue=\(mac)")))
+      refusal(
+        of: parseEcpayForm("MerchantID=3002607&RtnCode=1&CheckMacValue=\(mac)"), by: client) == nil)
     let malformed: [(raw: String, read: String)] = [
       ("%", "%"), ("%%", "%%"), ("%A", "%A"), ("%G1", "%G1"), ("%1G", "%1G"), ("a%", "a%"),
       ("%E6%B8", "\u{FFFD}"), ("%E6", "\u{FFFD}"), ("%AC", "\u{FFFD}"), ("%00", "\0"),
@@ -377,25 +434,27 @@ private func sampleClient() throws -> EcpayPaymentClient {
     for (raw, read) in malformed {
       let parsed = parseEcpayForm("MerchantID=3002607&RtnCode=1&Extra=\(raw)&CheckMacValue=\(mac)")
       #expect(lastParamValue("Extra", in: parsed) == read, "\(raw.debugDescription)")
-      #expect(!client.verifyCheckMacValue(parsed), "\(raw.debugDescription)")
+      #expect(refusal(of: parsed, by: client) == forged, "\(raw.debugDescription)")
       let withIt = checkMacValueFor(
         params: signed + named([("Extra", read)]), hashKey: samplePaymentKey,
         hashIV: samplePaymentIV)
       #expect(
-        client.verifyCheckMacValue(
-          parseEcpayForm("MerchantID=3002607&RtnCode=1&Extra=\(raw)&CheckMacValue=\(withIt)")),
+        refusal(
+          of: parseEcpayForm("MerchantID=3002607&RtnCode=1&Extra=\(raw)&CheckMacValue=\(withIt)"),
+          by: client) == nil,
         "\(raw.debugDescription)")
       // the same bytes as the name of a field, and split over two fields
       #expect(
-        !client.verifyCheckMacValue(
-          parseEcpayForm("MerchantID=3002607&RtnCode=1&\(raw)=1&CheckMacValue=\(mac)")))
+        refusal(
+          of: parseEcpayForm("MerchantID=3002607&RtnCode=1&\(raw)=1&CheckMacValue=\(mac)"),
+          by: client) == forged)
     }
     let split = parseEcpayForm("MerchantID=3002607&RtnCode=1&A=%E6%B8&B=%AC&CheckMacValue=\(mac)")
     #expect(lastParamValue("A", in: split) == "\u{FFFD}")
     #expect(lastParamValue("B", in: split) == "\u{FFFD}")
-    #expect(!client.verifyCheckMacValue(split))
+    #expect(refusal(of: split, by: client) == forged)
     for body in ["%", "=", "&", "&&=&", "CheckMacValue", "CheckMacValue=%", "%=%&%=%"] {
-      #expect(!client.verifyCheckMacValue(parseEcpayForm(body)), "\(body)")
+      #expect(refusal(of: parseEcpayForm(body), by: client) != nil, "\(body)")
     }
   }
 }
