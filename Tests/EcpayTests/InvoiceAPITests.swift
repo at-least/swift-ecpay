@@ -247,12 +247,7 @@ private let invoiceIVBytes = Array(stageInvoiceIV.utf8)
       (#"{"TransCode":"1"}"#, .notAnEnvelope(body: #"{"TransCode":"1"}"#)),
       (#"{"TransCode":1.0}"#, .notAnEnvelope(body: #"{"TransCode":1.0}"#)),
       (#"{"TransCode":1,"Data":5}"#, .notAnEnvelope(body: #"{"TransCode":1,"Data":5}"#)),
-      (#"{"TransCode":1,"TransMsg":5}"#, .notAnEnvelope(body: #"{"TransCode":1,"TransMsg":5}"#)),
-      (
-        #"{"TransCode":1,"RpHeader":{"Timestamp":"1"}}"#,
-        .notAnEnvelope(body: #"{"TransCode":1,"RpHeader":{"Timestamp":"1"}}"#)
-      ),
-      (#"{"TransCode":1,"RpHeader":[]}"#, .notAnEnvelope(body: #"{"TransCode":1,"RpHeader":[]}"#)),
+      (#"{"TransCode":0,"TransMsg":5}"#, .transCode(code: 0, message: "5")),
       (#"[]"#, .notAnEnvelope(body: #"[]"#)),
       (#"{"TransCode":1}"#, .invalidCiphertextLength(0)),
       (#"{"TransCode":1,"Data":""}"#, .invalidCiphertextLength(0)),
@@ -381,17 +376,22 @@ private let invoiceIVBytes = Array(stageInvoiceIV.utf8)
         try await client.lookUpInvoice(.relateNumber("o1"), now: fixedNow)
       }
     }
-    // the header ECPay answers with is checked; the one a request carries means nothing in a reply
-    for (header, isEnvelope) in [
-      (#""RpHeader":{"Timestamp":"1"}"#, false), (#""RpHeader":[]"#, false),
-      (#""RpHeader":{"Timestamp":1.5}"#, false), (#""RpHeader":null"#, true),
-      (#""RpHeader":{"Timestamp":null,"RqID":null}"#, true), (#""RqHeader":[]"#, true),
+  }
+
+  @Test func whatNobodyReadsOfAnEnvelopeDoesNotThrowItsAnswerAway() async throws {
+    let data = try stageInvoiceKeys().encryptData(
+      json: #"{"RtnCode":1,"InvoiceNo":"AB12345678"}"#)
+    for unread in [
+      #""RpHeader":{"Timestamp":"1525169058"}"#, #""RpHeader":{"Timestamp":1.5}"#,
+      #""RpHeader":{"Timestamp":null,"RqID":null}"#, #""RpHeader":[]"#, #""RpHeader":null"#,
+      #""RpHeader":"x""#, #""RqHeader":[]"#, #""TransMsg":5"#, #""TransMsg":{"a":null}"#,
+      #""PlatformID":{},"MerchantID":[]"#,
     ] {
-      let body = "{\(header),\"TransCode\":0,\"TransMsg\":\"m\"}"
-      let want: EcpayError =
-        isEnvelope ? .transCode(code: 0, message: "m") : .notAnEnvelope(body: body)
-      #expect(throws: want, "\(header)") {
-        try decodeEnvelope(body: body, key: invoiceKeyBytes, iv: invoiceIVBytes)
+      let body = #"{\#(unread),"TransCode":1,"Data":"\#(data)"}"#
+      try await withFakeECPay(answering: FakeAnswer(body: body)) { fake in
+        let issued = try await invoiceClient(fake.origin).issueInvoice(
+          blankIssueInput(), now: fixedNow)
+        #expect(issued.invoiceNo == "AB12345678", "\(unread)")
       }
     }
   }
