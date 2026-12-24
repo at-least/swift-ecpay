@@ -769,9 +769,8 @@ func decodeIssueInvoiceOutput(
   guard rtnCode == 1 else {
     throw .api(call: .issue, code: rtnCode, message: members.rtnMsg())
   }
-  guard let invoiceNo = members.invoiceNo else {
-    throw .issuedWithoutNumber(relateNumber: relateNumber)
-  }
+  let invoiceNo = try members.string("InvoiceNo")
+  guard !invoiceNo.isEmpty else { throw .issuedWithoutNumber(relateNumber: relateNumber) }
   return EcpayIssueInvoiceOutput(
     rtnCode: rtnCode,
     rtnMsg: members.rtnMsg(),
@@ -801,7 +800,7 @@ func decodeVoidInvoiceOutput(
   guard rtnCode == 1 else {
     throw .api(call: .invalid, code: rtnCode, message: members.rtnMsg())
   }
-  let invoiceNo = members.invoiceNo ?? ""
+  let invoiceNo = try members.string("InvoiceNo")
   if !invoiceNo.isEmpty {
     try checkReply(to: .invalid, isAbout: asked, member: "InvoiceNo", answered: invoiceNo)
   }

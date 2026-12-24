@@ -544,8 +544,24 @@ import Testing
     }
   }
 
+  @Test func anInvoiceNoThatIsNoStringIsAnErrorThatNamesTheKindFound() async throws {
+    for (value, kind) in [
+      ("5", "a number"), ("true", "true or false"), (#"["AB12345678"]"#, "an array"),
+      ("{}", "an object"),
+    ] {
+      let ended = try await errors(
+        answering: encryptedEnvelope(json: #"{"RtnCode":1,"RtnMsg":"m","InvoiceNo":\#(value)}"#))
+      let reason = "InvoiceNo is \(kind), where a string or null was wanted"
+      #expect(
+        ended.prefix(2) == [
+          .unexpectedReply(call: .issue, reason: reason, invoiceNo: nil),
+          .unexpectedReply(call: .invalid, reason: reason, invoiceNo: nil),
+        ])
+    }
+  }
+
   @Test func anInvoiceThatIsIssuedWithNoNumberIsAnErrorThatNamesItsRelateNumber() async throws {
-    for number in [#""InvoiceNo":"""#, #""InvoiceNo":null"#, #""InvoiceNo":5"#, #""RtnMsg":"ok""#] {
+    for number in [#""InvoiceNo":"""#, #""InvoiceNo":null"#, #""RtnMsg":"ok""#] {
       let answer = try encryptedEnvelope(json: #"{"RtnCode":1,\#(number)}"#)
       _ = try await withFakeECPay(answering: FakeAnswer(body: answer)) { fake in
         await #expect(throws: EcpayError.issuedWithoutNumber(relateNumber: "o1"), "\(number)") {
