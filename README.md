@@ -117,8 +117,11 @@ func answerToCallback(
   return "1|OK"
 }
 
-/// Why a paid trade has no invoice number to give. Each is for a person to look at.
+/// Why there is no invoice number to give.
 enum InvoicingError: Error, Equatable {
+  /// The trade's status is neither 0 nor 1. By ECPay's document of QueryTradeInfo the payment failed (10200095) or the
+  /// BNPL application was refused (10200163); ECPay's stage answers 10200047 for a trade it does not know.
+  case tradeHasAnotherStatus(tradeNo: String, status: String)
   /// ECPay says that the trade is paid, and its amount is no whole number.
   case amountIsNoNumber(tradeNo: String, amount: String)
   /// The trade's invoice was voided (作廢) or cancelled (註銷), or ECPay does not say that it stands. ECPay takes a
@@ -129,10 +132,17 @@ enum InvoicingError: Error, Equatable {
 }
 
 /// Asks ECPay whether the trade is paid and, if so, issues its invoice, unless it has one: the invoice's number, or nil
-/// while the trade is unpaid.
+/// for a trade whose status is 0. That is one nobody has paid yet, and also one whose bank has not answered ECPay yet, or
+/// whose BNPL application is not decided. By ECPay's document of QueryTradeInfo, ask again ten minutes later for a card
+/// or TWQR; for ATM, CVS, BARCODE and BNPL, wait for the callback.
 func invoicePaidTrade(client: EcpayClient, tradeNo: String) async throws -> String? {
   let trade = try await client.queryTradeInfo(merchantTradeNo: tradeNo, now: Date())
-  guard trade.tradeStatus == "1" else { return nil }
+  switch trade.tradeStatus {
+  case "1": break
+  case "0": return nil
+  default:
+    throw InvoicingError.tradeHasAnotherStatus(tradeNo: tradeNo, status: trade.tradeStatus)
+  }
   guard let amount = Int64(trade.tradeAmt) else {
     throw InvoicingError.amountIsNoNumber(tradeNo: tradeNo, amount: trade.tradeAmt)
   }
