@@ -11,15 +11,15 @@ let b2cInvoiceRevision = "3.0.0"
 /// 104; `Data` it cannot decrypt: 110) with status 500 and this envelope as the body, so those reach the caller
 /// as `.httpStatus` with the envelope in its text, not as `.transCode`.
 func decodeEnvelope(
-  body: String, key: [UInt8], iv: [UInt8]
+  body: String, of call: EcpayCall, keys: EcpayInvoiceKeys
 ) throws(EcpayError) -> JSONValue {
   guard let envelope = parseEnvelope(body) else {
-    throw .notAnEnvelope(body: body)
+    throw .notAnEnvelope(call: call, body: body)
   }
   guard envelope.transCode == 1 else {
-    throw .transCode(code: envelope.transCode, message: envelope.transMsg)
+    throw .transCode(call: call, code: envelope.transCode, message: envelope.transMsg)
   }
-  return try ecpayDecryptJSON(envelope.data, key: key, iv: iv).value
+  return try ecpayDecryptJSON(envelope.data, keys: keys).value
 }
 
 /// A message of ECPay's as text: a string's content, nothing for null, and any other JSON as it is written. What it says is

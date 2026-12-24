@@ -89,22 +89,16 @@ func checkMacValuePreimage(
 
 /// `plaintext` under AES-CBC with PKCS7 padding, as standard base64.
 func ecpayAESEncrypt(
-  plaintext: [UInt8], key: [UInt8], iv: [UInt8]
+  plaintext: [UInt8], keys: EcpayInvoiceKeys
 ) throws(EcpayError) -> String {
-  guard key.count == 16 || key.count == 24 || key.count == 32 else {
-    throw .aesKeySize(key.count)
-  }
-  guard iv.count == 16 else {
-    throw .invalidIVLength(got: iv.count, want: 16)
-  }
   let padLen = 16 - (plaintext.count % 16)
   var padded = plaintext
   padded.append(contentsOf: repeatElement(UInt8(padLen), count: padLen))
   let ciphertext: Data
   do {
-    let ivValue = try AES._CBC.IV(ivBytes: iv)
+    let ivValue = try AES._CBC.IV(ivBytes: keys.iv.utf8)
     ciphertext = try AES._CBC.encrypt(
-      padded, using: SymmetricKey(data: key), iv: ivValue, noPadding: true)
+      padded, using: SymmetricKey(data: Array(keys.key.utf8)), iv: ivValue, noPadding: true)
   } catch {
     throw .cryptoFailure(String(describing: error))
   }
@@ -112,25 +106,19 @@ func ecpayAESEncrypt(
 }
 
 /// Reverses `ecpayAESEncrypt` into text. The checks run in this order, and the first to fail is the one
-/// reported: base64, key size, ciphertext length, IV length, padding, UTF-8.
+/// reported: base64, ciphertext length, padding, UTF-8.
 func ecpayAESDecrypt(
-  ciphertext: String, key: [UInt8], iv: [UInt8]
+  ciphertext: String, keys: EcpayInvoiceKeys
 ) throws(EcpayError) -> String {
   let decoded = try decodeStrictStandardBase64(ciphertext)
-  guard key.count == 16 || key.count == 24 || key.count == 32 else {
-    throw .aesKeySize(key.count)
-  }
   guard !decoded.isEmpty && decoded.count % 16 == 0 else {
     throw .invalidCiphertextLength(decoded.count)
   }
-  guard iv.count == 16 else {
-    throw .invalidIVLength(got: iv.count, want: 16)
-  }
   let plainData: Data
   do {
-    let ivValue = try AES._CBC.IV(ivBytes: iv)
+    let ivValue = try AES._CBC.IV(ivBytes: keys.iv.utf8)
     plainData = try AES._CBC.decrypt(
-      decoded, using: SymmetricKey(data: key), iv: ivValue, noPadding: true)
+      decoded, using: SymmetricKey(data: Array(keys.key.utf8)), iv: ivValue, noPadding: true)
   } catch {
     throw .cryptoFailure(String(describing: error))
   }
@@ -156,16 +144,16 @@ func ecpayAESDecrypt(
 
 /// Encrypts JSON text into an invoice `Data` field: `phpURLEncode`, then AES.
 func ecpayEncryptJSONText(
-  _ json: String, key: [UInt8], iv: [UInt8]
+  _ json: String, keys: EcpayInvoiceKeys
 ) throws(EcpayError) -> String {
-  try ecpayAESEncrypt(plaintext: Array(phpURLEncode(json).utf8), key: key, iv: iv)
+  try ecpayAESEncrypt(plaintext: Array(phpURLEncode(json).utf8), keys: keys)
 }
 
 /// Decrypts an invoice `Data` field into the JSON text it carries and that text's value.
 func ecpayDecryptJSON(
-  _ ciphertext: String, key: [UInt8], iv: [UInt8]
+  _ ciphertext: String, keys: EcpayInvoiceKeys
 ) throws(EcpayError) -> (json: String, value: JSONValue) {
-  let decrypted = try ecpayAESDecrypt(ciphertext: ciphertext, key: key, iv: iv)
+  let decrypted = try ecpayAESDecrypt(ciphertext: ciphertext, keys: keys)
   let unescaped: String
   do {
     unescaped = try queryUnescapeStrict(decrypted)

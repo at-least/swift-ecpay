@@ -246,12 +246,14 @@ private let unsigned = EcpayError.callbackNotSigned(
     let client = try sampleClient()
     #expect(
       throws: EcpayError.validation(
+        call: nil,
         "the form to sign has no MerchantID: add the client's own, 3002607, to its fields")
     ) {
       try client.checkMacValue(named([("MerchantTradeNo", "x"), ("merchantid", "3002607")]))
     }
     for other in ["2000132", "", "3002607 "] {
       let refused = EcpayError.validation(
+        call: nil,
         "the MerchantID of the form to sign is \"\(other)\": make it the client's own, 3002607, or sign with a client of that merchant"
       )
       let form = named([("MerchantTradeNo", "x"), ("MerchantID", other)])

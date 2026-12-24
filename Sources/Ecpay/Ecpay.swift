@@ -50,11 +50,13 @@ func ensureEcpayHTTPS(_ urlString: String) throws(EcpayError) -> URL {
   let authority = afterScheme.prefix { !authorityEnds.contains($0) }
   if authority.contains(UInt8(ascii: "@")) || parsed?.user != nil || parsed?.password != nil {
     throw .validation(
+      call: nil,
       "the base URL has a user part, which is not repeated here as it may hold a password: write it as https://host/path"
     )
   }
   if text.contains(UInt8(ascii: "?")) || text.contains(UInt8(ascii: "#")) {
     throw .validation(
+      call: nil,
       "the base URL \(quotedURL(urlString)) has a query or a fragment after it: write it as https://host/path"
     )
   }
@@ -62,6 +64,7 @@ func ensureEcpayHTTPS(_ urlString: String) throws(EcpayError) -> URL {
   if lowerPrefix.hasPrefix("https://") {
     guard let parsed, let host = parsed.host, !host.isEmpty else {
       throw .validation(
+        call: nil,
         "the base URL \(quotedURL(urlString)) names no host: write it as https://host/path")
     }
     return parsed
@@ -73,6 +76,7 @@ func ensureEcpayHTTPS(_ urlString: String) throws(EcpayError) -> URL {
     return parsed
   }
   throw .validation(
+    call: nil,
     "the base URL \(quotedURL(urlString)) is not https, and nothing signed is sent to it: write it as https://host/path; http:// is for a loopback host alone (\(loopbackHosts.joined(separator: ", ")))"
   )
 }
@@ -143,10 +147,11 @@ func unixSeconds(_ date: Date) -> Int64 {
 /// Refuses the names no client can send as: an empty `MerchantID`, and an empty `PlatformID` where none is nil.
 func checkMerchant(_ merchantID: String, platformID: String?) throws(EcpayError) {
   guard !merchantID.isEmpty else {
-    throw .validation("the MerchantID is empty: give the merchant's own, as 2000132")
+    throw .validation(call: nil, "the MerchantID is empty: give the merchant's own, as 2000132")
   }
   guard platformID != "" else {
     throw .validation(
+      call: nil,
       "the PlatformID is empty: give nil for a merchant that calls for itself, or the platform's own"
     )
   }

@@ -24,8 +24,14 @@ on-mini one-gate test
 A byte ECPay sees is changed only with a vector that says ECPay expects the new byte: the CheckMacValue preimage
 (.NET's `HttpUtility.UrlEncode`, lowercased), the invoice payload (JSON member order, numbers of an item written
 with a fraction, PHP's `urlencode`, AES-CBC with PKCS7, standard base64), the envelope's member order, and the
-form body's order. `EcpayError`'s descriptions are read by the programs that log them: their text is held by
-`everyErrorHasItsExactText` and changes only with those programs.
+form body's order.
+
+## Errors
+
+- A program tells `EcpayError`s apart by their case, never by their text. `everyErrorHasItsExactText` shows a change of a
+  text; it holds none of them for a reader.
+- A text names ECPay's call, what was found, what was wanted and the fix. What ECPay or anybody else wrote stands in it as
+  `bodyExcerpt` writes it, and by nothing else.
 
 ## Test vectors
 

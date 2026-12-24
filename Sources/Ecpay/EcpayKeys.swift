@@ -50,14 +50,15 @@ public struct EcpayInvoiceKeys: Equatable, Sendable, CustomStringConvertible,
 
   /// Encrypts `json`, the text of one JSON value, into the `Data` field of an invoice request or reply. The text
   /// is encrypted as given, so the member order and spacing it has are the ones ECPay reads. Text that is not JSON
-  /// throws `.invalidJSON`.
+  /// throws `.validation`.
   public func encryptData(json: String) throws(EcpayError) -> String {
     do {
       _ = try parseJSON(json.utf8)
     } catch {
-      throw .invalidJSON(String(describing: error))
+      throw .validation(
+        call: nil, "the text to encrypt is not JSON (\(error)): give the text of one JSON value")
     }
-    return try ecpayEncryptJSONText(json, key: Array(key.utf8), iv: Array(iv.utf8))
+    return try ecpayEncryptJSONText(json, keys: self)
   }
 
   /// Decrypts the `Data` field of an invoice request or reply into the JSON text it carries.
@@ -66,7 +67,7 @@ public struct EcpayInvoiceKeys: Equatable, Sendable, CustomStringConvertible,
   /// untrusted sender chose must answer every failure the same way: told apart, the padding failure alone lets
   /// the sender decrypt a ciphertext one guess at a time.
   public func decryptData(_ ciphertext: String) throws(EcpayError) -> String {
-    try ecpayDecryptJSON(ciphertext, key: Array(key.utf8), iv: Array(iv.utf8)).json
+    try ecpayDecryptJSON(ciphertext, keys: self).json
   }
 }
 
@@ -85,6 +86,7 @@ private func checkKeys(family: String, key: String, iv: String) throws(EcpayErro
   }
   guard faults.isEmpty else {
     throw .validation(
+      call: nil,
       "\(faults.joined(separator: ", and ")): copy it whole from ECPay's merchant console (廠商後台)")
   }
 }

@@ -50,10 +50,12 @@ public struct EcpayPaymentClient: Sendable, CustomStringConvertible, CustomDebug
     let merchants = params.filter { sameBytes($0.name, "MerchantID") }.map(\.value)
     guard !merchants.isEmpty else {
       throw .validation(
+        call: nil,
         "the form to sign has no MerchantID: add the client's own, \(merchantID), to its fields")
     }
     for other in merchants where !sameBytes(other, merchantID) {
       throw .validation(
+        call: nil,
         "the MerchantID of the form to sign is \(bodyExcerpt(other)): make it the client's own, \(merchantID), or sign with a client of that merchant"
       )
     }
@@ -85,17 +87,21 @@ public struct EcpayPaymentClient: Sendable, CustomStringConvertible, CustomDebug
 
   /// Asks ECPay for the state of the trade `merchantTradeNo`, sending `now` as the request's `TimeStamp`. The
   /// reply's `CheckMacValue` is verified with SHA-256 over the fields as received, whatever `EncryptType` the
-  /// reply names; a reply that fails it throws `.checkMacValueMismatch` and none of it is returned. A verified
+  /// reply names; a reply that fails it throws `.replyNotSigned` and none of it is returned. A verified
   /// reply that names another `MerchantTradeNo` throws `.replyForAnotherTrade`; one that names none is returned.
   public func queryTradeInfo(
     merchantTradeNo: String, now: Date
   ) async throws(EcpayError) -> EcpayQueryTradeInfoOutput {
     guard !merchantTradeNo.isEmpty else {
-      throw .validation("MerchantTradeNo content is required.")
+      throw .validation(
+        call: .queryTradeInfo,
+        "the MerchantTradeNo is empty: give the one the trade was made with")
     }
     guard merchantTradeNo.unicodeScalars.count <= 20 else {
-      // "langth" is the official SDK's own spelling of this message.
-      throw .validation("MerchantTradeNo max langth is 20.")
+      throw .validation(
+        call: .queryTradeInfo,
+        "the MerchantTradeNo is \(merchantTradeNo.unicodeScalars.count) characters long, and ECPay takes 20 at most: give the one the trade was made with"
+      )
     }
     var params: [(name: String, value: String)] = [
       (name: "MerchantID", value: merchantID),
@@ -108,21 +114,23 @@ public struct EcpayPaymentClient: Sendable, CustomStringConvertible, CustomDebug
     params.append((name: "CheckMacValue", value: try checkMacValue(params)))
     let url = try ensureEcpayHTTPS(joinEcpayURL(urls.payment, action: "QueryTradeInfo/V5"))
     let body = try await sender.send(
-      service: .payment, body: Data(formEncoded(params).utf8),
+      call: .queryTradeInfo, body: Data(formEncoded(params).utf8),
       contentType: "application/x-www-form-urlencoded", to: url)
-    return try tradeInfo(ofReply: decodeLossyUTF8(body), askedFor: merchantTradeNo, keys: keys)
+    return try tradeInfo(
+      ofReply: decodeLossyUTF8(body), askedFor: merchantTradeNo, merchantID: merchantID, keys: keys)
   }
 }
 
-/// What `text`, which QueryTradeInfo answered about `merchantTradeNo`, says once `keys`, the payment ones, verify it.
+/// What `text`, which QueryTradeInfo answered about `merchantTradeNo`, says once `keys`, those of `merchantID`, verify it.
 func tradeInfo(
-  ofReply text: String, askedFor merchantTradeNo: String, keys: EcpayPaymentKeys
+  ofReply text: String, askedFor merchantTradeNo: String, merchantID: String, keys: EcpayPaymentKeys
 ) throws(EcpayError) -> EcpayQueryTradeInfoOutput {
   let reply = parseEcpayForm(text)
-  guard let got = lastParamValue("CheckMacValue", in: reply),
-    verifyMac(got: got, params: reply, hashKey: keys.key, hashIV: keys.iv)
-  else {
-    throw .checkMacValueMismatch
+  guard let got = lastParamValue("CheckMacValue", in: reply) else {
+    throw .replyNotSigned(merchantID: merchantID, hasCheckMacValue: false)
+  }
+  guard verifyMac(got: got, params: reply, hashKey: keys.key, hashIV: keys.iv) else {
+    throw .replyNotSigned(merchantID: merchantID, hasCheckMacValue: true)
   }
   func field(_ name: String) -> String { lastParamValue(name, in: reply) ?? "" }
   let answered = field("MerchantTradeNo")

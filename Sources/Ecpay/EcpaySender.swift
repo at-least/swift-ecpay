@@ -13,7 +13,7 @@ struct EcpaySender: Sendable {
   /// POSTs `body` and returns the body of a 2xx answer. Both families fail the same way: a status outside 2xx
   /// keeps its status even when its body could not be read or was over the limit.
   func send(
-    service: EcpayService, body: Data, contentType: String, to url: URL
+    call: EcpayCall, body: Data, contentType: String, to url: URL
   ) async throws(EcpayError) -> Data {
     let answer: HTTPAnswer
     do {
@@ -22,24 +22,23 @@ struct EcpaySender: Sendable {
     } catch {
       switch error {
       case .answerTooLarge(let status, let declared):
-        let limitError = EcpayError.responseTooLarge(declaredLength: declared)
         if status < 200 || status >= 300 {
           throw .httpStatusBodyReadFailed(
-            service: service, status: status, reason: limitError.description)
+            call: call, status: status, reason: "it is \(overTheLimit(declared))")
         }
-        throw limitError
+        throw .responseTooLarge(call: call, declaredLength: declared)
       case .bodyReadFailed(let status, let reason):
         if status < 200 || status >= 300 {
-          throw .httpStatusBodyReadFailed(service: service, status: status, reason: reason)
+          throw .httpStatusBodyReadFailed(call: call, status: status, reason: reason)
         }
-        throw .bodyReadFailed(reason)
+        throw .bodyReadFailed(call: call, reason)
       case .unreachable(let text):
-        throw .transportUnreachable(text)
+        throw .transportUnreachable(call: call, text)
       }
     }
     guard (200...299).contains(answer.status) else {
       throw .httpStatus(
-        service: service, status: answer.status, body: decodeLossyUTF8(answer.body))
+        call: call, status: answer.status, body: decodeLossyUTF8(answer.body))
     }
     return answer.body
   }

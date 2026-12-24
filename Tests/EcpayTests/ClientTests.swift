@@ -7,11 +7,12 @@ import Testing
   // ecpay-rs tests/client_construction.rs: new_refuses_an_empty_merchant_id.
   @Test func eachClientNeedsAMerchantIDAndTakesNoEmptyPlatformID() {
     let noMerchant = EcpayError.validation(
-      "the MerchantID is empty: give the merchant's own, as 2000132")
+      call: nil, "the MerchantID is empty: give the merchant's own, as 2000132")
     let url = "http://127.0.0.1:1"
     #expect(throws: noMerchant) { try paymentClient(url, merchantID: "") }
     #expect(throws: noMerchant) { try invoiceClient(url, merchantID: "") }
     let noPlatform = EcpayError.validation(
+      call: nil,
       "the PlatformID is empty: give nil for a merchant that calls for itself, or the platform's own"
     )
     #expect(throws: noPlatform) { try paymentClient(url, platformID: "") }
@@ -89,7 +90,7 @@ import Testing
     ]
     for (key, iv, faults) in refused {
       func want(_ family: String) -> EcpayError {
-        .validation(faults.replacingOccurrences(of: "{family}", with: family) + fix)
+        .validation(call: nil, faults.replacingOccurrences(of: "{family}", with: family) + fix)
       }
       #expect(throws: want("payment")) { try EcpayPaymentKeys(key: key, iv: iv) }
       #expect(throws: want("invoice")) { try EcpayInvoiceKeys(key: key, iv: iv) }
@@ -130,6 +131,7 @@ import Testing
 
   private func notHTTPS(_ quoted: String) -> EcpayError {
     .validation(
+      call: nil,
       "the base URL \(quoted) is not https, and nothing signed is sent to it: write it as https://host/path; http:// is for a loopback host alone (127.0.0.1, localhost, ::1)"
     )
   }
@@ -153,6 +155,7 @@ import Testing
 
   @Test func aURLWithAUserPartIsRefusedByAnErrorThatDoesNotRepeatIt() {
     let userPart = EcpayError.validation(
+      call: nil,
       "the base URL has a user part, which is not repeated here as it may hold a password: write it as https://host/path"
     )
     for refused in [
@@ -196,7 +199,7 @@ import Testing
       custom.payment, custom.invoice,
     ] {
       let want = EcpayError.validation(
-        "the base URL \"\(hostless)\" names no host: write it as https://host/path"
+        call: nil, "the base URL \"\(hostless)\" names no host: write it as https://host/path"
       )
       #expect(throws: want, "\(hostless)") {
         try paymentClient(hostless)
@@ -235,115 +238,85 @@ import Testing
   }
 
   // ecpay-rs tests/api_error.rs: test_api_error, api_error_display_bounds_the_server_message,
-  // http_status_display_names_the_service, http_status_display_escapes_control_characters,
-  // trans_code_display_escapes_and_bounds_the_server_message; src/client.rs: body_excerpt_is_bounded_and_escaped,
-  // truncate_for_display_is_verbatim_within_the_bound; tests/transport_edge.rs:
+  // http_status_display_escapes_control_characters, trans_code_display_escapes_and_bounds_the_server_message;
+  // src/client.rs: body_excerpt_is_bounded_and_escaped; tests/transport_edge.rs:
   // status_error_display_is_bounded_but_the_field_keeps_the_body.
   @Test func anErrorsTextIsCutAt512CharactersAndCannotStartALogLine() {
-    let renderings: [(name: String, render: (String) -> String, boom: String)] = [
+    let renderings: [(name: String, render: (String) -> String)] = [
+      ("api", { EcpayError.api(call: .issue, code: 2, message: $0).description }),
+      ("httpStatus", { EcpayError.httpStatus(call: .issue, status: 500, body: $0).description }),
+      ("transCode", { EcpayError.transCode(call: .issue, code: 910, message: $0).description }),
+      ("notAnEnvelope", { EcpayError.notAnEnvelope(call: .issue, body: $0).description }),
       (
-        "api", { EcpayError.api(code: 2, message: $0).description },
-        #"ecpay: RtnCode=2, RtnMsg="boom""#
+        "replyForAnotherTrade",
+        { EcpayError.replyForAnotherTrade(asked: "a", answered: $0).description }
       ),
-      (
-        "httpStatus",
-        { EcpayError.httpStatus(service: .payment, status: 500, body: $0).description },
-        "ecpay payment API error: status=500 body=boom"
-      ),
-      (
-        "transCode", { EcpayError.transCode(code: 910, message: $0).description },
-        "ecpay TransCode error: code=910 msg=boom"
-      ),
-      (
-        "notAnEnvelope", { EcpayError.notAnEnvelope(body: $0).description },
-        #"ecpay: body is not an AES-JSON envelope: "boom""#
-      ),
+      ("callbackRepeatsField", { EcpayError.callbackRepeatsField(name: $0).description }),
+      ("unsupportedEncryptType", { EcpayError.unsupportedEncryptType($0).description }),
     ]
-    for (name, render, boom) in renderings {
-      #expect(render("boom") == boom, "\(name)")
-      let controls = render("a\nb\r\0c\u{0085}d")
-      #expect(!controls.contains("\n"), "\(name)")
-      #expect(!controls.contains("\r"), "\(name)")
-      #expect(!controls.contains("\0"), "\(name)")
-      #expect(controls.contains(#"a\nb\r\0c\u{85}d"#), "\(name)")
-      let long = render(String(repeating: "x", count: 1000))
-      #expect(long.contains("1000 bytes total)"), "\(name)")
-      #expect(long.utf8.count < 600, "\(name)")
-      let over = render(String(repeating: "Q", count: 513))
-      #expect(over.filter { $0 == "Q" }.count == 512, "\(name)")
-      let wide = render(String(repeating: "中", count: 517))
-      #expect(wide.contains("1551 bytes total)"), "\(name)")
-      #expect(!render(String(repeating: "z", count: 512)).contains("…"), "\(name)")
+    for (name, render) in renderings {
+      #expect(render("boom").contains(#" "boom""#), "\(name)")
+      #expect(
+        render("a\nb\r\0c\u{0085}\t\u{7}d").contains(#""a\nb\r\0c\u{85}\t\u{7}d""#), "\(name)")
+      #expect(render(#"{"a":"b\c"}"#).contains(#""{\"a\":\"b\\c\"}""#), "\(name)")
+      let long = render(String(repeating: "中", count: 100_000))
+      let cut = String(repeating: "中", count: 512)
+      #expect(long.contains("\"\(cut)\"… (300000 bytes total)"), "\(name)")
+      #expect(long.unicodeScalars.count < 1000, "\(name)")
+      let whole = render(cut)
+      #expect(whole.contains("\"\(cut)\""), "\(name)")
+      #expect(!whole.contains("…"), "\(name)")
     }
-    #expect(
-      EcpayError.api(code: 1, message: "Succeeded").description
-        == #"ecpay: RtnCode=1, RtnMsg="Succeeded""#)
-    #expect(
-      EcpayError.httpStatus(service: .invoice, status: 500, body: "boom").description
-        == "ecpay invoice API error: status=500 body=boom")
-    let controls = "line1\nline2\tTAIL\u{7}"
-    #expect(
-      EcpayError.api(code: 2, message: controls).description
-        == #"ecpay: RtnCode=2, RtnMsg="line1\nline2\tTAIL\u{7}""#)
-    #expect(
-      EcpayError.httpStatus(service: .payment, status: 502, body: controls).description
-        == #"ecpay payment API error: status=502 body=line1\nline2\tTAIL\u{7}"#)
-    #expect(
-      EcpayError.transCode(code: 910, message: controls).description
-        == #"ecpay TransCode error: code=910 msg=line1\nline2\tTAIL\u{7}"#)
-    #expect(
-      EcpayError.httpStatus(
-        service: .payment, status: 502, body: String(repeating: "x", count: 1000)
-      )
-      .description.hasSuffix("… (truncated; 1000 bytes total)"))
-    #expect(
-      EcpayError.api(code: 1, message: String(repeating: "a", count: 600)).description
-        == "ecpay: RtnCode=1, RtnMsg=\"\(String(repeating: "a", count: 512))… (truncated; 600 bytes total)\""
-    )
-    #expect(
-      EcpayError.notAnEnvelope(body: String(repeating: "中", count: 513)).description
-        == "ecpay: body is not an AES-JSON envelope: \"\(String(repeating: "中", count: 512))\"… (1539 bytes total)"
-    )
-    #expect(
-      EcpayError.httpStatus(
-        service: .invoice, status: 502, body: String(repeating: "x", count: 100_000)
-      )
-      .description.utf8.count < 700)
-    #expect(
-      EcpayError.transCode(code: 910, message: String(repeating: "a", count: 600)).description
-        == "ecpay TransCode error: code=910 msg=\(String(repeating: "a", count: 512))… (truncated; 600 bytes total)"
-    )
-    #expect(
-      EcpayError.notAnEnvelope(body: #"{"a":"b\c"}"#).description
-        == #"ecpay: body is not an AES-JSON envelope: "{\"a\":\"b\\c\"}""#)
   }
 
+  /// A change of an error's text is seen here. A program tells errors apart by their case, so that a text may change.
   @Test func everyErrorHasItsExactText() {
     let texts: [(EcpayError, String)] = [
-      (.validation("v"), "ecpay: v"),
-      (.api(code: 2, message: "m"), #"ecpay: RtnCode=2, RtnMsg="m""#),
+      (.validation(call: nil, "v"), "ecpay: v"),
+      (.validation(call: .issue, "v"), "ecpay Issue: v"),
       (
-        .httpStatus(service: .payment, status: 500, body: "b"),
-        "ecpay payment API error: status=500 body=b"
+        .api(call: .issue, code: 2, message: "m"),
+        #"ecpay Issue: ECPay refused it with RtnCode 2 and says "m": look to what that names"#
       ),
       (
-        .httpStatusBodyReadFailed(service: .invoice, status: 500, reason: "r"),
-        "ecpay invoice API error: status=500 (body read failed: r)"
+        .httpStatus(call: .queryTradeInfo, status: 500, body: "b"),
+        #"ecpay QueryTradeInfo: the answer has HTTP status 500, where 200 was wanted, and the body "b": look to what that names"#
       ),
       (
-        .responseTooLarge(declaredLength: 2_000_000),
-        "ecpay: response body exceeds the 1 MiB safety limit (2000000 bytes)"
+        .httpStatusBodyReadFailed(call: .getIssue, status: 500, reason: "r"),
+        "ecpay GetIssue: the answer has HTTP status 500, where 200 was wanted, and its body could not be read: r"
       ),
       (
-        .responseTooLarge(declaredLength: nil),
-        "ecpay: response body exceeds the 1 MiB safety limit"
+        .responseTooLarge(call: .getIssue, declaredLength: 2_000_000),
+        "ecpay GetIssue: the answer is 2000000 bytes long, over the 1 MiB this package reads, and no answer of ECPay's is: look to what answers at the base URL and to the proxy"
       ),
-      (.transCode(code: 0, message: "m"), "ecpay TransCode error: code=0 msg=m"),
-      (.notAnEnvelope(body: "b"), #"ecpay: body is not an AES-JSON envelope: "b""#),
-      (.checkMacValueMismatch, "ecpay: CheckMacValue is error!"),
+      (
+        .responseTooLarge(call: .getIssue, declaredLength: nil),
+        "ecpay GetIssue: the answer is over the 1 MiB this package reads, and no answer of ECPay's is: look to what answers at the base URL and to the proxy"
+      ),
+      (
+        .transCode(call: .invalid, code: 0, message: "m"),
+        #"ecpay Invalid: ECPay refused the request before it read its Data, with TransCode 0, and says "m": check the invoice HashKey and HashIV, the MerchantID and this machine's clock"#
+      ),
+      (
+        .notAnEnvelope(call: .getIssue, body: "b"),
+        #"ecpay GetIssue: the answer is no envelope of ECPay's, which is a JSON object with a TransCode, but "b": look to what answers at the base URL and to the proxy"#
+      ),
+      (
+        .unexpectedReply(call: .getIssue, reason: "RtnMsg is an array"),
+        "ecpay GetIssue: in the Data of ECPay's answer RtnMsg is an array: ECPay's document says otherwise, so tell https://github.com/at-least/swift-ecpay"
+      ),
+      (
+        .replyNotSigned(merchantID: "2000132", hasCheckMacValue: true),
+        "ecpay QueryTradeInfo: the CheckMacValue of ECPay's reply is not the one of its fields under the payment keys: check that the payment HashKey and HashIV are those of merchant 2000132"
+      ),
+      (
+        .replyNotSigned(merchantID: "2000132", hasCheckMacValue: false),
+        "ecpay QueryTradeInfo: ECPay's reply has no CheckMacValue: check that the payment HashKey and HashIV are those of merchant 2000132"
+      ),
       (
         .replyForAnotherTrade(asked: "a", answered: "b\n"),
-        #"ecpay: asked about MerchantTradeNo "a", the signed reply is about "b\n""#
+        #"ecpay QueryTradeInfo: ECPay's signed reply is about MerchantTradeNo "b\n", and "a" was asked about: take nothing from it and ask again"#
       ),
       (
         .callbackRepeatsField(name: "a\n"),
@@ -361,18 +334,18 @@ import Testing
         .unsupportedEncryptType("2"),
         #"ecpay: the EncryptType of the form to sign is "2": make it 1 for SHA-256 or 0 for MD5"#
       ),
-      (.aesKeySize(5), "crypto/aes: invalid key size 5"),
-      (.invalidIVLength(got: 5, want: 16), "invalid IV length: 5 (must be 16)"),
       (.invalidCiphertextLength(7), "invalid ciphertext length: 7"),
       (.invalidPKCS7Padding, "invalid PKCS7 padding"),
       (.invalidBase64("line break in input"), "illegal base64 data: line break in input"),
       (.invalidDecryptedUTF8, "decrypted payload is not UTF-8"),
       (.invalidURLEscape("%zz"), #"invalid URL escape "%zz""#),
       (.invalidJSON("malformed"), "malformed"),
-      (.invalidWireFloat("r"), "r"),
-      (.cryptoFailure("r"), "ecpay crypto failure: r"),
-      (.bodyReadFailed("r"), "r"),
-      (.transportUnreachable("r"), "r"),
+      (
+        .cryptoFailure("r"),
+        "ecpay: the encryption library failed on a request that is right (r): tell https://github.com/at-least/swift-ecpay"
+      ),
+      (.bodyReadFailed(call: .issue, "r"), "ecpay Issue: the answer broke off: r"),
+      (.transportUnreachable(call: .issue, "r"), "ecpay Issue: r"),
     ]
     for (error, want) in texts {
       #expect(error.description == want)
@@ -380,20 +353,22 @@ import Testing
   }
 
   @Test func anErrorSaysWhetherECPayWasReached() {
-    let unreachable = EcpayError.transportUnreachable("https://x did not answer: refused")
+    let unreachable = EcpayError.transportUnreachable(
+      call: .issue, "https://x did not answer: refused")
     #expect(unreachable.isTransportUnreachable)
     #expect(unreachable.isConnectivityFailure)
-    #expect(unreachable.description == "https://x did not answer: refused")
-    let status = EcpayError.httpStatus(service: .payment, status: 503, body: "")
+    let status = EcpayError.httpStatus(call: .issue, status: 503, body: "")
     #expect(!status.isTransportUnreachable)
     #expect(status.isConnectivityFailure)
     #expect(
-      EcpayError.httpStatusBodyReadFailed(service: .invoice, status: 500, reason: "r")
+      EcpayError.httpStatusBodyReadFailed(call: .issue, status: 500, reason: "r")
         .isConnectivityFailure)
     for reached in [
-      EcpayError.api(code: 2, message: "m"), .checkMacValueMismatch,
-      .transCode(code: 0, message: ""),
-      .responseTooLarge(declaredLength: nil), .notAnEnvelope(body: ""), .validation("v"),
+      EcpayError.api(call: .issue, code: 2, message: "m"),
+      .replyNotSigned(merchantID: "2000132", hasCheckMacValue: true),
+      .transCode(call: .issue, code: 0, message: ""),
+      .responseTooLarge(call: .issue, declaredLength: nil), .notAnEnvelope(call: .issue, body: ""),
+      .validation(call: .issue, "v"),
     ] {
       #expect(!reached.isTransportUnreachable)
       #expect(!reached.isConnectivityFailure)

@@ -4,8 +4,9 @@ import Testing
 
 /// What becomes of an invoice after a failure, from values alone: nothing here sends a request.
 @Suite struct StageCleanUpTests {
-  private let bodyFailure = EcpayError.validation("what the test failed with")
-  private let voidFailure = EcpayError.api(code: 5_070_999, message: "what the void failed with")
+  private let bodyFailure = EcpayError.validation(call: nil, "what the test failed with")
+  private let voidFailure = EcpayError.api(
+    call: .invalid, code: 5_070_999, message: "what the void failed with")
   private let first = StageInvoice(no: "AB12345678", issuedAt: "2026-12-24 07:30:00")
 
   @Test func aCleanUpThatSucceedsLeavesTheResultAsItWas() async throws {
@@ -26,8 +27,8 @@ import Testing
     #expect(
       error?.description == """
         the invoice with RelateNumber SE1 may stand at ECPay's stage and is to be voided by hand: void invoice \
-        AB12345678 of 2026-12-24 with voidInvoice. The clean-up failed: ecpay: RtnCode=5070999, \
-        RtnMsg="what the void failed with"
+        AB12345678 of 2026-12-24 with voidInvoice. The clean-up failed: ecpay Invalid: ECPay refused it with RtnCode \
+        5070999 and says "what the void failed with": look to what that names
         Before the clean-up the test had thrown: ecpay: what the test failed with
         """)
   }
@@ -39,8 +40,8 @@ import Testing
     #expect(
       error?.description == """
         the invoice with RelateNumber SE1 may stand at ECPay's stage and is to be voided by hand: void invoice \
-        AB12345678 of 2026-12-24 with voidInvoice. The clean-up failed: ecpay: RtnCode=5070999, \
-        RtnMsg="what the void failed with"
+        AB12345678 of 2026-12-24 with voidInvoice. The clean-up failed: ecpay Invalid: ECPay refused it with RtnCode \
+        5070999 and says "what the void failed with": look to what that names
         Nothing was thrown before the clean-up; an expectation that failed is reported on its own.
         """)
   }
@@ -89,13 +90,14 @@ import Testing
   /// Failures of `Issue` after which ECPay may have issued: no answer, one that broke off, a gateway's, a status 500 with
   /// another TransCode than the two stage gives before it reads the request, one that says nothing.
   private static let maybeIssued: [EcpayError] = [
-    .transportUnreachable("no answer"), .bodyReadFailed("it broke off"),
-    .httpStatus(service: .invoice, status: 502, body: "Bad Gateway"),
-    .httpStatus(service: .invoice, status: 500, body: ""), refusedBeforeReading(transCode: 999),
-    .httpStatusBodyReadFailed(service: .invoice, status: 504, reason: "it broke off"),
-    .responseTooLarge(declaredLength: nil), .notAnEnvelope(body: "<html>"), .invalidPKCS7Padding,
+    .transportUnreachable(call: .issue, "no answer"), .bodyReadFailed(call: .issue, "it broke off"),
+    .httpStatus(call: .issue, status: 502, body: "Bad Gateway"),
+    .httpStatus(call: .issue, status: 500, body: ""), refusedBeforeReading(transCode: 999),
+    .httpStatusBodyReadFailed(call: .issue, status: 504, reason: "it broke off"),
+    .responseTooLarge(call: .issue, declaredLength: nil),
+    .notAnEnvelope(call: .issue, body: "<html>"), .invalidPKCS7Padding,
     // an answer that has no RtnCode
-    .api(code: 0, message: ""),
+    .api(call: .issue, code: 0, message: ""),
   ]
 
   @Test(arguments: maybeIssued)
@@ -126,7 +128,7 @@ import Testing
   /// TransCode 110 is the one of `Data` it cannot decrypt.
   private static func refusedBeforeReading(transCode: Int64) -> EcpayError {
     .httpStatus(
-      service: .invoice, status: 500,
+      call: .issue, status: 500,
       body:
         #"{"PlatformID":0,"MerchantID":2000132,"RpHeader":{"Timestamp":1797017475,"RqID":null,"Revision":"3.0.0"},"TransCode":\#(transCode),"TransMsg":"m","Data":null}"#
     )
@@ -142,14 +144,14 @@ import Testing
 
   @Test func anIssueThatWasNeverSentGoesOnAsItIsAndNothingIsLookedUp() async throws {
     for unsent in [
-      EcpayError.validation("SalesAmount cannot be negative."), .invalidWireFloat("ItemPrice"),
+      EcpayError.validation(call: .issue, "SalesAmount"), .validation(call: nil, "HashKey"),
     ] {
       #expect(try await errorWithNoLookUp(after: unsent) == unsent)
     }
   }
 
   @Test func aTransCodeOtherThan1GoesOnAsItIsAndNothingIsLookedUp() async throws {
-    let refused = EcpayError.transCode(code: 104, message: "m")
+    let refused = EcpayError.transCode(call: .issue, code: 104, message: "m")
     #expect(try await errorWithNoLookUp(after: refused) == refused)
   }
 
@@ -164,14 +166,14 @@ import Testing
   @Test func aRefusalOfECPaysOwnIsAnAnswerAndNothingIsLookedUpOrVoided() async throws {
     let answer = try await issuedOrVoided(relateNumber: "SE1", besides: nil) {
       () async throws(EcpayError) in
-      throw .api(code: 2_001_011, message: "refused")
+      throw .api(call: .issue, code: 2_001_011, message: "refused")
     } lookUp: {
       Issue.record("a refused invoice was looked up")
       return nothingFound
     } void: { invoice in
       Issue.record("invoice \(invoice.no) was voided after a refusal")
     }
-    guard case .refused(2_001_011, "refused") = answer else {
+    guard case .refused(.issue, 2_001_011, "refused") = answer else {
       Issue.record("ECPay's refusal with RtnCode 2001011 was read as \(answer)")
       return
     }
@@ -179,7 +181,7 @@ import Testing
 
   @Test func aLookUpThatFindsOnlyTheInvoiceKnownBeforeDoesNotTakeItForTheOneIssued() async {
     let end = await outcome(
-      of: .transportUnreachable("no answer"), besides: first, found: foundFirst)
+      of: .transportUnreachable(call: .issue, "no answer"), besides: first, found: foundFirst)
     #expect(end.voided == [])
     let error = end.error as? StageInvoiceMayStand
     #expect(error?.cleanUp is StageInvoiceNotFoundYet, "\(String(describing: end.error))")
@@ -191,26 +193,27 @@ import Testing
 
   @Test func aLookUpThatFindsAnotherInvoiceThanTheOneKnownBeforeVoidsIt() async {
     let end = await outcome(
-      of: .transportUnreachable("no answer"), besides: first, found: foundSecond)
+      of: .transportUnreachable(call: .issue, "no answer"), besides: first, found: foundSecond)
     #expect(end.voided == ["AB12345679"])
     #expect(end.error is StageUnreachable)
   }
 
   @Test func anInvoiceThatIsFoundAndCannotBeVoidedIsNamed() async {
     let end = await outcome(
-      of: .bodyReadFailed("it broke off"), found: foundSecond, voidThrows: voidFailure)
+      of: .bodyReadFailed(call: .issue, "it broke off"), found: foundSecond, voidThrows: voidFailure
+    )
     #expect(
       (end.error as? StageInvoiceMayStand)?.description == """
         the invoice with RelateNumber SE1 may stand at ECPay's stage and is to be voided by hand: void invoice \
-        AB12345679 of 2026-12-24 with voidInvoice. The clean-up failed: ecpay: RtnCode=5070999, \
-        RtnMsg="what the void failed with"
-        Before the clean-up the test had thrown: it broke off
+        AB12345679 of 2026-12-24 with voidInvoice. The clean-up failed: ecpay Invalid: ECPay refused it with RtnCode \
+        5070999 and says "what the void failed with": look to what that names
+        Before the clean-up the test had thrown: ecpay Issue: the answer broke off: it broke off
         """)
   }
 
   @Test func anInvoiceWhoseAnswerLeavesItsNumberOutIsToBeLookedUpByHand() async throws {
     let end = try await outcome(
-      of: .bodyReadFailed("it broke off"), found: Self.answer(#"{"RtnCode":1}"#),
+      of: .bodyReadFailed(call: .issue, "it broke off"), found: Self.answer(#"{"RtnCode":1}"#),
       voidThrows: voidFailure)
     #expect(
       (end.error as? StageInvoiceMayStand)?.description.contains(
@@ -220,14 +223,14 @@ import Testing
   }
 
   @Test func aLookUpThatFailsOrIsRefusedTellsWhyBesideWhatIssueFailedWith() async throws {
-    let unreachable = await outcome(of: .bodyReadFailed("it broke off"), found: nil)
+    let unreachable = await outcome(of: .bodyReadFailed(call: .issue, "it broke off"), found: nil)
     let first = unreachable.error as? StageInvoiceMayStand
     #expect(first?.cleanUp is StageUnreachable)
-    #expect(first?.failure as? EcpayError == .bodyReadFailed("it broke off"))
+    #expect(first?.failure as? EcpayError == .bodyReadFailed(call: .issue, "it broke off"))
     let refused = try await outcome(
-      of: .bodyReadFailed("it broke off"),
+      of: .bodyReadFailed(call: .issue, "it broke off"),
       found: Self.answer(#"{"RtnCode":9,"RtnMsg":"why"}"#))
     let second = refused.error as? StageInvoiceMayStand
-    #expect(second?.cleanUp as? EcpayError == .api(code: 9, message: "why"))
+    #expect(second?.cleanUp as? EcpayError == .api(call: .getIssue, code: 9, message: "why"))
   }
 }

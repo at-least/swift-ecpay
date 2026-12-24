@@ -2,9 +2,6 @@ import Testing
 
 @testable import Ecpay
 
-private let invoiceKeyBytes = Array(stageInvoiceKey.utf8)
-private let invoiceIVBytes = Array(stageInvoiceIV.utf8)
-
 @Suite struct InvoiceAPITests {
   // ecpay-rs tests/conformance.rs: test_invoice_request_envelope; tests/invoice_apis.rs:
   // commands_return_the_decoded_output_on_success, envelope_carries_the_platform_id.
@@ -68,7 +65,7 @@ private let invoiceIVBytes = Array(stageInvoiceIV.utf8)
     let reply =
       #"{"RtnCode":2,"IIS_Number":"first","RtnCode":1,"RtnMsg":"ok","IIS_Number":"AB12345678","IIS_Create_Date":"2024-01-02 15:04:05","IIS_Relate_Number":"o1","IIS_Mer_ID":"2000132","IIS_Remain_Allowance_Amt":100,"Items":[{"ItemSeq":1,"ItemName":"x","ItemCount":2,"ItemPrice":50,"ItemAmount":100,"ItemRemark":null,"ItemWord":null}],"QRCode_Left":"L","QRCode_Right":"R","PosBarCode":"P","IIS_Award_Flag":0,"IIS_Sales_Amount":"500","IIS_Category":null}"#
     let cipher = try ecpayAESEncrypt(
-      plaintext: Array(phpURLEncode(reply).utf8), key: invoiceKeyBytes, iv: invoiceIVBytes)
+      plaintext: Array(phpURLEncode(reply).utf8), keys: stageInvoiceKeys())
     let envelope =
       #"{"PlatformID":null,"MerchantID":2000132,"RpHeader":null,"TransCode":1,"TransMsg":null,"Data":"\#(cipher)"}"#
     try await withFakeECPay(answering: FakeAnswer(body: envelope)) { fake in
@@ -110,7 +107,7 @@ private let invoiceIVBytes = Array(stageInvoiceIV.utf8)
       #"{"PlatformID":"3002607","MerchantID":"2000132","RpHeader":{"Timestamp":1},"TransCode":1,"TransMsg":"OK","Data":"\#(cipher)"}"#,
     ] {
       #expect(
-        try decodeEnvelope(body: envelope, key: invoiceKeyBytes, iv: invoiceIVBytes).member(
+        try decodeEnvelope(body: envelope, of: .getIssue, keys: stageInvoiceKeys()).member(
           "RtnMsg") == .string("ok"))
     }
   }
@@ -185,22 +182,33 @@ private let invoiceIVBytes = Array(stageInvoiceIV.utf8)
     #expect(nulls.items == nil)
 
     let refusals: [(JSONValue, String)] = [
-      (.object([.init("RtnCode", .string("1"))]), "RtnCode must be an integer or null"),
+      (
+        .object([.init("RtnCode", .string("1"))]),
+        "RtnCode is a string, where a whole number or null was wanted"
+      ),
       (
         .object([.init("RtnCode", .number(JSONNumber(unchecked: "1.5")))]),
-        "RtnCode must be an integer"
+        "RtnCode is a number that is no whole one, where a whole number or null was wanted"
       ),
-      (.object([.init("RtnMsg", .int(1))]), "RtnMsg must be a string or null"),
-      (.object([.init("Items", .string("x"))]), "Items must be an array or null"),
-      (.object([.init("Items", .array([.int(1)]))]), "expected JSON object for InvoiceItem"),
+      (
+        .object([.init("RtnMsg", .int(1))]), "RtnMsg is a number, where a string or null was wanted"
+      ),
+      (
+        .object([.init("Items", .string("x"))]),
+        "Items is a string, where an array or null was wanted"
+      ),
+      (
+        .object([.init("Items", .array([.int(1)]))]),
+        "item 1 of Items is a number, where an object was wanted"
+      ),
       (
         .object([.init("Items", .array([.object([.init("ItemPrice", .string("5"))])]))]),
-        "ItemPrice must be a number or null"
+        "ItemPrice of item 1 of Items is a string, where a finite number or null was wanted"
       ),
-      (.array([]), "expected JSON object for GetIssueOutput"),
+      (.array([]), "it is an array, where an object was wanted"),
     ]
     for (payload, reason) in refusals {
-      await #expect(throws: EcpayError.invalidJSON(reason)) {
+      await #expect(throws: EcpayError.unexpectedReply(call: .getIssue, reason: reason)) {
         try await lookUpInvoice(payload)
       }
     }
@@ -214,10 +222,10 @@ private let invoiceIVBytes = Array(stageInvoiceIV.utf8)
       .object([.init("RtnCode", .int(2)), .init("RtnMsg", .string("mock rejection"))]))
     try await withFakeECPay(answering: FakeAnswer(body: rejected)) { fake in
       let client = try invoiceClient(fake.origin)
-      await #expect(throws: EcpayError.api(code: 2, message: "mock rejection")) {
+      await #expect(throws: EcpayError.api(call: .issue, code: 2, message: "mock rejection")) {
         try await client.issueInvoice(blankIssueInput(), now: fixedNow)
       }
-      await #expect(throws: EcpayError.api(code: 2, message: "mock rejection")) {
+      await #expect(throws: EcpayError.api(call: .invalid, code: 2, message: "mock rejection")) {
         try await client.voidInvoice(blankVoidInput(), now: fixedNow)
       }
       let queried = try await client.lookUpInvoice(.relateNumber("o1"), now: fixedNow)
@@ -234,21 +242,30 @@ private let invoiceIVBytes = Array(stageInvoiceIV.utf8)
     let refusals: [(String, EcpayError)] = [
       (
         #"{"MerchantID":"2000132","TransCode":0,"TransMsg":"查無資料"}"#,
-        .transCode(code: 0, message: "查無資料")
+        .transCode(call: .getIssue, code: 0, message: "查無資料")
       ),
       (
         #"{"TransCode":128,"TransMsg":"System exception","Data":"x"}"#,
-        .transCode(code: 128, message: "System exception")
+        .transCode(call: .getIssue, code: 128, message: "System exception")
       ),
-      (#"{"TransCode":0}"#, .transCode(code: 0, message: "")),
-      (#"{}"#, .notAnEnvelope(body: #"{}"#)),
-      (#"{"RtnCode":1,"Data":"x"}"#, .notAnEnvelope(body: #"{"RtnCode":1,"Data":"x"}"#)),
-      ("<html>Server Error</html>", .notAnEnvelope(body: "<html>Server Error</html>")),
-      (#"{"TransCode":"1"}"#, .notAnEnvelope(body: #"{"TransCode":"1"}"#)),
-      (#"{"TransCode":1.0}"#, .notAnEnvelope(body: #"{"TransCode":1.0}"#)),
-      (#"{"TransCode":1,"Data":5}"#, .notAnEnvelope(body: #"{"TransCode":1,"Data":5}"#)),
-      (#"{"TransCode":0,"TransMsg":5}"#, .transCode(code: 0, message: "5")),
-      (#"[]"#, .notAnEnvelope(body: #"[]"#)),
+      (#"{"TransCode":0}"#, .transCode(call: .getIssue, code: 0, message: "")),
+      (#"{}"#, .notAnEnvelope(call: .getIssue, body: #"{}"#)),
+      (
+        #"{"RtnCode":1,"Data":"x"}"#,
+        .notAnEnvelope(call: .getIssue, body: #"{"RtnCode":1,"Data":"x"}"#)
+      ),
+      (
+        "<html>Server Error</html>",
+        .notAnEnvelope(call: .getIssue, body: "<html>Server Error</html>")
+      ),
+      (#"{"TransCode":"1"}"#, .notAnEnvelope(call: .getIssue, body: #"{"TransCode":"1"}"#)),
+      (#"{"TransCode":1.0}"#, .notAnEnvelope(call: .getIssue, body: #"{"TransCode":1.0}"#)),
+      (
+        #"{"TransCode":1,"Data":5}"#,
+        .notAnEnvelope(call: .getIssue, body: #"{"TransCode":1,"Data":5}"#)
+      ),
+      (#"{"TransCode":0,"TransMsg":5}"#, .transCode(call: .getIssue, code: 0, message: "5")),
+      (#"[]"#, .notAnEnvelope(call: .getIssue, body: #"[]"#)),
       (#"{"TransCode":1}"#, .invalidCiphertextLength(0)),
       (#"{"TransCode":1,"Data":""}"#, .invalidCiphertextLength(0)),
       (#"{"TransCode":1,"Data":"not!base64!!"}"#, .invalidBase64("illegal character at byte 2")),
@@ -261,18 +278,11 @@ private let invoiceIVBytes = Array(stageInvoiceIV.utf8)
         }
       }
     }
-    #expect(
-      EcpayError.transCode(code: 0, message: "查無資料").description
-        == "ecpay TransCode error: code=0 msg=查無資料")
-    #expect(
-      EcpayError.notAnEnvelope(body: "<html>Server Error</html>").description
-        == #"ecpay: body is not an AES-JSON envelope: "<html>Server Error</html>""#)
-
     let notJSON = try ecpayAESEncrypt(
-      plaintext: Array("not-json".utf8), key: invoiceKeyBytes, iv: invoiceIVBytes)
+      plaintext: Array("not-json".utf8), keys: stageInvoiceKeys())
     #expect(throws: EcpayError.invalidJSON("malformed")) {
       try decodeEnvelope(
-        body: #"{"TransCode":1,"Data":"\#(notJSON)"}"#, key: invoiceKeyBytes, iv: invoiceIVBytes)
+        body: #"{"TransCode":1,"Data":"\#(notJSON)"}"#, of: .getIssue, keys: stageInvoiceKeys())
     }
   }
 
@@ -281,20 +291,27 @@ private let invoiceIVBytes = Array(stageInvoiceIV.utf8)
   @Test func issueRefusesANegativeAmountAndANumberItCannotWriteBeforeSending() async throws {
     try await withFakeECPay(answering: FakeAnswer(status: 500)) { fake in
       let client = try invoiceClient(fake.origin)
-      await #expect(throws: EcpayError.validation("SalesAmount cannot be negative.")) {
+      await #expect(
+        throws: EcpayError.validation(
+          call: .issue,
+          "the SalesAmount is -1: give the invoice's total with tax, a whole number from 0")
+      ) {
         try await client.issueInvoice(blankIssueInput { $0.salesAmount = -1 }, now: fixedNow)
       }
       await #expect(
-        throws: EcpayError.invalidWireFloat(
-          "float money value 1e-07 renders in exponent notation (e-7), which this package refuses to put on the wire unverified; use a value within the field's documented range"
+        throws: EcpayError.validation(
+          call: .issue,
+          "the ItemPrice of item 2 is 1e-07: give 0, or a number from 0.00001 up to under 10000000000000000 (ECPay takes 7 digits after the point and 12 before it at most)"
         )
       ) {
         try await client.issueInvoice(
-          blankIssueInput { $0.items = [blankItem { $0.itemPrice = 1e-7 }] }, now: fixedNow)
+          blankIssueInput { $0.items = [blankItem(), blankItem { $0.itemPrice = 1e-7 }] },
+          now: fixedNow)
       }
       await #expect(
-        throws: EcpayError.invalidWireFloat(
-          "float money value 1e+16 renders in exponent notation (e16), which this package refuses to put on the wire unverified; use a value within the field's documented range"
+        throws: EcpayError.validation(
+          call: .issue,
+          "the ItemPrice of item 1 is 1e+16: give 0, or a number from 0.00001 up to under 10000000000000000 (ECPay takes 7 digits after the point and 12 before it at most)"
         )
       ) {
         try await client.issueInvoice(
@@ -346,7 +363,7 @@ private let invoiceIVBytes = Array(stageInvoiceIV.utf8)
       try ecpayAESDecrypt(
         ciphertext:
           "6xafbXXjyQnBuHWKr5nDl2rWOOa0lucvsiBoUCjIe47TY2551wGzW3WmdZAryQXn/IWz8Ctrnd3zBvkZRNgl3tQynGPuZkYu52+NYo7fQxumv0bVTyCvRrFwh1U0GBOpc9XKN5g9N264gxa64+huV1A6nv8l3cc5VGnvesXQAE2tQRAVAYmtIsxZg28XpRmmdh5SmcsWZlb6dIL/hs06PQ==",
-        key: invoiceKeyBytes, iv: invoiceIVBytes)
+        keys: stageInvoiceKeys())
         == "%7b%22RtnCode%22%3a2%2c%22RtnMsg%22%3a%22%e6%9f%a5%e7%84%a1%e7%99%bc%e7%a5%a8%e8%b3%87%e6%96%99%ef%bc%8c%e8%ab%8b%e9%87%8d%e6%96%b0%e7%a2%ba%e8%aa%8d%22%7d"
     )
     try await withFakeECPay(answering: FakeAnswer(body: unknown)) { fake in
@@ -357,13 +374,13 @@ private let invoiceIVBytes = Array(stageInvoiceIV.utf8)
     }
     try await withFakeECPay(answering: FakeAnswer(body: refused)) { fake in
       let client = try invoiceClient(fake.origin)
-      await #expect(throws: EcpayError.api(code: 2_001_096, message: "載具類別格式錯誤")) {
+      await #expect(throws: EcpayError.api(call: .issue, code: 2_001_096, message: "載具類別格式錯誤")) {
         try await client.issueInvoice(blankIssueInput(), now: fixedNow)
       }
     }
     try await withFakeECPay(answering: FakeAnswer(status: 500, body: stale)) { fake in
       let client = try invoiceClient(fake.origin)
-      await #expect(throws: EcpayError.httpStatus(service: .invoice, status: 500, body: stale)) {
+      await #expect(throws: EcpayError.httpStatus(call: .getIssue, status: 500, body: stale)) {
         try await client.lookUpInvoice(.relateNumber("o1"), now: fixedNow)
       }
     }
@@ -371,7 +388,8 @@ private let invoiceIVBytes = Array(stageInvoiceIV.utf8)
       let client = try invoiceClient(fake.origin)
       await #expect(
         throws: EcpayError.transCode(
-          code: 104, message: "Timestamp is over 10 minutes than it just produced.")
+          call: .getIssue, code: 104, message: "Timestamp is over 10 minutes than it just produced."
+        )
       ) {
         try await client.lookUpInvoice(.relateNumber("o1"), now: fixedNow)
       }
@@ -403,26 +421,30 @@ private let invoiceIVBytes = Array(stageInvoiceIV.utf8)
     let otherKeys =
       "udqjXgM+7Q6lCrrculcvzUFnN5zv0ibax1glKFxrORoO0sl6pcoib/QDYPKCAP57ME4+3Yo84XmyabVFnxriMTuy9JK/RXS7DtEOvF+PUoU="
     let notJSON = try ecpayAESEncrypt(
-      plaintext: Array("not-json".utf8), key: invoiceKeyBytes, iv: invoiceIVBytes)
-    let cases: [(body: String, want: EcpayError)] = [
-      (#"{"TransCode":1,"TransMsg":"OK","Data":"\#(otherKeys)"}"#, .invalidPKCS7Padding),
-      (#"{"TransCode":1,"TransMsg":"OK","Data":"\#(notJSON)"}"#, .invalidJSON("malformed")),
+      plaintext: Array("not-json".utf8), keys: stageInvoiceKeys())
+    let cases: [(body: String, want: (EcpayCall) -> EcpayError)] = [
+      (#"{"TransCode":1,"TransMsg":"OK","Data":"\#(otherKeys)"}"#, { _ in .invalidPKCS7Padding }),
+      (
+        #"{"TransCode":1,"TransMsg":"OK","Data":"\#(notJSON)"}"#, { _ in .invalidJSON("malformed") }
+      ),
       (
         #"{"TransCode":110,"TransMsg":"The parameter [Data] decrypt fail.","Data":null}"#,
-        .transCode(code: 110, message: "The parameter [Data] decrypt fail.")
+        { .transCode(call: $0, code: 110, message: "The parameter [Data] decrypt fail.") }
       ),
-      (#"{"TransCode":1,"TransMsg":"OK","Data":null}"#, .invalidCiphertextLength(0)),
+      (#"{"TransCode":1,"TransMsg":"OK","Data":null}"#, { _ in .invalidCiphertextLength(0) }),
       (
         #"{"MerchantID":null,"TransCode":0,"TransMsg":null,"Data":null}"#,
-        .transCode(code: 0, message: "")
+        { .transCode(call: $0, code: 0, message: "") }
       ),
       (
         #"{"MerchantID":"2000132","TransCode":null,"Data":"x"}"#,
-        .notAnEnvelope(body: #"{"MerchantID":"2000132","TransCode":null,"Data":"x"}"#)
+        { .notAnEnvelope(call: $0, body: #"{"MerchantID":"2000132","TransCode":null,"Data":"x"}"#) }
       ),
     ]
     for (body, want) in cases {
-      #expect(try await errors(answering: body) == [want, want, want], "\(body)")
+      #expect(
+        try await errors(answering: body) == [EcpayCall.issue, .invalid, .getIssue].map(want),
+        "\(body)")
     }
   }
 
@@ -443,10 +465,10 @@ private let invoiceIVBytes = Array(stageInvoiceIV.utf8)
     let nullCode = try encryptedEnvelope(json: #"{"RtnCode":null,"RtnMsg":"m"}"#)
     try await withFakeECPay(answering: FakeAnswer(body: nullCode)) { fake in
       let client = try invoiceClient(fake.origin)
-      await #expect(throws: EcpayError.api(code: 0, message: "m")) {
+      await #expect(throws: EcpayError.api(call: .issue, code: 0, message: "m")) {
         try await client.issueInvoice(blankIssueInput(), now: fixedNow)
       }
-      await #expect(throws: EcpayError.api(code: 0, message: "m")) {
+      await #expect(throws: EcpayError.api(call: .invalid, code: 0, message: "m")) {
         try await client.voidInvoice(blankVoidInput(), now: fixedNow)
       }
     }
@@ -538,7 +560,7 @@ private let invoiceIVBytes = Array(stageInvoiceIV.utf8)
         }
         // the form ECPay url-decodes after decrypting: `~` as %7E, a space as `+`, `+` as %2B
         sent.append(
-          try ecpayAESDecrypt(ciphertext: data, key: invoiceKeyBytes, iv: invoiceIVBytes))
+          try ecpayAESDecrypt(ciphertext: data, keys: stageInvoiceKeys()))
         sent.append(try keys.decryptData(data))
       }
       #expect(sent.count == 4)

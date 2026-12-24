@@ -84,7 +84,7 @@ private let relateNumberUsed: Int64 = 5_070_357
         if twice.invoiceNo != issued.invoiceNo {
           try await voidWhatStageShouldHaveRefused(twice, input: input)
         }
-      case .refused(let code, let message):
+      case .refused(_, let code, let message):
         #expect(code == relateNumberUsed)
         #expect(message == "B2C開立發票 自訂編號重覆，請重新設定")
       }
@@ -100,7 +100,7 @@ private let relateNumberUsed: Int64 = 5_070_357
         Issue.record(
           "stage voided invoice \(issued.invoiceNo), RelateNumber \(relateNumber), for a reason of 21 characters, where it was to refuse it with RtnCode 2009005"
         )
-      case .refused(let code, let message):
+      case .refused(_, let code, let message):
         #expect(code == 2_009_005)
         #expect(message == "作廢原因長度錯誤")
       }
@@ -125,7 +125,7 @@ private let relateNumberUsed: Int64 = 5_070_357
         "stage issued invoice \(anew.invoiceNo) for RelateNumber \(relateNumber), whose invoice \(issued.invoiceNo) is voided, where it was to refuse it with RtnCode \(relateNumberUsed)"
       )
       try await voidWhatStageShouldHaveRefused(anew, input: input)
-    case .refused(let code, let message):
+    case .refused(_, let code, let message):
       #expect(code == relateNumberUsed)
       #expect(message == "B2C開立發票 自訂編號重覆，請重新設定")
     }
@@ -142,7 +142,7 @@ private let relateNumberUsed: Int64 = 5_070_357
       Issue.record(
         "stage voided invoice \(issued.invoiceNo), RelateNumber \(relateNumber), twice, where it was to refuse the second with RtnCode \(voidedAlready)"
       )
-    case .refused(let code, let message):
+    case .refused(_, let code, let message):
       #expect(code == voidedAlready)
       #expect(message == "B2C作廢發票 該發票已被作廢過")
     }
@@ -199,7 +199,7 @@ private let relateNumberUsed: Int64 = 5_070_357
         "stage issued invoice \(issued.invoiceNo), RelateNumber \(input.relateNumber), with a \(field) it does not know, where it was to refuse it with RtnCode \(expected.code)"
       )
       try await voidWhatStageShouldHaveRefused(issued, input: input)
-    case .refused(let code, let message):
+    case .refused(_, let code, let message):
       #expect(code == expected.code)
       #expect(message == expected.message)
     }
@@ -234,7 +234,7 @@ private let relateNumberUsed: Int64 = 5_070_357
         "stage issued invoice \(issued.invoiceNo), RelateNumber \(input.relateNumber), with the \(field) \(wrong), where it was to refuse it with RtnCode \(expected)"
       )
       try await voidWhatStageShouldHaveRefused(issued, input: input)
-    case .refused(let code, let message):
+    case .refused(_, let code, let message):
       // `EcpayError.api` holds this message, and a program logs it
       #expect(!message.contains(wrong), "stage repeats what a buyer gave: \(message)")
       #expect(code == expected, "\(message)")
@@ -279,9 +279,9 @@ private let relateNumberUsed: Int64 = 5_070_357
       Issue.record("stage read Data it could not decrypt: \(answer.rtnCode) \(answer.rtnMsg)")
     } catch {
       switch error {
-      case .transportUnreachable(let reason):
+      case .transportUnreachable(_, let reason):
         throw StageUnreachable(reason: reason)
-      case .httpStatus(.invoice, let status, let body):
+      case .httpStatus(.getIssue, let status, let body):
         #expect(status == 500)
         #expect(body.contains(#""TransCode":110"#))
         #expect(body.contains("decrypt"))
@@ -301,9 +301,9 @@ private let relateNumberUsed: Int64 = 5_070_357
       Issue.record("stage answered a Timestamp of 2020: \(answer.rtnCode) \(answer.rtnMsg)")
     } catch {
       switch error {
-      case .transportUnreachable(let reason):
+      case .transportUnreachable(_, let reason):
         throw StageUnreachable(reason: reason)
-      case .httpStatus(.invoice, let status, let body):
+      case .httpStatus(.getIssue, let status, let body):
         #expect(status == 500)
         #expect(body.contains(#""TransCode":104"#))
         #expect(body.contains("Timestamp"))

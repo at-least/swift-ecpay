@@ -38,13 +38,16 @@ public struct EcpayInvoiceClient: Sendable, CustomStringConvertible, CustomDebug
     _ input: EcpayIssueInvoiceInput, now: Date
   ) async throws(EcpayError) -> EcpayIssueInvoiceOutput {
     guard input.salesAmount >= 0 else {
-      throw .validation("SalesAmount cannot be negative.")
+      throw .validation(
+        call: .issue,
+        "the SalesAmount is \(input.salesAmount): give the invoice's total with tax, a whole number from 0"
+      )
     }
     let payload = try input.wireJSON(merchantID: merchantID)
-    let reply = try await callInvoiceAPI(action: "Issue", payload: payload, now: now)
+    let reply = try await callInvoiceAPI(.issue, payload: payload, now: now)
     let output = try decodeIssueInvoiceOutput(reply)
     guard output.rtnCode == 1 else {
-      throw .api(code: output.rtnCode, message: output.rtnMsg)
+      throw .api(call: .issue, code: output.rtnCode, message: output.rtnMsg)
     }
     return output
   }
@@ -55,10 +58,10 @@ public struct EcpayInvoiceClient: Sendable, CustomStringConvertible, CustomDebug
     _ input: EcpayVoidInvoiceInput, now: Date
   ) async throws(EcpayError) -> EcpayVoidInvoiceOutput {
     let payload = input.wireJSON(merchantID: merchantID)
-    let reply = try await callInvoiceAPI(action: "Invalid", payload: payload, now: now)
+    let reply = try await callInvoiceAPI(.invalid, payload: payload, now: now)
     let output = try decodeVoidInvoiceOutput(reply)
     guard output.rtnCode == 1 else {
-      throw .api(code: output.rtnCode, message: output.rtnMsg)
+      throw .api(call: .invalid, code: output.rtnCode, message: output.rtnMsg)
     }
     return output
   }
@@ -69,18 +72,16 @@ public struct EcpayInvoiceClient: Sendable, CustomStringConvertible, CustomDebug
     _ query: EcpayLookUpInvoiceQuery, now: Date
   ) async throws(EcpayError) -> EcpayLookUpInvoiceOutput {
     let payload = lookUpInvoiceWireJSON(merchantID: merchantID, query: query)
-    let reply = try await callInvoiceAPI(action: "GetIssue", payload: payload, now: now)
+    let reply = try await callInvoiceAPI(.getIssue, payload: payload, now: now)
     return try decodeLookUpInvoiceOutput(reply)
   }
 
   private func callInvoiceAPI(
-    action: String, payload: JSONValue, now: Date
+    _ call: EcpayCall, payload: JSONValue, now: Date
   ) async throws(EcpayError) -> JSONValue {
-    let url = try ensureEcpayHTTPS(joinEcpayURL(urls.invoice, action: action))
-    let keyBytes = Array(keys.key.utf8)
-    let ivBytes = Array(keys.iv.utf8)
+    let url = try ensureEcpayHTTPS(joinEcpayURL(urls.invoice, action: call.rawValue))
     let encryptedData = try ecpayEncryptJSONText(
-      String(decoding: payload.bytes(), as: UTF8.self), key: keyBytes, iv: ivBytes)
+      String(decoding: payload.bytes(), as: UTF8.self), keys: keys)
     let envelope = JSONValue.object([
       // ECPay's documents have a merchant that calls for itself leave it empty
       .init("PlatformID", .string(platformID ?? "")),
@@ -94,8 +95,8 @@ public struct EcpayInvoiceClient: Sendable, CustomStringConvertible, CustomDebug
       .init("Data", .string(encryptedData)),
     ])
     let answer = try await sender.send(
-      service: .invoice, body: Data(envelope.bytes()),
+      call: call, body: Data(envelope.bytes()),
       contentType: "application/json; charset=utf-8", to: url)
-    return try decodeEnvelope(body: decodeLossyUTF8(answer), key: keyBytes, iv: ivBytes)
+    return try decodeEnvelope(body: decodeLossyUTF8(answer), of: call, keys: keys)
   }
 }

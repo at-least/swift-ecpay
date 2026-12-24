@@ -47,7 +47,8 @@ struct TextComparison: Sendable, CustomTestStringConvertible {
     TextComparison("EcpayTaxType, by ==") { !(EcpayTaxType(rawValue: $0) == .dutiable) },
     TextComparison("EcpayTaxType, by !=") { EcpayTaxType(rawValue: $0) != .dutiable },
     TextComparison("EcpayError") {
-      EcpayError.api(code: 0, message: $0) != EcpayError.api(code: 0, message: "1")
+      EcpayError.api(call: .issue, code: 0, message: $0)
+        != EcpayError.api(call: .issue, code: 0, message: "1")
     },
     TextComparison("EcpayIssueInvoiceInput") { text in
       blankIssueInput { $0.customerName = text } != blankIssueInput { $0.customerName = "1" }
@@ -226,31 +227,42 @@ struct TextComparison: Sendable, CustomTestStringConvertible {
 
   @Test func anErrorIsEqualOnlyToTheSameCaseWithTheSameBytes() {
     let withText: [(String) -> EcpayError] = [
-      { .validation($0) }, { .api(code: 1, message: $0) },
-      { .httpStatus(service: .payment, status: 500, body: $0) },
-      { .httpStatusBodyReadFailed(service: .payment, status: 500, reason: $0) },
-      { .transCode(code: 1, message: $0) }, { .notAnEnvelope(body: $0) },
+      { .validation(call: nil, $0) }, { .api(call: .issue, code: 1, message: $0) },
+      { .httpStatus(call: .issue, status: 500, body: $0) },
+      { .httpStatusBodyReadFailed(call: .issue, status: 500, reason: $0) },
+      { .transCode(call: .issue, code: 1, message: $0) },
+      { .notAnEnvelope(call: .issue, body: $0) },
       { .replyForAnotherTrade(asked: $0, answered: "") },
       { .replyForAnotherTrade(asked: "", answered: $0) }, { .invalidBase64($0) },
       { .callbackRepeatsField(name: $0) }, { .unsupportedEncryptType($0) },
       { .callbackNotSigned(merchantID: $0, hasCheckMacValue: true) },
-      { .invalidURLEscape($0) }, { .invalidJSON($0) }, { .invalidWireFloat($0) },
-      { .cryptoFailure($0) }, { .bodyReadFailed($0) }, { .transportUnreachable($0) },
+      { .invalidURLEscape($0) }, { .invalidJSON($0) },
+      { .unexpectedReply(call: .issue, reason: $0) },
+      { .cryptoFailure($0) }, { .bodyReadFailed(call: .issue, $0) },
+      { .transportUnreachable(call: .issue, $0) },
+      { .replyNotSigned(merchantID: $0, hasCheckMacValue: true) },
     ]
     #expect(
       wronglyCompared(
         withText.flatMap { [$0(composed), $0(decomposed)] } + [
-          .api(code: 2, message: composed),
-          .httpStatus(service: .invoice, status: 500, body: composed),
-          .httpStatus(service: .payment, status: 501, body: composed),
-          .httpStatusBodyReadFailed(service: .invoice, status: 500, reason: composed),
-          .httpStatusBodyReadFailed(service: .payment, status: 501, reason: composed),
-          .responseTooLarge(declaredLength: nil), .responseTooLarge(declaredLength: 1),
-          .transCode(code: 2, message: composed), .checkMacValueMismatch,
+          .api(call: .invalid, code: 1, message: composed),
+          .validation(call: .issue, composed),
+          .api(call: .issue, code: 2, message: composed),
+          .httpStatus(call: .invalid, status: 500, body: composed),
+          .httpStatus(call: .issue, status: 501, body: composed),
+          .httpStatusBodyReadFailed(call: .invalid, status: 500, reason: composed),
+          .httpStatusBodyReadFailed(call: .issue, status: 501, reason: composed),
+          .responseTooLarge(call: .issue, declaredLength: nil),
+          .responseTooLarge(call: .issue, declaredLength: 1),
+          .transCode(call: .invalid, code: 1, message: composed),
+          .transCode(call: .issue, code: 2, message: composed),
+          .responseTooLarge(call: .invalid, declaredLength: nil),
+          .replyNotSigned(merchantID: composed, hasCheckMacValue: false),
+          .notAnEnvelope(call: .invalid, body: composed),
+          .unexpectedReply(call: .invalid, reason: composed),
+          .bodyReadFailed(call: .invalid, composed),
+          .transportUnreachable(call: .invalid, composed),
           .callbackNotSigned(merchantID: composed, hasCheckMacValue: false),
-          .aesKeySize(1), .aesKeySize(2),
-          .invalidIVLength(got: 1, want: 16),
-          .invalidIVLength(got: 2, want: 16), .invalidIVLength(got: 1, want: 17),
           .invalidCiphertextLength(1), .invalidCiphertextLength(2), .invalidPKCS7Padding,
           .invalidDecryptedUTF8,
         ]) == [])

@@ -125,7 +125,7 @@ let lookUpInvoiceCiphertext =
         try EcpayInvoiceItem(
           itemSeq: 1, itemName: "x", itemCount: 1, itemWord: "個", itemPrice: 100,
           itemTaxType: .dutiable, itemAmount: 100
-        ).jsonValue())
+        ).jsonValue(position: 1))
         == #"{"ItemSeq":1,"ItemName":"x","ItemCount":1.0,"ItemWord":"個","ItemPrice":100.0,"ItemTaxType":"1","ItemAmount":100.0,"ItemRemark":""}"#
     )
     #expect(
@@ -133,13 +133,14 @@ let lookUpInvoiceCiphertext =
         try blankItem {
           $0.itemCount = 2.5
           $0.itemPrice = 0.1
-        }.jsonValue())
+        }.jsonValue(position: 1))
         == #"{"ItemSeq":0,"ItemName":"","ItemCount":2.5,"ItemWord":"","ItemPrice":0.1,"ItemTaxType":"","ItemAmount":0.0,"ItemRemark":""}"#
     )
     #expect(
-      throws: EcpayError.invalidWireFloat("non-finite float nan cannot be serialized to JSON")
+      throws: EcpayError.validation(
+        call: .issue, "the ItemPrice of item 1 is nan: give a finite number")
     ) {
-      try blankItem { $0.itemPrice = .nan }.jsonValue()
+      try blankItem { $0.itemPrice = .nan }.jsonValue(position: 1)
     }
   }
 

@@ -66,13 +66,14 @@ struct StageUnreachable: Error, CustomStringConvertible {
 enum StageAnswer<Value> {
   case accepted(Value)
   /// A `RtnCode` other than 1, with ECPay's own message.
-  case refused(code: Int64, message: String)
+  case refused(call: EcpayCall, code: Int64, message: String)
 
   /// The accepted value; a refusal throws ECPay's own code and message.
   func accepted() throws(EcpayError) -> Value {
     switch self {
     case .accepted(let value): return value
-    case .refused(let code, let message): throw .api(code: code, message: message)
+    case .refused(let call, let code, let message):
+      throw .api(call: call, code: code, message: message)
     }
   }
 }
@@ -86,9 +87,9 @@ func stageAnswer<Value>(
     return .accepted(try await call())
   } catch {
     switch error {
-    case .api(let code, let message):
-      return .refused(code: code, message: message)
-    case .transportUnreachable(let reason):
+    case .api(let call, let code, let message):
+      return .refused(call: call, code: code, message: message)
+    case .transportUnreachable(_, let reason):
       throw StageUnreachable(reason: reason)
     default:
       throw error
@@ -226,8 +227,8 @@ func issueOnStage(
 /// stage sends with status 500 (104 for a `Timestamp` more than ten minutes off, 110 for `Data` it cannot decrypt).
 private func cannotHaveIssued(_ failure: any Error) -> Bool {
   switch failure as? EcpayError {
-  case .validation, .invalidWireFloat, .transCode: return true
-  case .httpStatus(.invoice, 500, let body):
+  case .validation, .transCode: return true
+  case .httpStatus(.issue, 500, let body):
     guard let envelope = try? parseJSON(body.utf8),
       case .number(let code)? = envelope.member("TransCode")
     else { return false }
@@ -248,7 +249,9 @@ func issuedOrVoided(
   do {
     let answer = try await stageAnswer(issue)
     // the package reads an answer without a RtnCode as RtnCode 0, which refuses nothing
-    if case .refused(0, let message) = answer { throw EcpayError.api(code: 0, message: message) }
+    if case .refused(let call, 0, let message) = answer {
+      throw EcpayError.api(call: call, code: 0, message: message)
+    }
     return answer
   } catch {
     let failure = error
@@ -262,7 +265,7 @@ func issuedOrVoided(
         found = invoice
         try await void(invoice)
       case 1, noSuchInvoice: throw StageInvoiceNotFoundYet()
-      default: throw EcpayError.api(code: answer.rtnCode, message: answer.rtnMsg)
+      default: throw EcpayError.api(call: .getIssue, code: answer.rtnCode, message: answer.rtnMsg)
       }
     } catch {
       throw StageInvoiceMayStand(
@@ -305,7 +308,7 @@ private func voidStageInvoice(_ invoice: StageInvoice) async throws {
       EcpayVoidInvoiceInput(invoiceNo: invoice.no, invoiceDate: invoice.day, reason: "stage test"),
       now: Date())
   }
-  if case .refused(voidedAlready, _) = answer { return }
+  if case .refused(_, voidedAlready, _) = answer { return }
   _ = try answer.accepted()
 }
 

@@ -142,15 +142,25 @@ public struct EcpayInvoiceItem: Equatable, Sendable {
     [itemName, itemWord, itemRemark]
   }
 
-  func jsonValue() throws(EcpayError) -> JSONValue {
+  /// The item as `Issue` takes it; `position` is its place in `Items`, from 1.
+  func jsonValue(position: Int) throws(EcpayError) -> JSONValue {
+    func number(_ name: String, _ value: Double) throws(EcpayError) -> JSONValue {
+      try wireFloatValue(value, name: name, position: position)
+    }
+    return try json(number)
+  }
+
+  private func json(
+    _ number: (_ name: String, _ value: Double) throws(EcpayError) -> JSONValue
+  ) throws(EcpayError) -> JSONValue {
     JSONValue.object([
       .init("ItemSeq", .int(itemSeq)),
       .init("ItemName", .string(itemName)),
-      .init("ItemCount", try wireFloatValue(itemCount)),
+      .init("ItemCount", try number("ItemCount", itemCount)),
       .init("ItemWord", .string(itemWord)),
-      .init("ItemPrice", try wireFloatValue(itemPrice)),
+      .init("ItemPrice", try number("ItemPrice", itemPrice)),
       .init("ItemTaxType", .string(itemTaxType.rawValue)),
-      .init("ItemAmount", try wireFloatValue(itemAmount)),
+      .init("ItemAmount", try number("ItemAmount", itemAmount)),
       .init("ItemRemark", .string(itemRemark)),
     ])
   }
@@ -288,8 +298,8 @@ public struct EcpayIssueInvoiceInput: Equatable, Sendable {
     members.append(.init("InvoiceRemark", .string(invoiceRemark)))
     var encodedItems: [JSONValue] = []
     encodedItems.reserveCapacity(items.count)
-    for item in items {
-      encodedItems.append(try item.jsonValue())
+    for (index, item) in items.enumerated() {
+      encodedItems.append(try item.jsonValue(position: index + 1))
     }
     members.append(.init("Items", .array(encodedItems)))
     members.append(.init("InvType", .string(invType.rawValue)))
@@ -593,159 +603,181 @@ func lookUpInvoiceWireJSON(merchantID: String, query: EcpayLookUpInvoiceQuery) -
   return .object(members)
 }
 
-private func wireFloatValue(_ value: Double) throws(EcpayError) -> JSONValue {
+/// `value`, the number `name` of the item at `position`, as `Issue` takes it.
+private func wireFloatValue(
+  _ value: Double, name: String, position: Int
+) throws(EcpayError) -> JSONValue {
   do {
     return .number(JSONNumber(unchecked: try ecpayWireFloat(value)))
   } catch {
-    switch error {
-    case .nonFinite:
-      throw .invalidWireFloat("non-finite float \(value) cannot be serialized to JSON")
-    case .outOfFixedRange(let exponent):
-      throw .invalidWireFloat(
-        "float money value \(value) renders in exponent notation (e\(exponent)), which this package refuses to put on the wire unverified; use a value within the field's documented range"
-      )
-    }
+    let wanted =
+      switch error {
+      case .nonFinite: "a finite number"
+      case .outOfFixedRange:
+        "0, or a number from 0.00001 up to under 10000000000000000 (ECPay takes 7 digits after the point and 12 before it at most)"
+      }
+    throw .validation(
+      call: .issue, "the \(name) of item \(position) is \(value): give \(wanted)")
   }
 }
 
-func decodeIssueInvoiceOutput(_ value: JSONValue) throws(EcpayError) -> EcpayIssueInvoiceOutput {
-  guard case .object = value else {
-    throw .invalidJSON("expected JSON object for IssueOutput")
+/// The members of one object in the decrypted `Data` that ECPay answered `call` with, each read as the kind ECPay's
+/// document says. An error names the member and the kind it has, and never the value, which may be a buyer's.
+private struct ReplyMembers {
+  let call: EcpayCall
+  let object: JSONValue
+  /// What stands before a member's name in an error: nothing, or the item it is a member of.
+  let owner: String
+
+  init(_ value: JSONValue, of call: EcpayCall, owner: String = "") throws(EcpayError) {
+    self.call = call
+    self.owner = owner
+    object = value
+    guard case .object = value else {
+      throw unexpected("\(owner.isEmpty ? "it" : owner)", is: value, wanted: "an object")
+    }
   }
+
+  func string(_ name: String) throws(EcpayError) -> String {
+    switch object.member(name) {
+    case nil, .null: ""
+    case .string(let content): content
+    case .some(let other): throw unexpected(name, is: other, wanted: "a string or null")
+    }
+  }
+
+  func int64(_ name: String) throws(EcpayError) -> Int64 {
+    switch object.member(name) {
+    case nil, .null: return 0
+    case .some(let member):
+      guard case .number(let number) = member, let value = number.int64 else {
+        throw unexpected(name, is: member, wanted: "a whole number or null")
+      }
+      return value
+    }
+  }
+
+  func double(_ name: String) throws(EcpayError) -> Double {
+    switch object.member(name) {
+    case nil, .null: return 0
+    case .some(let member):
+      guard case .number(let number) = member, let value = number.double else {
+        throw unexpected(name, is: member, wanted: "a finite number or null")
+      }
+      return value
+    }
+  }
+
+  func loose(_ name: String) -> EcpayLooseValue? {
+    guard let member = object.member(name), member != .null else { return nil }
+    return EcpayLooseValue(value: member)
+  }
+
+  func items() throws(EcpayError) -> [EcpayInvoiceItem]? {
+    switch object.member("Items") {
+    case nil, .null: return nil
+    case .array(let elements):
+      var items: [EcpayInvoiceItem] = []
+      items.reserveCapacity(elements.count)
+      for (index, element) in elements.enumerated() {
+        items.append(try item(element, position: index + 1))
+      }
+      return items
+    case .some(let other): throw unexpected("Items", is: other, wanted: "an array or null")
+    }
+  }
+
+  private func item(_ value: JSONValue, position: Int) throws(EcpayError) -> EcpayInvoiceItem {
+    let members = try ReplyMembers(value, of: call, owner: "item \(position) of Items")
+    return EcpayInvoiceItem(
+      itemSeq: try members.int64("ItemSeq"),
+      itemName: try members.string("ItemName"),
+      itemCount: try members.double("ItemCount"),
+      itemWord: try members.string("ItemWord"),
+      itemPrice: try members.double("ItemPrice"),
+      itemTaxType: EcpayItemTaxType(rawValue: try members.string("ItemTaxType")),
+      itemAmount: try members.double("ItemAmount"),
+      itemRemark: try members.string("ItemRemark"))
+  }
+
+  private func unexpected(_ name: String, is value: JSONValue, wanted: String) -> EcpayError {
+    let kind =
+      switch value {
+      case .null: "null"
+      case .bool: "true or false"
+      case .number(let number): number.int64 == nil ? "a number that is no whole one" : "a number"
+      case .string: "a string"
+      case .array: "an array"
+      case .object: "an object"
+      }
+    let place = owner.isEmpty || name == owner ? name : "\(name) of \(owner)"
+    return .unexpectedReply(call: call, reason: "\(place) is \(kind), where \(wanted) was wanted")
+  }
+}
+
+func decodeIssueInvoiceOutput(
+  _ value: JSONValue
+) throws(EcpayError) -> EcpayIssueInvoiceOutput {
+  let members = try ReplyMembers(value, of: .issue)
   return EcpayIssueInvoiceOutput(
-    rtnCode: try decodeInt64Field("RtnCode", in: value),
-    rtnMsg: try decodeStringField("RtnMsg", in: value),
-    invoiceNo: try decodeStringField("InvoiceNo", in: value),
-    invoiceDate: try decodeStringField("InvoiceDate", in: value),
-    randomNumber: try decodeStringField("RandomNumber", in: value))
+    rtnCode: try members.int64("RtnCode"),
+    rtnMsg: try members.string("RtnMsg"),
+    invoiceNo: try members.string("InvoiceNo"),
+    invoiceDate: try members.string("InvoiceDate"),
+    randomNumber: try members.string("RandomNumber"))
 }
 
 func decodeVoidInvoiceOutput(_ value: JSONValue) throws(EcpayError) -> EcpayVoidInvoiceOutput {
-  guard case .object = value else {
-    throw .invalidJSON("expected JSON object for InvalidOutput")
-  }
+  let members = try ReplyMembers(value, of: .invalid)
   return EcpayVoidInvoiceOutput(
-    rtnCode: try decodeInt64Field("RtnCode", in: value),
-    rtnMsg: try decodeStringField("RtnMsg", in: value),
-    invoiceNo: try decodeStringField("InvoiceNo", in: value))
+    rtnCode: try members.int64("RtnCode"),
+    rtnMsg: try members.string("RtnMsg"),
+    invoiceNo: try members.string("InvoiceNo"))
 }
 
 func decodeLookUpInvoiceOutput(_ value: JSONValue) throws(EcpayError) -> EcpayLookUpInvoiceOutput {
-  guard case .object = value else {
-    throw .invalidJSON("expected JSON object for GetIssueOutput")
-  }
-  let items: [EcpayInvoiceItem]?
-  switch value.member("Items") {
-  case nil, .null:
-    items = nil
-  case .array(let elements):
-    var decoded: [EcpayInvoiceItem] = []
-    decoded.reserveCapacity(elements.count)
-    for element in elements {
-      decoded.append(try decodeInvoiceItem(element))
-    }
-    items = decoded
-  default:
-    throw .invalidJSON("Items must be an array or null")
-  }
+  let members = try ReplyMembers(value, of: .getIssue)
   return EcpayLookUpInvoiceOutput(
-    rtnCode: try decodeInt64Field("RtnCode", in: value),
-    rtnMsg: try decodeStringField("RtnMsg", in: value),
-    iisMerID: decodeAnyField("IIS_Mer_ID", in: value),
-    channelPartner: try decodeStringField("ChannelPartner", in: value),
-    iisNumber: try decodeStringField("IIS_Number", in: value),
-    iisRelateNumber: try decodeStringField("IIS_Relate_Number", in: value),
-    iisCustomerID: try decodeStringField("IIS_Customer_ID", in: value),
-    iisIdentifier: try decodeStringField("IIS_Identifier", in: value),
-    iisCustomerName: try decodeStringField("IIS_Customer_Name", in: value),
-    iisCustomerAddr: try decodeStringField("IIS_Customer_Addr", in: value),
-    iisCustomerPhone: try decodeStringField("IIS_Customer_Phone", in: value),
-    iisCustomerEmail: try decodeStringField("IIS_Customer_Email", in: value),
-    iisClearanceMark: try decodeStringField("IIS_Clearance_Mark", in: value),
-    iisType: try decodeStringField("IIS_Type", in: value),
-    iisCategory: decodeAnyField("IIS_Category", in: value),
-    iisTaxType: try decodeStringField("IIS_Tax_Type", in: value),
-    zeroTaxRateReason: try decodeStringField("ZeroTaxRateReason", in: value),
-    specialTaxType: decodeAnyField("SpecialTaxType", in: value),
-    iisTaxRate: decodeAnyField("IIS_Tax_Rate", in: value),
-    iisTaxAmount: decodeAnyField("IIS_Tax_Amount", in: value),
-    iisSalesAmount: decodeAnyField("IIS_Sales_Amount", in: value),
-    iisCheckNumber: try decodeStringField("IIS_Check_Number", in: value),
-    iisCarrierType: try decodeStringField("IIS_Carrier_Type", in: value),
-    iisCarrierNum: try decodeStringField("IIS_Carrier_Num", in: value),
-    iisLoveCode: try decodeStringField("IIS_Love_Code", in: value),
-    iisIP: try decodeStringField("IIS_IP", in: value),
-    iisCreateDate: try decodeStringField("IIS_Create_Date", in: value),
-    iisIssueStatus: decodeAnyField("IIS_Issue_Status", in: value),
-    iisInvalidStatus: decodeAnyField("IIS_Invalid_Status", in: value),
-    iisUploadStatus: decodeAnyField("IIS_Upload_Status", in: value),
-    iisUploadDate: try decodeStringField("IIS_Upload_Date", in: value),
-    iisTurnkeyStatus: try decodeStringField("IIS_Turnkey_Status", in: value),
-    iisRemainAllowanceAmt: decodeAnyField("IIS_Remain_Allowance_Amt", in: value),
-    iisPrintFlag: try decodeStringField("IIS_Print_Flag", in: value),
-    iisAwardFlag: decodeAnyField("IIS_Award_Flag", in: value),
-    iisAwardType: decodeAnyField("IIS_Award_Type", in: value),
-    items: items,
-    iisRandomNumber: try decodeStringField("IIS_Random_Number", in: value),
-    invoiceRemark: try decodeStringField("InvoiceRemark", in: value),
-    posBarCode: try decodeStringField("PosBarCode", in: value),
-    qrCodeLeft: try decodeStringField("QRCode_Left", in: value),
-    qrCodeRight: try decodeStringField("QRCode_Right", in: value))
-}
-
-private func decodeInvoiceItem(_ value: JSONValue) throws(EcpayError) -> EcpayInvoiceItem {
-  guard case .object = value else {
-    throw .invalidJSON("expected JSON object for InvoiceItem")
-  }
-  return EcpayInvoiceItem(
-    itemSeq: try decodeInt64Field("ItemSeq", in: value),
-    itemName: try decodeStringField("ItemName", in: value),
-    itemCount: try decodeDoubleField("ItemCount", in: value),
-    itemWord: try decodeStringField("ItemWord", in: value),
-    itemPrice: try decodeDoubleField("ItemPrice", in: value),
-    itemTaxType: EcpayItemTaxType(rawValue: try decodeStringField("ItemTaxType", in: value)),
-    itemAmount: try decodeDoubleField("ItemAmount", in: value),
-    itemRemark: try decodeStringField("ItemRemark", in: value))
-}
-
-private func decodeStringField(_ name: String, in object: JSONValue) throws(EcpayError) -> String {
-  switch object.member(name) {
-  case nil, .null: ""
-  case .string(let s): s
-  default: throw .invalidJSON("\(name) must be a string or null")
-  }
-}
-
-private func decodeInt64Field(_ name: String, in object: JSONValue) throws(EcpayError) -> Int64 {
-  switch object.member(name) {
-  case nil, .null:
-    return 0
-  case .number(let n):
-    guard let value = n.int64 else {
-      throw .invalidJSON("\(name) must be an integer")
-    }
-    return value
-  default:
-    throw .invalidJSON("\(name) must be an integer or null")
-  }
-}
-
-private func decodeDoubleField(_ name: String, in object: JSONValue) throws(EcpayError) -> Double {
-  switch object.member(name) {
-  case nil, .null:
-    return 0
-  case .number(let n):
-    guard let value = n.double else {
-      throw .invalidJSON("\(name) must be a finite number")
-    }
-    return value
-  default:
-    throw .invalidJSON("\(name) must be a number or null")
-  }
-}
-
-private func decodeAnyField(_ name: String, in object: JSONValue) -> EcpayLooseValue? {
-  guard let member = object.member(name) else { return nil }
-  if case .null = member { return nil }
-  return EcpayLooseValue(value: member)
+    rtnCode: try members.int64("RtnCode"),
+    rtnMsg: try members.string("RtnMsg"),
+    iisMerID: members.loose("IIS_Mer_ID"),
+    channelPartner: try members.string("ChannelPartner"),
+    iisNumber: try members.string("IIS_Number"),
+    iisRelateNumber: try members.string("IIS_Relate_Number"),
+    iisCustomerID: try members.string("IIS_Customer_ID"),
+    iisIdentifier: try members.string("IIS_Identifier"),
+    iisCustomerName: try members.string("IIS_Customer_Name"),
+    iisCustomerAddr: try members.string("IIS_Customer_Addr"),
+    iisCustomerPhone: try members.string("IIS_Customer_Phone"),
+    iisCustomerEmail: try members.string("IIS_Customer_Email"),
+    iisClearanceMark: try members.string("IIS_Clearance_Mark"),
+    iisType: try members.string("IIS_Type"),
+    iisCategory: members.loose("IIS_Category"),
+    iisTaxType: try members.string("IIS_Tax_Type"),
+    zeroTaxRateReason: try members.string("ZeroTaxRateReason"),
+    specialTaxType: members.loose("SpecialTaxType"),
+    iisTaxRate: members.loose("IIS_Tax_Rate"),
+    iisTaxAmount: members.loose("IIS_Tax_Amount"),
+    iisSalesAmount: members.loose("IIS_Sales_Amount"),
+    iisCheckNumber: try members.string("IIS_Check_Number"),
+    iisCarrierType: try members.string("IIS_Carrier_Type"),
+    iisCarrierNum: try members.string("IIS_Carrier_Num"),
+    iisLoveCode: try members.string("IIS_Love_Code"),
+    iisIP: try members.string("IIS_IP"),
+    iisCreateDate: try members.string("IIS_Create_Date"),
+    iisIssueStatus: members.loose("IIS_Issue_Status"),
+    iisInvalidStatus: members.loose("IIS_Invalid_Status"),
+    iisUploadStatus: members.loose("IIS_Upload_Status"),
+    iisUploadDate: try members.string("IIS_Upload_Date"),
+    iisTurnkeyStatus: try members.string("IIS_Turnkey_Status"),
+    iisRemainAllowanceAmt: members.loose("IIS_Remain_Allowance_Amt"),
+    iisPrintFlag: try members.string("IIS_Print_Flag"),
+    iisAwardFlag: members.loose("IIS_Award_Flag"),
+    iisAwardType: members.loose("IIS_Award_Type"),
+    items: try members.items(),
+    iisRandomNumber: try members.string("IIS_Random_Number"),
+    invoiceRemark: try members.string("InvoiceRemark"),
+    posBarCode: try members.string("PosBarCode"),
+    qrCodeLeft: try members.string("QRCode_Left"),
+    qrCodeRight: try members.string("QRCode_Right"))
 }

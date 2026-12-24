@@ -14,11 +14,11 @@ import Testing
     }
     try await withFakeECPay(responding: responder) { fake in
       let payment = try paymentClient(fake.origin + "/")
-      await #expect(throws: EcpayError.httpStatus(service: .payment, status: 302, body: "")) {
+      await #expect(throws: EcpayError.httpStatus(call: .queryTradeInfo, status: 302, body: "")) {
         try await payment.queryTradeInfo(merchantTradeNo: "order_1", now: fixedNow)
       }
       let invoice = try invoiceClient(fake.origin + "/")
-      await #expect(throws: EcpayError.httpStatus(service: .invoice, status: 302, body: "")) {
+      await #expect(throws: EcpayError.httpStatus(call: .getIssue, status: 302, body: "")) {
         try await invoice.lookUpInvoice(.relateNumber("o1"), now: fixedNow)
       }
       #expect(fake.received.map(\.path) == ["/QueryTradeInfo/V5", "/GetIssue"])
@@ -31,26 +31,31 @@ import Testing
     let overCap = String(repeating: "a", count: (1 << 20) + 1)
     try await withFakeECPay(answering: FakeAnswer(body: overCap)) { fake in
       let client = try paymentClient(fake.origin)
-      await #expect(throws: EcpayError.responseTooLarge(declaredLength: 1_048_577)) {
+      await #expect(
+        throws: EcpayError.responseTooLarge(call: .queryTradeInfo, declaredLength: 1_048_577)
+      ) {
         try await client.queryTradeInfo(merchantTradeNo: "order_x", now: fixedNow)
       }
     }
     try await withFakeECPay(answering: FakeAnswer(body: overCap, declaresLength: false)) { fake in
       let client = try paymentClient(fake.origin)
-      await #expect(throws: EcpayError.responseTooLarge(declaredLength: nil)) {
+      await #expect(throws: EcpayError.responseTooLarge(call: .queryTradeInfo, declaredLength: nil))
+      {
         try await client.queryTradeInfo(merchantTradeNo: "order_x", now: fixedNow)
       }
       let invoice = try invoiceClient(fake.origin)
-      await #expect(throws: EcpayError.responseTooLarge(declaredLength: nil)) {
+      await #expect(throws: EcpayError.responseTooLarge(call: .getIssue, declaredLength: nil)) {
         try await invoice.lookUpInvoice(.relateNumber("o1"), now: fixedNow)
       }
     }
     #expect(
-      EcpayError.responseTooLarge(declaredLength: 1_048_577).description
-        == "ecpay: response body exceeds the 1 MiB safety limit (1048577 bytes)")
+      EcpayError.responseTooLarge(call: .queryTradeInfo, declaredLength: 1_048_577).description
+        == "ecpay QueryTradeInfo: the answer is 1048577 bytes long, over the 1 MiB this package reads, and no answer of ECPay's is: look to what answers at the base URL and to the proxy"
+    )
     #expect(
-      EcpayError.responseTooLarge(declaredLength: nil).description
-        == "ecpay: response body exceeds the 1 MiB safety limit")
+      EcpayError.responseTooLarge(call: .queryTradeInfo, declaredLength: nil).description
+        == "ecpay QueryTradeInfo: the answer is over the 1 MiB this package reads, and no answer of ECPay's is: look to what answers at the base URL and to the proxy"
+    )
   }
 
   @Test func anInvoiceErrorStatusWithAnAnswerOverOneMebibyteKeepsItsStatus() async throws {
@@ -58,14 +63,14 @@ import Testing
     try await withFakeECPay(answering: FakeAnswer(status: 500, body: overCap)) { fake in
       let client = try invoiceClient(fake.origin)
       let want = EcpayError.httpStatusBodyReadFailed(
-        service: .invoice, status: 500,
-        reason: "ecpay: response body exceeds the 1 MiB safety limit (1048577 bytes)")
+        call: .getIssue, status: 500,
+        reason: "it is 1048577 bytes long, over the 1 MiB this package reads")
       await #expect(throws: want) {
         try await client.lookUpInvoice(.relateNumber(""), now: fixedNow)
       }
       #expect(
         want.description
-          == "ecpay invoice API error: status=500 (body read failed: ecpay: response body exceeds the 1 MiB safety limit (1048577 bytes))"
+          == "ecpay GetIssue: the answer has HTTP status 500, where 200 was wanted, and its body could not be read: it is 1048577 bytes long, over the 1 MiB this package reads"
       )
     }
   }
@@ -99,7 +104,7 @@ import Testing
       let client = try invoiceClient(fake.origin)
       await #expect(
         throws: EcpayError.httpStatus(
-          service: .invoice, status: 503, body: "<html>maintenance</html>")
+          call: .issue, status: 503, body: "<html>maintenance</html>")
       ) {
         try await client.issueInvoice(blankIssueInput(), now: fixedNow)
       }
@@ -108,13 +113,14 @@ import Testing
     try await withFakeECPay(answering: FakeAnswer(status: 500, bytes: notUTF8)) { fake in
       let invoice = try invoiceClient(fake.origin)
       await #expect(
-        throws: EcpayError.httpStatus(service: .invoice, status: 500, body: "a\u{FFFD}b\u{FFFD}")
+        throws: EcpayError.httpStatus(call: .getIssue, status: 500, body: "a\u{FFFD}b\u{FFFD}")
       ) {
         try await invoice.lookUpInvoice(.relateNumber("o1"), now: fixedNow)
       }
       let payment = try paymentClient(fake.origin)
       await #expect(
-        throws: EcpayError.httpStatus(service: .payment, status: 500, body: "a\u{FFFD}b\u{FFFD}")
+        throws: EcpayError.httpStatus(
+          call: .queryTradeInfo, status: 500, body: "a\u{FFFD}b\u{FFFD}")
       ) {
         try await payment.queryTradeInfo(merchantTradeNo: "order_x", now: fixedNow)
       }
@@ -138,7 +144,7 @@ import Testing
       }
       #expect(error?.isTransportUnreachable == true)
       let text = error?.description ?? ""
-      #expect(text.hasPrefix("\(request.url) did not answer: "), "\(text)")
+      #expect(text.hasPrefix("ecpay QueryTradeInfo: \(request.url) did not answer: "), "\(text)")
       #expect(text.contains("Connection refused"), "\(text)")
       // the port that refused: a direct request's own URL names it, a proxied one's only the refusal's reason
       #expect(text.contains("127.0.0.1:1"), "\(text)")
@@ -188,11 +194,13 @@ import Testing
   @Test func aStatus204WithNoBodyIsAReplyThatSaysNothing() async throws {
     try await withFakeECPay(answering: FakeAnswer(status: 204)) { fake in
       let payment = try paymentClient(fake.origin)
-      await #expect(throws: EcpayError.checkMacValueMismatch) {
+      await #expect(
+        throws: EcpayError.replyNotSigned(merchantID: "2000132", hasCheckMacValue: false)
+      ) {
         try await payment.queryTradeInfo(merchantTradeNo: "order_x", now: fixedNow)
       }
       let invoice = try invoiceClient(fake.origin)
-      await #expect(throws: EcpayError.notAnEnvelope(body: "")) {
+      await #expect(throws: EcpayError.notAnEnvelope(call: .getIssue, body: "")) {
         try await invoice.lookUpInvoice(.relateNumber("o1"), now: fixedNow)
       }
       #expect(fake.received.count == 2)
@@ -218,10 +226,13 @@ import Testing
       #expect(ContinuousClock.now - started < .seconds(10))
       #expect(paymentError?.isTransportUnreachable == true)
       #expect(
-        paymentError?.description.hasPrefix("\(fake.origin)/QueryTradeInfo/V5 did not answer")
+        paymentError?.description.hasPrefix(
+          "ecpay QueryTradeInfo: \(fake.origin)/QueryTradeInfo/V5 did not answer")
           == true)
       #expect(invoiceError?.isTransportUnreachable == true)
-      #expect(invoiceError?.description.hasPrefix("\(fake.origin)/GetIssue did not answer") == true)
+      #expect(
+        invoiceError?.description.hasPrefix(
+          "ecpay GetIssue: \(fake.origin)/GetIssue did not answer") == true)
     }
   }
 
@@ -233,7 +244,8 @@ import Testing
     overCap.endsBodyByClosing = true
     try await withFakeECPay(answering: overCap) { fake in
       let client = try paymentClient(fake.origin)
-      await #expect(throws: EcpayError.responseTooLarge(declaredLength: nil)) {
+      await #expect(throws: EcpayError.responseTooLarge(call: .queryTradeInfo, declaredLength: nil))
+      {
         try await client.queryTradeInfo(merchantTradeNo: "order_x", now: fixedNow)
       }
     }
@@ -252,8 +264,8 @@ import Testing
       let client = try paymentClient(fake.origin)
       await #expect(
         throws: EcpayError.httpStatusBodyReadFailed(
-          service: .payment, status: 500,
-          reason: "ecpay: response body exceeds the 1 MiB safety limit (1048577 bytes)")
+          call: .queryTradeInfo, status: 500,
+          reason: "it is 1048577 bytes long, over the 1 MiB this package reads")
       ) {
         try await client.queryTradeInfo(merchantTradeNo: "order_x", now: fixedNow)
       }
@@ -264,8 +276,8 @@ import Testing
       let client = try paymentClient(fake.origin)
       await #expect(
         throws: EcpayError.httpStatusBodyReadFailed(
-          service: .payment, status: 502,
-          reason: "ecpay: response body exceeds the 1 MiB safety limit")
+          call: .queryTradeInfo, status: 502,
+          reason: "it is over the 1 MiB this package reads")
       ) {
         try await client.queryTradeInfo(merchantTradeNo: "order_x", now: fixedNow)
       }
@@ -280,11 +292,11 @@ import Testing
       let error = await #expect(throws: EcpayError.self) {
         try await client.queryTradeInfo(merchantTradeNo: "order_x", now: fixedNow)
       }
-      #expect(error == .httpStatus(service: .payment, status: 502, body: large))
+      #expect(error == .httpStatus(call: .queryTradeInfo, status: 502, body: large))
       let text = error?.description ?? ""
       #expect(
         text
-          == "ecpay payment API error: status=502 body=\(String(repeating: "x", count: 512))… (truncated; 100000 bytes total)"
+          == #"ecpay QueryTradeInfo: the answer has HTTP status 502, where 200 was wanted, and the body "\#(String(repeating: "x", count: 512))"… (100000 bytes total): look to what that names"#
       )
     }
   }
@@ -319,7 +331,9 @@ import Testing
       call.cancel()
       let error = try #require(await call.value)
       #expect(error.isTransportUnreachable, "\(error)")
-      #expect(error.description.hasPrefix("\(fake.origin)/GetIssue did not answer: "), "\(error)")
+      #expect(
+        error.description.hasPrefix("ecpay GetIssue: \(fake.origin)/GetIssue did not answer: "),
+        "\(error)")
       // a refused connection begins the same way
       let namesTheCancellation = error.description.lowercased().contains("cancel")
       #expect(namesTheCancellation, "\(error)")
@@ -348,7 +362,9 @@ import Testing
       let error = try #require(await call.value)
       #expect(ContinuousClock.now - cancelledAt < .seconds(10), "it waited for the bound of 30 s")
       #expect(error.isTransportUnreachable, "\(error)")
-      #expect(error.description.hasPrefix("\(fake.origin)/GetIssue did not answer: "), "\(error)")
+      #expect(
+        error.description.hasPrefix("ecpay GetIssue: \(fake.origin)/GetIssue did not answer: "),
+        "\(error)")
     }
   }
 
@@ -424,7 +440,8 @@ private let unroutableURLs = EcpayURLs(
     #expect(payment?.isTransportUnreachable == true)
     #expect(
       payment?.description.hasPrefix(
-        "https://payment.ecpay.invalid/Cashier/QueryTradeInfo/V5 did not answer: ") == true)
+        "ecpay QueryTradeInfo: https://payment.ecpay.invalid/Cashier/QueryTradeInfo/V5 did not answer: "
+      ) == true)
     let invoice = await #expect(throws: EcpayError.self) {
       try await invoiceClient(unroutableURLs.invoice).lookUpInvoice(
         .relateNumber("o1"), now: fixedNow)
@@ -432,7 +449,8 @@ private let unroutableURLs = EcpayURLs(
     #expect(invoice?.isTransportUnreachable == true)
     #expect(
       invoice?.description.hasPrefix(
-        "https://einvoice.ecpay.invalid/B2CInvoice/GetIssue did not answer: ") == true)
+        "ecpay GetIssue: https://einvoice.ecpay.invalid/B2CInvoice/GetIssue did not answer: ")
+        == true)
   }
 
   @Test func aRequestGoesToTheProxyTheEnvironmentNames() async throws {
@@ -459,6 +477,7 @@ private let unroutableURLs = EcpayURLs(
       environment: ["HTTPS_PROXY": "socks5://127.0.0.1:1080"])
     await #expect(
       throws: EcpayError.transportUnreachable(
+        call: .queryTradeInfo,
         "https://payment.ecpay.invalid/Cashier/QueryTradeInfo/V5 did not answer: HTTPS_PROXY uses an unsupported proxy scheme (only http:// is supported)"
       )
     ) {
@@ -493,7 +512,7 @@ private let unroutableURLs = EcpayURLs(
     for call in [
       "client.queryTrade" + "Info(merchantTradeNo: x", "client.lookUp" + "Invoice(.relateNumber(x)",
       "client.issue" + "Invoice(input", "client.void" + "Invoice(\n  input",
-      "sender.se" + "nd(service: .payment", "client.callInvoice" + "API(", "await po" + "st(body",
+      "sender.se" + "nd(call: .getIssue", "client.callInvoice" + "API(", "await po" + "st(body",
       "await\n  po" + "st(body", "Ecpay.po" + "st(body",
     ] {
       #expect(sendsARequest(call), "\(call)")
@@ -576,7 +595,7 @@ private let unroutableURLs = EcpayURLs(
       "https://payment.ecpay" + ".com.tw/", "HTTPS://PAYMENT.ECPAY" + ".COM.TW/",
       "HTTPS://other.example/", "HTTP" + "://other.example/", "EcpayURLs.prod" + "uction",
       "EcpayURLs.cust" + "om(origin: x)", "await po" + "st(body", "await\n  po" + "st(body",
-      "Ecpay.po" + "st(body", "sender.se" + "nd(service: .payment", "client.callInvoice" + "API(",
+      "Ecpay.po" + "st(body", "sender.se" + "nd(call: .getIssue", "client.callInvoice" + "API(",
       "EcpayPayment" + "Client(merchantID: x", "EcpayInvoice" + "Client(merchantID: x",
     ] {
       #expect(!stageFaults(path: "NewTests.swift", text: fault).isEmpty, "\(fault)")
