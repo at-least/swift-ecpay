@@ -79,9 +79,12 @@ struct Order {
 /// Callbacks alone do not get every paid order marked. By ECPay's document, a callback that is not answered "1|OK" is sent
 /// again after 5 to 15 minutes, four times that day, and then no more: a paid order whose callbacks all came while ECPay
 /// could not be asked, or while the trade's status was not yet 1, would stay unpaid for good. So the shop also asks
-/// `queryTradeInfo` by itself, for some days after the checkout, about each of its orders that is still unpaid, and marks it
-/// paid by the same status and amount as here. It asks about one after another: ECPay answers calls that come too fast with
-/// status 403, and wants 30 minutes without one.
+/// `queryTradeInfo` by itself about each of its orders that is still unpaid, and marks it paid by the same status and amount
+/// as here. It does so until the payment deadline that the form gave has passed, and for some days more. By ECPay's
+/// documents that deadline is `ExpireDate` for ATM, 3 days where the form gives none and 60 at most, and `StoreExpireDate`
+/// for CVS (in minutes) and BARCODE (in days), 7 days where it gives none and 30 at most; for CVS it is the last moment to
+/// print the slip, which has a deadline of its own on it. The shop asks about one order after another: ECPay answers calls
+/// that come too fast with status 403, and wants 30 minutes without one.
 func answerToCallback(
   client: EcpayPaymentClient, body: [(name: String, value: String)],
   order: (String) -> Order?, markPaid: (String) -> Void, log: (String) -> Void
@@ -102,8 +105,8 @@ func answerToCallback(
     log("a callback with a right CheckMacValue is about no order of this shop")
     return refusal
   }
-  // Any other RtnCode is no payment, or none yet. The callback is answered "1|OK" and does not come again, so this line of
-  // the log is all that the shop hears of it.
+  // Any other RtnCode is no payment, or none yet. The callback is answered "1|OK" and does not come again, so its code is
+  // written down here. Should the order be paid later, the shop's own asking finds it.
   guard callback.field("RtnCode") == "1" else {
     log(
       "a callback about order \(recorded.tradeNo) has RtnCode \(callback.field("RtnCode") ?? "none"), and 1 alone is a payment: look the trade up in ECPay's merchant console"
@@ -114,7 +117,8 @@ func answerToCallback(
   // sends, which is no payment.
   guard callback.field("SimulatePaid") != "1", !recorded.paid else { return "1|OK" }
   // ECPay's signature does not hold where one field ends and the next begins, so the callback says only which trade to ask
-  // ECPay about, and the answer alone says whether it is paid, and with what amount.
+  // ECPay about, and the answer alone says whether it is paid, and with what amount. Where many callbacks come at once,
+  // ECPay may answer this call with status 403 too, as one that comes too fast: the callback is then refused as below.
   let trade: EcpayQueryTradeInfoOutput
   do {
     trade = try await client.queryTradeInfo(merchantTradeNo: tradeNo, now: Date())

@@ -702,6 +702,11 @@ private let unsigned = EcpayError.callbackNotSigned(
     #expect(
       try client.checkMacValue(named(formToSign + [("CustomField1", ""), ("StoreID", "")]))
         == "3127318A6A29237B3DE1C7FB4E6ECD83CF8260A8CDEBFE18BE7D6130F96956A7")
+    // ECPay makes no trade of these two, which `checkCheckoutField` names as signed all the same
+    #expect(
+      try client.checkMacValue(
+        named(formToSign + [("CustomField1", "x\0y"), ("CustomField2", "x]]%3Ey")]))
+        == "4FC56439B4D0F44442947B9D440A3445D75ABDD815509194AF57DCF0E58552F8")
   }
 
   // What README's example says of two trade numbers that differ by letter case alone.

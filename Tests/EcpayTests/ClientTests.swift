@@ -344,7 +344,7 @@ import Testing
     ),
     (
       .replyNotSigned(merchantID: "2000132", hasCheckMacValue: true),
-      "ecpay QueryTradeInfo: the CheckMacValue of ECPay's reply is not the one of its fields under the payment keys: check that the payment HashKey and HashIV are those of merchant 2000132. The call changes nothing at ECPay, and may be made again",
+      "ecpay QueryTradeInfo: the CheckMacValue of ECPay's reply is not the one of its fields under the payment keys: check that the payment HashKey and HashIV are those of merchant 2000132. Where they are, the checkout form of the trade may have had an & in a CustomField, as an earlier version of this package signed, and ECPay's answer about such a trade can never be read: look the trade up in ECPay's merchant console. The call changes nothing at ECPay, and may be made again",
       .unknown
     ),
     (
