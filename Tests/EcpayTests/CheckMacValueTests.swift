@@ -11,6 +11,12 @@ private func sampleClient() throws -> EcpayPaymentClient {
     "http://127.0.0.1:1", merchantID: sampleMerchantID, keys: samplePaymentKeys())
 }
 
+/// `params` with the sample merchant's `MerchantID` in the place of the one they have, or beside them where they have
+/// none: ECPay's Python SDK signs as its own merchant whatever its caller wrote, and a client signs no other's form.
+private func asSampleMerchant(_ params: [(String, String)]) -> [(name: String, value: String)] {
+  named(params.filter { $0.0 != "MerchantID" } + [("MerchantID", sampleMerchantID)])
+}
+
 /// What `verifiedCallback` throws for `fields`, nil where it verifies them.
 private func refusal(
   of fields: [(name: String, value: String)], by client: EcpayPaymentClient
@@ -124,10 +130,12 @@ private let unsigned = EcpayError.callbackNotSigned(
         // Python's hashlib over the documented preimage with MerchantID 3002607; with the `~` left as it is, the
         // same program gives the SDK's value.
         #expect(
-          try client.checkMacValue(named(vector.params))
+          try client.checkMacValue(asSampleMerchant(vector.params))
             == "71C587FAF9BF4381D273AA081B62F0A9579787AE50804652FC3650B819501688", "\(vector.name)")
       } else {
-        #expect(try client.checkMacValue(named(vector.params)) == vector.expected, "\(vector.name)")
+        #expect(
+          try client.checkMacValue(asSampleMerchant(vector.params)) == vector.expected,
+          "\(vector.name)")
       }
     }
   }
@@ -138,7 +146,7 @@ private let unsigned = EcpayError.callbackNotSigned(
     var plain = 0
     var tilde = 0
     for vector in pythonSDKDifferentialVectors {
-      let got = try client.checkMacValue(named(vector.params))
+      let got = try client.checkMacValue(asSampleMerchant(vector.params))
       if let dotNetEscaped = vector.dotNetEscaped {
         tilde += 1
         #expect(got == dotNetEscaped, "\(vector.name)")
@@ -159,7 +167,9 @@ private let unsigned = EcpayError.callbackNotSigned(
     let client = try sampleClient()
     #expect(pythonSDKCreateOrderVectors.count == 18)
     for vector in pythonSDKCreateOrderVectors {
-      #expect(try client.checkMacValue(named(vector.params)) == vector.expected, "\(vector.name)")
+      #expect(
+        try client.checkMacValue(asSampleMerchant(vector.params)) == vector.expected,
+        "\(vector.name)")
     }
   }
 
@@ -208,42 +218,48 @@ private let unsigned = EcpayError.callbackNotSigned(
   }
 
   // ecpay-rs src/crypto.rs: encrypt_type_conversions_and_parse_defaults; tests/properties.rs:
-  // unsupported_encrypt_types_are_rejected; tests/payment_apis.rs: generate_check_value_forces_the_merchant_id.
-  @Test func aClientSignsAsItsOwnMerchantWithTheHashEncryptTypeChooses() throws {
+  // unsupported_encrypt_types_are_rejected.
+  @Test func aFormIsSignedWithTheHashItsEncryptTypeNamesAndOneThatIsNeither0Nor1IsRefused() throws {
     let client = try sampleClient()
-    let asAnother = try client.checkMacValue(
-      named([("MerchantTradeNo", "x"), ("MerchantID", "9999999")]))
-    #expect(
-      asAnother
-        == checkMacValueFor(
-          params: named([("MerchantTradeNo", "x"), ("MerchantID", "3002607")]),
-          hashKey: samplePaymentKey, hashIV: samplePaymentIV))
-
-    for value in ["1", "", "sha256", "abc"] {
-      let signed = try client.checkMacValue(
-        named([("MerchantTradeNo", "x"), ("EncryptType", value)]))
-      #expect(
-        signed
-          == checkMacValueFor(
-            params: named([
-              ("MerchantTradeNo", "x"), ("MerchantID", "3002607"), ("EncryptType", value),
-            ]),
-            hashKey: samplePaymentKey, hashIV: samplePaymentIV, encryptType: .sha256),
-        "EncryptType \(value)")
+    let form = named([("MerchantTradeNo", "x"), ("MerchantID", "3002607")])
+    // Python's hashlib over the documented preimage, under 3002607's payment keys
+    let signatures: [(encryptType: [(String, String)], want: String)] = [
+      ([], "67F994CF4B19C4506A113B12F198DA62F77C78AD9B8C81FEBD021C53C0DCB12D"),
+      ([("EncryptType", "1")], "14280F49AC0D12B6CC6F71B897851F494AFBEA90A48019A8C5622EE401E43809"),
+      ([("EncryptType", "0")], "608FC2D7D4B1A062668507764A55088F"),
+    ]
+    for (encryptType, want) in signatures {
+      #expect(try client.checkMacValue(form + named(encryptType)) == want, "\(encryptType)")
     }
-    let md5 = try client.checkMacValue(named([("MerchantTradeNo", "x"), ("EncryptType", "0")]))
-    #expect(
-      md5
-        == checkMacValueFor(
-          params: named([("MerchantTradeNo", "x"), ("MerchantID", "3002607"), ("EncryptType", "0")]
-          ),
-          hashKey: samplePaymentKey, hashIV: samplePaymentIV, encryptType: .md5))
-    #expect(md5.count == 32)
-    for other in ["2", "-1", "99"] {
-      let number = try #require(Int64(other))
-      #expect(throws: EcpayError.unsupportedEncryptType(number)) {
-        try client.checkMacValue(named([("EncryptType", other)]))
+    for other in ["", "2", "-1", "99", "sha256", "01", "+1", " 1", "1.0", "\u{FF11}"] {
+      #expect(throws: EcpayError.unsupportedEncryptType(other)) {
+        try client.checkMacValue(form + named([("EncryptType", other)]))
       }
+      #expect(throws: EcpayError.unsupportedEncryptType(other)) {
+        try client.checkMacValue(
+          named([("EncryptType", other)]) + form + named([("EncryptType", "1")]))
+      }
+    }
+  }
+
+  @Test func aFormOfAnotherMerchantOrOfNoneIsNotSigned() throws {
+    let client = try sampleClient()
+    #expect(
+      throws: EcpayError.validation(
+        "the form to sign has no MerchantID: add the client's own, 3002607, to its fields")
+    ) {
+      try client.checkMacValue(named([("MerchantTradeNo", "x"), ("merchantid", "3002607")]))
+    }
+    for other in ["2000132", "", "3002607 "] {
+      let refused = EcpayError.validation(
+        "the MerchantID of the form to sign is \"\(other)\": make it the client's own, 3002607, or sign with a client of that merchant"
+      )
+      let form = named([("MerchantTradeNo", "x"), ("MerchantID", other)])
+      #expect(throws: refused) { try client.checkMacValue(form) }
+      // the client's own beside it does not make up for it: a browser would send both
+      let own = named([("MerchantID", "3002607")])
+      #expect(throws: refused) { try client.checkMacValue(form + own) }
+      #expect(throws: refused) { try client.checkMacValue(own + form) }
     }
   }
 
@@ -298,7 +314,8 @@ private let unsigned = EcpayError.callbackNotSigned(
 
     // A callback that says EncryptType=0 is still verified with SHA-256.
     let withZero = fields + named([("EncryptType", "0")])
-    let md5 = try client.checkMacValue(withZero)
+    let md5 = checkMacValueFor(
+      params: withZero, hashKey: samplePaymentKey, hashIV: samplePaymentIV, encryptType: .md5)
     #expect(md5.count == 32)
     #expect(refusal(of: withZero + named([("CheckMacValue", md5)]), by: client) == forged)
     let sha = checkMacValueFor(

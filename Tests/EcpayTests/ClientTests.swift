@@ -304,7 +304,10 @@ import Testing
         .callbackNotSigned(merchantID: "2000132", hasCheckMacValue: false),
         "ecpay callback: there is no CheckMacValue: record nothing; it is forged, or, if ECPay sent it, check that the payment HashKey and HashIV are those of merchant 2000132"
       ),
-      (.unsupportedEncryptType(2), "unsupported EncryptType: 2"),
+      (
+        .unsupportedEncryptType("2"),
+        #"ecpay: the EncryptType of the form to sign is "2": make it 1 for SHA-256 or 0 for MD5"#
+      ),
       (.aesKeySize(5), "crypto/aes: invalid key size 5"),
       (.invalidIVLength(got: 5, want: 16), "invalid IV length: 5 (must be 16)"),
       (.invalidCiphertextLength(7), "invalid ciphertext length: 7"),

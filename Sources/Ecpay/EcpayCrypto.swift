@@ -8,20 +8,21 @@ public enum EcpayEncryptType: Equatable, Sendable {
   case md5
 }
 
-/// The hash the `EncryptType` among `params` chooses: absent or not a number is SHA-256, `1` SHA-256, `0` MD5,
-/// and any other number is refused.
+/// The hash the `EncryptType` among `params` chooses: `1`, or none, is SHA-256, `0` MD5, and any other text is refused.
 func parseEncryptType(
   from params: [(name: String, value: String)]
 ) throws(EcpayError) -> EcpayEncryptType {
-  var n: Int64 = 1
-  if let value = lastParamValue("EncryptType", in: params), let parsed = Int64(value) {
-    n = parsed
+  var chosen = EcpayEncryptType.sha256
+  for param in params where sameBytes(param.name, "EncryptType") {
+    if sameBytes(param.value, "1") {
+      chosen = .sha256
+    } else if sameBytes(param.value, "0") {
+      chosen = .md5
+    } else {
+      throw .unsupportedEncryptType(param.value)
+    }
   }
-  switch n {
-  case 1: return .sha256
-  case 0: return .md5
-  default: throw .unsupportedEncryptType(n)
-  }
+  return chosen
 }
 
 /// ECPay's `CheckMacValue` over `params` under `hashKey` and `hashIV`, in uppercase hex.

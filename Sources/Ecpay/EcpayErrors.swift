@@ -22,7 +22,8 @@ public enum EcpayError: Error, Equatable, Sendable, CustomStringConvertible {
   /// A callback whose `CheckMacValue` is missing, or is not the one of its fields under the payment keys of `merchantID`:
   /// ECPay did not send it, or the keys are not that merchant's.
   case callbackNotSigned(merchantID: String, hasCheckMacValue: Bool)
-  case unsupportedEncryptType(Int64)
+  /// A form to sign whose `EncryptType` is there and is neither `0` nor `1`.
+  case unsupportedEncryptType(String)
   case aesKeySize(Int)
   case invalidIVLength(got: Int, want: Int)
   case invalidCiphertextLength(Int)
@@ -82,7 +83,7 @@ public enum EcpayError: Error, Equatable, Sendable, CustomStringConvertible {
     case .callbackRepeatsField(let name): ([], ["callbackRepeatsField", name])
     case .callbackNotSigned(let merchantID, let hasCheckMacValue):
       ([hasCheckMacValue ? 1 : 0], ["callbackNotSigned", merchantID])
-    case .unsupportedEncryptType(let type): ([type], ["unsupportedEncryptType"])
+    case .unsupportedEncryptType(let type): ([], ["unsupportedEncryptType", type])
     case .aesKeySize(let size): ([Int64(size)], ["aesKeySize"])
     case .invalidIVLength(let got, let want): ([Int64(got), Int64(want)], ["invalidIVLength"])
     case .invalidCiphertextLength(let length): ([Int64(length)], ["invalidCiphertextLength"])
@@ -127,7 +128,7 @@ public enum EcpayError: Error, Equatable, Sendable, CustomStringConvertible {
     case .callbackNotSigned(let merchantID, let hasCheckMacValue):
       "ecpay callback: \(hasCheckMacValue ? "the CheckMacValue is not the one of its fields under the payment keys" : "there is no CheckMacValue"): record nothing; it is forged, or, if ECPay sent it, check that the payment HashKey and HashIV are those of merchant \(merchantID)"
     case .unsupportedEncryptType(let n):
-      "unsupported EncryptType: \(n)"
+      "ecpay: the EncryptType of the form to sign is \(bodyExcerpt(n)): make it 1 for SHA-256 or 0 for MD5"
     case .aesKeySize(let size):
       "crypto/aes: invalid key size \(size)"
     case .invalidIVLength(let got, let want):

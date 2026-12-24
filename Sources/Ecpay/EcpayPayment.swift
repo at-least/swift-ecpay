@@ -42,15 +42,22 @@ public struct EcpayPaymentClient: Sendable, CustomStringConvertible, CustomDebug
     joinEcpayURL(urls.payment, action: "AioCheckOut/V5")
   }
 
-  /// The `CheckMacValue` of a payment request's `params`, signed as this merchant with the payment keys: a
-  /// `MerchantID` among them is replaced by the client's own. `EncryptType` among them chooses the hash: absent
-  /// or not a number is SHA-256, `1` SHA-256, `0` MD5, any other number is refused.
+  /// The `CheckMacValue` of a payment request's `params`, signed as they are with the payment keys. `EncryptType` among
+  /// them chooses the hash: `1`, or none, is SHA-256, `0` MD5, and any other is refused. So is a form whose `MerchantID`
+  /// is missing or is not the client's own: it would be sent with a signature ECPay refuses.
   public func checkMacValue(_ params: [(name: String, value: String)]) throws(EcpayError) -> String
   {
-    let encryptType = try parseEncryptType(from: params)
-    var signed = params
-    signed.append((name: "MerchantID", value: merchantID))
-    return keys.checkMacValue(signed, encryptType: encryptType)
+    let merchants = params.filter { sameBytes($0.name, "MerchantID") }.map(\.value)
+    guard !merchants.isEmpty else {
+      throw .validation(
+        "the form to sign has no MerchantID: add the client's own, \(merchantID), to its fields")
+    }
+    for other in merchants where !sameBytes(other, merchantID) {
+      throw .validation(
+        "the MerchantID of the form to sign is \(bodyExcerpt(other)): make it the client's own, \(merchantID), or sign with a client of that merchant"
+      )
+    }
+    return keys.checkMacValue(params, encryptType: try parseEncryptType(from: params))
   }
 
   /// The fields of a callback ECPay POSTed (`ReturnURL`, `OrderResultURL`), once they are verified; `params` are the

@@ -14,7 +14,7 @@ All-in-One payment (全方位金流), `EcpayPaymentClient` with `EcpayPaymentKey
 
 - `EcpayPaymentClient.checkoutURL`: the `AioCheckOut/V5` URL a browser POSTs the checkout form to.
 - `EcpayPaymentClient.checkMacValue(_:)`: the `CheckMacValue` of the form's fields, SHA-256 or MD5 as their `EncryptType`
-  says. ECPay's stage cashier accepts both.
+  says. ECPay's stage cashier accepts both. It signs the fields as they are, and no form of another merchant's.
 - `EcpayPaymentClient.verifiedCallback(_:)`: the fields of a payment callback (`ReturnURL`, `OrderResultURL`), once their
   signature is ECPay's, always with SHA-256, and no name comes twice. What it returns is the only thing to read of a
   callback: the body that was given may hold a field ECPay never signed.
