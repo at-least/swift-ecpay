@@ -64,6 +64,10 @@ public struct EcpayCarrierType: RawRepresentable, Equatable, Sendable {
   public static let citizenCertificate = Self(rawValue: "2")
   /// 手機條碼, its code in `CarrierNum`.
   public static let mobileBarcode = Self(rawValue: "3")
+  /// 悠遊卡, the hidden id (隱碼) of the card itself in `CarrierNum`, which ECPay does not check.
+  public static let easyCard = Self(rawValue: "4")
+  /// 一卡通, the hidden id (隱碼) of the card itself in `CarrierNum`, which ECPay does not check.
+  public static let iPass = Self(rawValue: "5")
 }
 
 /// `ClearanceMark` (通關方式), which ECPay requires of a zero-rated invoice.
@@ -572,8 +576,9 @@ public struct EcpayLookUpInvoiceOutput: Equatable, Sendable {
   }
 }
 
-/// How `lookUpInvoice`, ECPay's `GetIssue`, finds its invoice. ECPay chooses the mode by which members the payload has, and answers
-/// "no such invoice" when a member of the other mode rides along, even empty: each case sends only its own.
+/// How `lookUpInvoice`, ECPay's `GetIssue`, finds its invoice. ECPay chooses the mode by which members the payload
+/// has, and answers "no such invoice" when a member of the other mode rides along, even empty: each case sends only
+/// its own.
 public enum EcpayLookUpInvoiceQuery: Equatable, Sendable {
   /// By the `RelateNumber` it was issued with, whose letters ECPay takes as the same in either case.
   case relateNumber(String)
@@ -792,7 +797,8 @@ func decodeVoidInvoiceOutput(_ value: JSONValue) throws(EcpayError) -> EcpayVoid
     invoiceNo: members.invoiceNo ?? "")
 }
 
-/// `text` with its ASCII letters in lowercase: ECPay's document of `Issue` takes 123abc456 and 123ABC456 as one RelateNumber.
+/// `text` with its ASCII letters in lowercase: ECPay's document of `Issue` takes 123abc456 and 123ABC456 as one
+/// RelateNumber.
 private func lowercasedASCII(_ text: String) -> String {
   String(
     decoding: text.utf8.map { byte in

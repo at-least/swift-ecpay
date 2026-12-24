@@ -114,9 +114,9 @@ import Testing
 
   @Test func lookUpInvoiceReturnsEachMemberECPaysDocumentNamesUnderItsOwnName() throws {
     // The names, and which of them are numbers, are those of "Data參數說明" in ECPay's document of GetIssue
-    // (https://developers.ecpay.com.tw/7923/, read 2026-12-24), in its order; the values are made up, and two
-    // names whose values are of one type share none. The document's own example calls the remark IIS_Comment, where its table and stage say
-    // InvoiceRemark.
+    // (https://developers.ecpay.com.tw/7923/, read 2026-12-24), in its order; the values are made up, and two names
+    // whose values are of one type share none. The document's own example calls the remark IIS_Comment, where its
+    // table and stage say InvoiceRemark.
     let reply = #"""
       {"RtnCode":1,"RtnMsg":"查詢成功","IIS_Mer_ID":"2000132","ChannelPartner":"1","IIS_Number":"UV11100012",
       "IIS_Relate_Number":"20181028000000020","IIS_Customer_ID":"customer-7","IIS_Identifier":"0000000000",

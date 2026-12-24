@@ -60,10 +60,10 @@ public struct EcpayUnreadableData: Equatable, Sendable, CustomStringConvertible,
   public var customMirror: Mirror { Mirror(self, children: []) }
 }
 
-/// What the clients and the keys throw. A program tells one error from another by its case, never by its text, which is
-/// for a person and changes. A case keeps the whole text ECPay answered with; `description` quotes it, escapes what is not
-/// printable in it and cuts it at the length README.md says, so a hostile answer can neither forge a log line nor flood a
-/// log.
+/// What the clients and the keys throw. A program tells one error from another by its case, never by its text, which
+/// is for a person and changes. A case keeps the whole text ECPay answered with; `description` quotes it, escapes
+/// what is not printable in it and cuts it at the length README.md says, so a hostile answer can neither forge a log
+/// line nor flood a log.
 public enum EcpayError: Error, Equatable, Sendable, CustomStringConvertible {
   /// What the program gave cannot be used; `call` is the call it was given to, nil where it was given to none (keys, a
   /// client, a form to sign).
@@ -96,8 +96,9 @@ public enum EcpayError: Error, Equatable, Sendable, CustomStringConvertible {
   case callbackNotSigned(merchantID: String, hasCheckMacValue: Bool)
   /// A form to sign whose `EncryptType` is there and is neither `0` nor `1`.
   case unsupportedEncryptType(String)
-  /// Invoice `Data` that is not what ECPay encrypts under the invoice keys: of the answer to `call`, or, where that is nil,
-  /// the text that `decryptData` was given. Its text is the same whatever is wrong and holds nothing of the `Data`.
+  /// Invoice `Data` that is not what ECPay encrypts under the invoice keys: of the answer to `call`, or, where that
+  /// is nil, the text that `decryptData` was given. Its text is the same whatever is wrong and holds nothing of the
+  /// `Data`.
   case dataUnreadable(call: EcpayCall?, EcpayUnreadableData)
   /// The encryption library failed on a request that is right.
   case cryptoFailure(String)

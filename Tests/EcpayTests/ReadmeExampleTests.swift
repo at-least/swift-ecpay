@@ -103,8 +103,9 @@ func answerToCallback(
 
 /// Why there is no invoice number to give.
 enum InvoicingError: Error, Equatable {
-  /// The trade's status is neither 0 nor 1, nil where ECPay names none. By ECPay's document of QueryTradeInfo the payment failed (10200095) or the
-  /// BNPL application was refused (10200163); ECPay's stage answers 10200047 for a trade it does not know.
+  /// The trade's status is neither 0 nor 1, nil where ECPay names none. By ECPay's document of QueryTradeInfo the
+  /// payment failed (10200095) or the BNPL application was refused (10200163); ECPay's stage answers 10200047 for a
+  /// trade it does not know.
   case tradeHasAnotherStatus(tradeNo: String, status: String?)
   /// ECPay says that the trade is paid, and its amount is no whole number, nil where ECPay names none.
   case amountIsNoNumber(tradeNo: String, amount: String?)

@@ -155,6 +155,8 @@ let lookUpInvoiceCiphertext =
     #expect(EcpayCarrierType.ecpay.rawValue == "1")
     #expect(EcpayCarrierType.citizenCertificate.rawValue == "2")
     #expect(EcpayCarrierType.mobileBarcode.rawValue == "3")
+    #expect(EcpayCarrierType.easyCard.rawValue == "4")
+    #expect(EcpayCarrierType.iPass.rawValue == "5")
     #expect(EcpayClearanceMark.notViaCustoms.rawValue == "1")
     #expect(EcpayClearanceMark.viaCustoms.rawValue == "2")
     #expect(EcpayInvType.general.rawValue == "07")
