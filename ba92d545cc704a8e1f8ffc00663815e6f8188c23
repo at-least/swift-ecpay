@@ -1,0 +1,35 @@
+https://github.com/at-least/swift-ecpay/actions/runs/51511153280
+-- Linux
+ecpay: stage failed after 12s: all it printed: /home/runner/.cache/one-gate/failures/gate-3133-2128a838/swift-ecpay-2026-12-24-044602-0B00.txt
+one-gate test --all --note ended with exit status 1
+the whole output of each program that failed, whose path a line of this note names under /home/runner/.cache/one-gate/failures, is in this run's artifact failures-Linux
+-- its last lines
+ists them
+ecpay: unit passed (2s)
+ecpay: stage failed after 12s: all it printed: /home/runner/.cache/one-gate/failures/gate-3133-2128a838/swift-ecpay-2026-12-24-044602-0B00.txt
+(72 of the 92 lines printed are left out, 0 of them marked as a failure's)
+◇ Test case passing 1 argument failure → ecpay invoice API error: status=502 body=Bad Gateway to anIssueThatFailedAndIsNotFoundMayStandWhateverItFailedWith(_:) started.
+◇ Test case passing 1 argument failure → ecpay invoice API error: status=504 (body read failed: it broke off) to anIssueThatFailedAndIsNotFoundMayStandWhateverItFailedWith(_:) started.
+◇ Test case passing 1 argument failure → ecpay invoice API error: status=502 body=Bad Gateway to anIssueThatFailedAndIsFoundIsVoidedAndItsOwnErrorGoesOn(_:) started.
+◇ Test case passing 1 argument failure → ecpay invoice API error: status=504 (body read failed: it broke off) to anIssueThatFailedAndIsFoundIsVoidedAndItsOwnErrorGoesOn(_:) started.
+✘ Test stageIssuesAnInvoiceReturnsItsTextAndNumbersUnchangedAndVoidsItOnce() recorded an issue at StageTests.swift:53:4: Caught error: ecpay: RtnCode=5070350, RtnMsg="B2C開立發票 查無可使用字軌或發票號碼"
+✘ Test stageIssuesAnInvoiceReturnsItsTextAndNumbersUnchangedAndVoidsItOnce() failed after 0.334 seconds with 1 issue.
+✘ Test stageAcceptsTheFlagsOfAnInvoiceAndReturnsThem(_:) recorded an issue with 1 argument kind → "ecpayCarrier" at StageTests.swift:171:4: Caught error: ecpay: RtnCode=5070350, RtnMsg="B2C開立發票 查無可使用字軌或發票號碼"
+✘ Test stageAcceptsTheFlagsOfAnInvoiceAndReturnsThem(_:) recorded an issue with 1 argument kind → "printed" at StageTests.swift:171:4: Caught error: ecpay: RtnCode=5070350, RtnMsg="B2C開立發票 查無可使用字軌或發票號碼"
+✘ Test stageAcceptsTheFlagsOfAnInvoiceAndReturnsThem(_:) recorded an issue with 1 argument kind → "donated" at StageTests.swift:171:4: Caught error: ecpay: RtnCode=5070350, RtnMsg="B2C開立發票 查無可使用字軌或發票號碼"
+✘ Test stageAcceptsTheFlagsOfAnInvoiceAndReturnsThem(_:) with 3 test cases failed after 0.794 seconds with 3 issues.
+◇ Test stageAnswersAboutANewTradeWithNothingInItsItemNameDecodedAndTheReplyVerifies(_:_:) started.
+◇ Test case passing 2 arguments sent → "A%41 B+C 50% x1 B&C=2#玫瑰", answered → "A%41 B+C 50% x1 B C 2#玫瑰" to stageAnswersAboutANewTradeWithNothingInItsItemNameDecodedAndTheReplyVerifies(_:_:) started.
+◇ Test case passing 2 arguments sent → "A%2BB 玫瑰", answered → "A%2BB 玫瑰" to stageAnswersAboutANewTradeWithNothingInItsItemNameDecodedAndTheReplyVerifies(_:_:) started.
+◇ Test case passing 2 arguments sent → "Phone case", answered → "Phone case" to stageAnswersAboutANewTradeWithNothingInItsItemNameDecodedAndTheReplyVerifies(_:_:) started.
+✔ Test stageAnswersAboutANewTradeWithNothingInItsItemNameDecodedAndTheReplyVerifies(_:_:) with 3 test cases passed after 3.107 seconds.
+✘ Suite StageTests failed after 11.246 seconds with 4 issues.
+↳ /// About forty requests a run, one after another, with those of StageCertificateTests.
+✘ Test run with 21 tests in 3 suites failed after 11.945 seconds with 4 issues.
+Note: Some test targets reported failures:
+  - EcpayStageTests (Swift Testing)
+swift test ended with exit status 1: mend what failed, as each test target's tests were to run and pass, EcpayStageTests 21
+one-gate.json says why stage is there: its tests issue invoices at ECPay's stage hosts, which main's whole runs do from one system and not from each. An error above that says an invoice may stand names the one to void by hand, first of all. What failed is one of four. An error that says a stage host was unreachable is the network's or ECPay's: run the step again once the host answers. One with a R
+ecpay: stage-certificate not run here, as it is left to macOS
+gate: failed at ecpay/stage
+gate: its times are noted on ba92d545cc70, refs/notes/gate-times/linux: one-gate times compares them
