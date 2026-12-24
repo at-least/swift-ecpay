@@ -10,6 +10,34 @@ public enum EcpayCall: String, Equatable, Sendable {
   case getIssue = "GetIssue"
 }
 
+/// How invoice `Data` could not be read, of which its text, `dump` and a mirror say nothing: they are the same whichever
+/// step failed, so that a program that hands an error to whoever sent the `Data` tells them nothing.
+public struct EcpayUnreadableData: Equatable, Sendable, CustomStringConvertible, CustomReflectable {
+  /// The step of the reading that failed, the first of these in the order they stand.
+  public enum Step: String, Equatable, Sendable {
+    /// It is no standard base64 (RFC 4648) with its padding, or has a line break in it.
+    case base64
+    /// It is not one or more whole blocks of 16 bytes.
+    case length
+    /// The encryption library failed on it.
+    case cipher
+    /// What it decrypts to does not end as PKCS7 pads it: the first sign of keys that are not the ones it was made with.
+    case padding
+    case utf8
+    /// What it decrypts to is no URL-encoded text.
+    case urlEscape
+    case json
+  }
+
+  /// Which step failed, for this server's own log, and never sent to anybody, in no other words either and not by another
+  /// status: who is told that the padding was wrong, and not something else, can decrypt a ciphertext by sending changes
+  /// of it.
+  public let stepForServerLog: Step
+
+  public var description: String { "unreadable Data" }
+  public var customMirror: Mirror { Mirror(self, children: []) }
+}
+
 /// What the clients and the keys throw. A program tells one error from another by its case, never by its text, which is
 /// for a person and changes. A case keeps the whole text ECPay answered with; `description` quotes it, escapes what is not
 /// printable in it and cuts it at the length README.md says, so a hostile answer can neither forge a log line nor flood a
@@ -40,13 +68,9 @@ public enum EcpayError: Error, Equatable, Sendable, CustomStringConvertible {
   case callbackNotSigned(merchantID: String, hasCheckMacValue: Bool)
   /// A form to sign whose `EncryptType` is there and is neither `0` nor `1`.
   case unsupportedEncryptType(String)
-  case invalidCiphertextLength(Int)
-  /// One error for every way the padding can be wrong: telling them apart would make a CBC padding oracle.
-  case invalidPKCS7Padding
-  case invalidBase64(String)
-  case invalidDecryptedUTF8
-  case invalidURLEscape(String)
-  case invalidJSON(String)
+  /// Invoice `Data` that is not what ECPay encrypts under the invoice keys: of the answer to `call`, or, where that is nil,
+  /// the text that `decryptData` was given. Its text is the same whatever is wrong and holds nothing of the `Data`.
+  case dataUnreadable(call: EcpayCall?, EcpayUnreadableData)
   /// The encryption library failed on a request that is right.
   case cryptoFailure(String)
   case bodyReadFailed(call: EcpayCall, String)
@@ -66,8 +90,7 @@ public enum EcpayError: Error, Equatable, Sendable, CustomStringConvertible {
       true
     case .validation, .api, .responseTooLarge, .transCode, .notAnEnvelope, .unexpectedReply,
       .replyNotSigned, .replyForAnotherTrade, .callbackRepeatsField, .callbackNotSigned,
-      .unsupportedEncryptType, .invalidCiphertextLength, .invalidPKCS7Padding, .invalidBase64,
-      .invalidDecryptedUTF8, .invalidURLEscape, .invalidJSON, .cryptoFailure, .bodyReadFailed:
+      .unsupportedEncryptType, .dataUnreadable, .cryptoFailure, .bodyReadFailed:
       false
     }
   }
@@ -99,12 +122,8 @@ public enum EcpayError: Error, Equatable, Sendable, CustomStringConvertible {
     case .callbackNotSigned(let merchantID, let hasCheckMacValue):
       (nil, [hasCheckMacValue ? 1 : 0], ["callbackNotSigned", merchantID])
     case .unsupportedEncryptType(let type): (nil, [], ["unsupportedEncryptType", type])
-    case .invalidCiphertextLength(let length): (nil, [Int64(length)], ["invalidCiphertextLength"])
-    case .invalidPKCS7Padding: (nil, [], ["invalidPKCS7Padding"])
-    case .invalidBase64(let reason): (nil, [], ["invalidBase64", reason])
-    case .invalidDecryptedUTF8: (nil, [], ["invalidDecryptedUTF8"])
-    case .invalidURLEscape(let escape): (nil, [], ["invalidURLEscape", escape])
-    case .invalidJSON(let reason): (nil, [], ["invalidJSON", reason])
+    case .dataUnreadable(let call, let data):
+      (call, [], ["dataUnreadable", data.stepForServerLog.rawValue])
     case .cryptoFailure(let reason): (nil, [], ["cryptoFailure", reason])
     case .bodyReadFailed(let call, let reason): (call, [], ["bodyReadFailed", reason])
     case .transportUnreachable(let call, let reason): (call, [], ["transportUnreachable", reason])
@@ -139,18 +158,12 @@ public enum EcpayError: Error, Equatable, Sendable, CustomStringConvertible {
       "ecpay callback: \(hasCheckMacValue ? "the CheckMacValue is not the one of its fields under the payment keys" : "there is no CheckMacValue"): record nothing; it is forged, or, if ECPay sent it, check that the payment HashKey and HashIV are those of merchant \(merchantID)"
     case .unsupportedEncryptType(let n):
       "ecpay: the EncryptType of the form to sign is \(bodyExcerpt(n)): make it 1 for SHA-256 or 0 for MD5"
-    case .invalidCiphertextLength(let length):
-      "invalid ciphertext length: \(length)"
-    case .invalidPKCS7Padding:
-      "invalid PKCS7 padding"
-    case .invalidBase64(let reason):
-      "illegal base64 data: \(reason)"
-    case .invalidDecryptedUTF8:
-      "decrypted payload is not UTF-8"
-    case .invalidURLEscape(let escape):
-      "invalid URL escape \(quotedAndEscaped(escape))"
-    case .invalidJSON(let reason):
-      reason
+    case .dataUnreadable(let call, _):
+      if let call {
+        "ecpay \(call.rawValue): the Data of ECPay's answer cannot be read with the invoice keys: check that the invoice HashKey and HashIV are the merchant's own"
+      } else {
+        "ecpay: the Data cannot be read with the invoice keys: it has to be what ECPay encrypts for the merchant of these keys"
+      }
     case .cryptoFailure(let reason):
       "ecpay: the encryption library failed on a request that is right (\(reason)): tell https://github.com/at-least/swift-ecpay"
     case .bodyReadFailed(let call, let reason):

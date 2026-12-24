@@ -266,9 +266,9 @@ import Testing
       ),
       (#"{"TransCode":0,"TransMsg":5}"#, .transCode(call: .getIssue, code: 0, message: "5")),
       (#"[]"#, .notAnEnvelope(call: .getIssue, body: #"[]"#)),
-      (#"{"TransCode":1}"#, .invalidCiphertextLength(0)),
-      (#"{"TransCode":1,"Data":""}"#, .invalidCiphertextLength(0)),
-      (#"{"TransCode":1,"Data":"not!base64!!"}"#, .invalidBase64("illegal character at byte 2")),
+      (#"{"TransCode":1}"#, unreadable(.getIssue, .length)),
+      (#"{"TransCode":1,"Data":""}"#, unreadable(.getIssue, .length)),
+      (#"{"TransCode":1,"Data":"not!base64!!"}"#, unreadable(.getIssue, .base64)),
     ]
     for (body, want) in refusals {
       try await withFakeECPay(answering: FakeAnswer(body: body)) { fake in
@@ -280,7 +280,7 @@ import Testing
     }
     let notJSON = try ecpayAESEncrypt(
       plaintext: Array("not-json".utf8), keys: stageInvoiceKeys())
-    #expect(throws: EcpayError.invalidJSON("malformed")) {
+    #expect(throws: unreadable(.getIssue, .json)) {
       try decodeEnvelope(
         body: #"{"TransCode":1,"Data":"\#(notJSON)"}"#, of: .getIssue, keys: stageInvoiceKeys())
     }
@@ -423,15 +423,15 @@ import Testing
     let notJSON = try ecpayAESEncrypt(
       plaintext: Array("not-json".utf8), keys: stageInvoiceKeys())
     let cases: [(body: String, want: (EcpayCall) -> EcpayError)] = [
-      (#"{"TransCode":1,"TransMsg":"OK","Data":"\#(otherKeys)"}"#, { _ in .invalidPKCS7Padding }),
+      (#"{"TransCode":1,"TransMsg":"OK","Data":"\#(otherKeys)"}"#, { unreadable($0, .padding) }),
       (
-        #"{"TransCode":1,"TransMsg":"OK","Data":"\#(notJSON)"}"#, { _ in .invalidJSON("malformed") }
+        #"{"TransCode":1,"TransMsg":"OK","Data":"\#(notJSON)"}"#, { unreadable($0, .json) }
       ),
       (
         #"{"TransCode":110,"TransMsg":"The parameter [Data] decrypt fail.","Data":null}"#,
         { .transCode(call: $0, code: 110, message: "The parameter [Data] decrypt fail.") }
       ),
-      (#"{"TransCode":1,"TransMsg":"OK","Data":null}"#, { _ in .invalidCiphertextLength(0) }),
+      (#"{"TransCode":1,"TransMsg":"OK","Data":null}"#, { unreadable($0, .length) }),
       (
         #"{"MerchantID":null,"TransCode":0,"TransMsg":null,"Data":null}"#,
         { .transCode(call: $0, code: 0, message: "") }

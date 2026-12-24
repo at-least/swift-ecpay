@@ -115,3 +115,8 @@ let slowestTextAsAString: String = {
     .map { String(repeating: String($0.value), count: ecpayBodyLimit / 2 / markOfClass.count) }
     .joined()
 }()
+
+/// The error of `Data`, in the answer to `call`, that could not be read for what is wrong at `step`.
+func unreadable(_ call: EcpayCall?, _ step: EcpayUnreadableData.Step) -> EcpayError {
+  .dataUnreadable(call: call, EcpayUnreadableData(stepForServerLog: step))
+}

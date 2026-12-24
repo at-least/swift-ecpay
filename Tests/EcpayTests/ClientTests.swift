@@ -334,12 +334,14 @@ import Testing
         .unsupportedEncryptType("2"),
         #"ecpay: the EncryptType of the form to sign is "2": make it 1 for SHA-256 or 0 for MD5"#
       ),
-      (.invalidCiphertextLength(7), "invalid ciphertext length: 7"),
-      (.invalidPKCS7Padding, "invalid PKCS7 padding"),
-      (.invalidBase64("line break in input"), "illegal base64 data: line break in input"),
-      (.invalidDecryptedUTF8, "decrypted payload is not UTF-8"),
-      (.invalidURLEscape("%zz"), #"invalid URL escape "%zz""#),
-      (.invalidJSON("malformed"), "malformed"),
+      (
+        .dataUnreadable(call: .getIssue, EcpayUnreadableData(stepForServerLog: .padding)),
+        "ecpay GetIssue: the Data of ECPay's answer cannot be read with the invoice keys: check that the invoice HashKey and HashIV are the merchant's own"
+      ),
+      (
+        .dataUnreadable(call: nil, EcpayUnreadableData(stepForServerLog: .padding)),
+        "ecpay: the Data cannot be read with the invoice keys: it has to be what ECPay encrypts for the merchant of these keys"
+      ),
       (
         .cryptoFailure("r"),
         "ecpay: the encryption library failed on a request that is right (r): tell https://github.com/at-least/swift-ecpay"

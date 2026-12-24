@@ -105,14 +105,20 @@ func ecpayAESEncrypt(
   return ciphertext.base64EncodedString()
 }
 
-/// Reverses `ecpayAESEncrypt` into text. The checks run in this order, and the first to fail is the one
-/// reported: base64, ciphertext length, padding, UTF-8.
+/// The step of reading invoice `Data` that failed, on its way to an `EcpayError.dataUnreadable`.
+struct UnreadableStep: Error, Equatable {
+  let step: EcpayUnreadableData.Step
+
+  init(_ step: EcpayUnreadableData.Step) { self.step = step }
+}
+
+/// Reverses `ecpayAESEncrypt` into text.
 func ecpayAESDecrypt(
   ciphertext: String, keys: EcpayInvoiceKeys
-) throws(EcpayError) -> String {
-  let decoded = try decodeStrictStandardBase64(ciphertext)
+) throws(UnreadableStep) -> String {
+  guard let decoded = decodeStrictStandardBase64(ciphertext) else { throw UnreadableStep(.base64) }
   guard !decoded.isEmpty && decoded.count % 16 == 0 else {
-    throw .invalidCiphertextLength(decoded.count)
+    throw UnreadableStep(.length)
   }
   let plainData: Data
   do {
@@ -120,24 +126,24 @@ func ecpayAESDecrypt(
     plainData = try AES._CBC.decrypt(
       decoded, using: SymmetricKey(data: Array(keys.key.utf8)), iv: ivValue, noPadding: true)
   } catch {
-    throw .cryptoFailure(String(describing: error))
+    throw UnreadableStep(.cipher)
   }
   let plain = Array(plainData)
   let padByte = plain[plain.count - 1]
   let padLen = Int(padByte)
   guard padLen >= 1 && padLen <= 16 && padLen <= plain.count else {
-    throw .invalidPKCS7Padding
+    throw UnreadableStep(.padding)
   }
   var diff: UInt8 = 0
   for byte in plain[(plain.count - padLen)...] {
     diff |= byte ^ padByte
   }
   guard diff == 0 else {
-    throw .invalidPKCS7Padding
+    throw UnreadableStep(.padding)
   }
   let unpadded = Array(plain[..<(plain.count - padLen)])
   guard isValidUTF8(unpadded) else {
-    throw .invalidDecryptedUTF8
+    throw UnreadableStep(.utf8)
   }
   return String(decoding: unpadded, as: UTF8.self)
 }
@@ -150,38 +156,45 @@ func ecpayEncryptJSONText(
 }
 
 /// Decrypts an invoice `Data` field into the JSON text it carries and that text's value.
-func ecpayDecryptJSON(
+private func readData(
   _ ciphertext: String, keys: EcpayInvoiceKeys
-) throws(EcpayError) -> (json: String, value: JSONValue) {
+) throws(UnreadableStep) -> (json: String, value: JSONValue) {
   let decrypted = try ecpayAESDecrypt(ciphertext: ciphertext, keys: keys)
-  let unescaped: String
+  let json: String
   do {
-    unescaped = try queryUnescapeStrict(decrypted)
+    json = try queryUnescapeStrict(decrypted)
   } catch {
     switch error {
-    case .invalidEscape(let escape):
-      throw .invalidURLEscape(escape)
-    case .invalidUTF8:
-      throw .invalidJSON("invalid UTF-8 in unescaped query")
+    case .invalidEscape: throw UnreadableStep(.urlEscape)
+    case .invalidUTF8: throw UnreadableStep(.utf8)
     }
   }
   do {
-    return (json: unescaped, value: try parseJSON(unescaped.utf8))
+    return (json: json, value: try parseJSON(json.utf8))
   } catch {
-    throw .invalidJSON(String(describing: error))
+    throw UnreadableStep(.json)
+  }
+}
+
+/// The JSON text that `ciphertext`, the `Data` of the answer to `call`, or of nobody's where that is nil, carries, and that
+/// text's value.
+func ecpayDecryptJSON(
+  _ ciphertext: String, of call: EcpayCall?, keys: EcpayInvoiceKeys
+) throws(EcpayError) -> (json: String, value: JSONValue) {
+  do {
+    return try readData(ciphertext, keys: keys)
+  } catch {
+    throw .dataUnreadable(call: call, EcpayUnreadableData(stepForServerLog: error.step))
   }
 }
 
 /// Standard base64 (RFC 4648) read strictly: a line break, whitespace, a byte outside the alphabet, missing
-/// padding and unused trailing bits that are not zero are each refused. Foundation's decoder accepts the last.
-func decodeStrictStandardBase64(_ text: String) throws(EcpayError) -> [UInt8] {
+/// padding and unused trailing bits that are not zero are each refused, as nil. Foundation's decoder accepts the last.
+func decodeStrictStandardBase64(_ text: String) -> [UInt8]? {
   let bytes = Array(text.utf8)
-  for byte in bytes where byte == UInt8(ascii: "\r") || byte == UInt8(ascii: "\n") {
-    throw .invalidBase64("line break in input")
-  }
   if bytes.isEmpty { return [] }
   guard bytes.count % 4 == 0 else {
-    throw .invalidBase64("length \(bytes.count) is not a multiple of 4")
+    return nil
   }
   var out: [UInt8] = []
   out.reserveCapacity((bytes.count / 4) * 3)
@@ -193,28 +206,28 @@ func decodeStrictStandardBase64(_ text: String) throws(EcpayError) -> [UInt8] {
     let b3 = bytes[i + 3]
     let isLastQuantum = (i + 4 == bytes.count)
     guard let v0 = base64Value(b0), let v1 = base64Value(b1) else {
-      throw .invalidBase64("illegal character at byte \(i)")
+      return nil
     }
     if b2 == UInt8(ascii: "=") {
       guard isLastQuantum && b3 == UInt8(ascii: "=") else {
-        throw .invalidBase64("misplaced padding at byte \(i + 2)")
+        return nil
       }
       guard (v1 & 0x0F) == 0 else {
-        throw .invalidBase64("non-zero trailing bits before ==")
+        return nil
       }
       out.append((v0 << 2) | (v1 >> 4))
     } else if b3 == UInt8(ascii: "=") {
       guard isLastQuantum, let v2 = base64Value(b2) else {
-        throw .invalidBase64("illegal padding at byte \(i + 3)")
+        return nil
       }
       guard (v2 & 0x03) == 0 else {
-        throw .invalidBase64("non-zero trailing bits before =")
+        return nil
       }
       out.append((v0 << 2) | (v1 >> 4))
       out.append(((v1 & 0x0F) << 4) | (v2 >> 2))
     } else {
       guard let v2 = base64Value(b2), let v3 = base64Value(b3) else {
-        throw .invalidBase64("illegal character at byte \(i + 2)")
+        return nil
       }
       out.append((v0 << 2) | (v1 >> 4))
       out.append(((v1 & 0x0F) << 4) | (v2 >> 2))

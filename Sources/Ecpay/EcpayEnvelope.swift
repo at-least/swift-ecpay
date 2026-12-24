@@ -19,7 +19,7 @@ func decodeEnvelope(
   guard envelope.transCode == 1 else {
     throw .transCode(call: call, code: envelope.transCode, message: envelope.transMsg)
   }
-  return try ecpayDecryptJSON(envelope.data, keys: keys).value
+  return try ecpayDecryptJSON(envelope.data, of: call, keys: keys).value
 }
 
 /// A message of ECPay's as text: a string's content, nothing for null, and any other JSON as it is written. What it says is

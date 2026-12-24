@@ -63,11 +63,10 @@ public struct EcpayInvoiceKeys: Equatable, Sendable, CustomStringConvertible,
 
   /// Decrypts the `Data` field of an invoice request or reply into the JSON text it carries.
   ///
-  /// The error says which step failed (base64, length, padding, UTF-8, JSON). A program that decrypts what an
-  /// untrusted sender chose must answer every failure the same way: told apart, the padding failure alone lets
-  /// the sender decrypt a ciphertext one guess at a time.
+  /// Whatever is wrong with `ciphertext`, the error is `.dataUnreadable` with one text, which may go to whoever sent it.
+  /// Which step failed is in its `stepForServerLog`, which may not.
   public func decryptData(_ ciphertext: String) throws(EcpayError) -> String {
-    try ecpayDecryptJSON(ciphertext, keys: self).json
+    try ecpayDecryptJSON(ciphertext, of: nil, keys: self).json
   }
 }
 

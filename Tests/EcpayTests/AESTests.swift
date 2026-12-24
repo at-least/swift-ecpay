@@ -167,73 +167,47 @@ private func rawBlock(_ block: [UInt8]) throws -> String {
   }
 
   // ecpay-rs tests/crypto.rs: test_decrypt_invalid_base64, test_decrypt_non_block_multiple_length,
-  // test_decrypt_empty_ciphertext.
-  @Test func aCiphertextOfNoWholeBlocksIsRefused() throws {
-    let sevenBytes = Data(repeating: 0, count: 7).base64EncodedString()
-    #expect(throws: EcpayError.invalidCiphertextLength(7)) {
-      try ecpayAESDecrypt(ciphertext: sevenBytes, keys: sampleInvoiceKeys())
-    }
-    #expect(throws: EcpayError.invalidCiphertextLength(0)) {
-      try ecpayAESDecrypt(ciphertext: "", keys: sampleInvoiceKeys())
-    }
-  }
-
-  // ecpay-rs tests/crypto.rs: test_raw_cbc_encrypt_round_trips_through_decrypt,
-  // test_decrypt_invalid_padding_value, test_decrypt_invalid_padding_bytes, test_decrypt_non_utf8_plaintext.
-  @Test func everyPaddingFaultIsTheSameErrorAndBytesThatAreNotUTF8AreRefused() throws {
-    let valid = Array("hello world".utf8) + [5, 5, 5, 5, 5]
+  // test_decrypt_empty_ciphertext, test_raw_cbc_encrypt_round_trips_through_decrypt, test_decrypt_invalid_padding_value,
+  // test_decrypt_invalid_padding_bytes, test_decrypt_non_utf8_plaintext, test_decrypt_data_decrypt_error,
+  // test_decrypt_data_invalid_url_escaping, test_decrypt_data_invalid_json.
+  @Test func whateverIsWrongWithDataItsErrorSaysTheSameAndOnlyTheStepForTheServersLogTellsIt()
+    throws
+  {
+    let keys = try sampleInvoiceKeys()
     #expect(
-      try ecpayAESDecrypt(ciphertext: rawBlock(valid), keys: sampleInvoiceKeys())
+      try ecpayAESDecrypt(
+        ciphertext: rawBlock(Array("hello world".utf8) + [5, 5, 5, 5, 5]), keys: keys)
         == "hello world")
-
+    func encrypted(_ plaintext: String) throws -> String {
+      try ecpayAESEncrypt(plaintext: Array(plaintext.utf8), keys: keys)
+    }
     var over = [UInt8](repeating: 0, count: 16)
     over[15] = 0x20
     var inconsistent = [UInt8](repeating: 0, count: 16)
     inconsistent[13] = 1
     inconsistent[14] = 3
     inconsistent[15] = 3
-    for block in [[UInt8](repeating: 0, count: 16), over, inconsistent] {
-      let cipher = try rawBlock(block)
-      #expect(throws: EcpayError.invalidPKCS7Padding) {
-        try ecpayAESDecrypt(ciphertext: cipher, keys: sampleInvoiceKeys())
-      }
+    let faulty: [(data: String, step: EcpayUnreadableData.Step)] = [
+      ("not!base64!!", .base64), (Data(repeating: 0, count: 7).base64EncodedString(), .length),
+      ("", .length), (try rawBlock([UInt8](repeating: 0, count: 16)), .padding),
+      (try rawBlock(over), .padding), (try rawBlock(inconsistent), .padding),
+      (try rawBlock([UInt8](repeating: 0xFF, count: 15) + [1]), .utf8),
+      (try encrypted("%zz"), .urlEscape), (try encrypted("%ff"), .utf8),
+      (try encrypted("not-json"), .json),
+    ]
+    var said: Set<String> = []
+    for (data, step) in faulty {
+      let error = try #require(throws: EcpayError.self) { try keys.decryptData(data) }
+      #expect(error == unreadable(nil, step), "\(data)")
+      var dumped = ""
+      dump(error, to: &dumped)
+      said.insert(
+        [
+          error.description, String(reflecting: error), dumped, "\((error as any Error))",
+          error.localizedDescription,
+        ].joined(separator: "\n"))
     }
-
-    let notUTF8 = try rawBlock([UInt8](repeating: 0xFF, count: 15) + [1])
-    #expect(throws: EcpayError.invalidDecryptedUTF8) {
-      try ecpayAESDecrypt(ciphertext: notUTF8, keys: sampleInvoiceKeys())
-    }
-    #expect(EcpayError.invalidDecryptedUTF8.description == "decrypted payload is not UTF-8")
-  }
-
-  // ecpay-rs tests/crypto.rs: test_decrypt_data_decrypt_error, test_decrypt_data_invalid_url_escaping,
-  // test_decrypt_data_invalid_json.
-  @Test func aPayloadThatDecryptsToSomethingElseThanJSONIsRefused() throws {
-    let keys = try sampleInvoiceKeys()
-    #expect(throws: EcpayError.invalidBase64("illegal character at byte 2")) {
-      try keys.decryptData("not!base64!!")
-    }
-    let brokenEscape = try ecpayAESEncrypt(
-      plaintext: Array("%zz".utf8), keys: sampleInvoiceKeys())
-    #expect(throws: EcpayError.invalidURLEscape("%zz")) {
-      try keys.decryptData(brokenEscape)
-    }
-    #expect(EcpayError.invalidURLEscape("%zz").description == #"invalid URL escape "%zz""#)
-    let notUTF8 = try ecpayAESEncrypt(plaintext: Array("%ff".utf8), keys: sampleInvoiceKeys())
-    #expect(throws: EcpayError.invalidJSON("invalid UTF-8 in unescaped query")) {
-      try keys.decryptData(notUTF8)
-    }
-    let notJSON = try ecpayAESEncrypt(
-      plaintext: Array("not-json".utf8), keys: sampleInvoiceKeys())
-    #expect(throws: EcpayError.invalidJSON("malformed")) {
-      try keys.decryptData(notJSON)
-    }
-    let wrongKey = try ecpayAESEncrypt(
-      plaintext: Array(#"{"RtnCode":1}"#.utf8),
-      keys: EcpayInvoiceKeys(key: "0000000000000000", iv: "B123456789012345"))
-    #expect(throws: EcpayError.self) {
-      try keys.decryptData(wrongKey)
-    }
+    #expect(said.count == 1, "\(said)")
   }
 
   @Test func base64IsReadStrictly() throws {
@@ -245,21 +219,14 @@ private func rawBlock(_ block: [UInt8]) throws -> String {
     let position = try #require(alphabet.firstIndex(of: good[beforePadding]))
     let trailingBit = String(good[..<beforePadding]) + String(alphabet[position ^ 1]) + "=="
     let split = good.index(good.startIndex, offsetBy: 10)
-    #expect(throws: EcpayError.invalidBase64("non-zero trailing bits before ==")) {
-      try decodeStrictStandardBase64(trailingBit)
-    }
-    #expect(throws: EcpayError.invalidBase64("line break in input")) {
-      try decodeStrictStandardBase64(String(good[..<split]) + "\r\n" + String(good[split...]))
-    }
-    #expect(throws: EcpayError.invalidBase64("length 3 is not a multiple of 4")) {
-      try decodeStrictStandardBase64("QUJ")
-    }
-    #expect(throws: EcpayError.invalidBase64("misplaced padding at byte 2")) {
-      try decodeStrictStandardBase64("QQ==QUJD")
-    }
-    #expect(try decodeStrictStandardBase64("QUJD") == Array("ABC".utf8))
-    #expect(try decodeStrictStandardBase64("QUI=") == Array("AB".utf8))
-    #expect(try decodeStrictStandardBase64("QQ==") == Array("A".utf8))
-    #expect(try decodeStrictStandardBase64("") == [])
+    #expect(decodeStrictStandardBase64(trailingBit) == nil)
+    #expect(
+      decodeStrictStandardBase64(String(good[..<split]) + "\r\n" + String(good[split...])) == nil)
+    #expect(decodeStrictStandardBase64("QUJ") == nil)
+    #expect(decodeStrictStandardBase64("QQ==QUJD") == nil)
+    #expect(decodeStrictStandardBase64("QUJD") == Array("ABC".utf8))
+    #expect(decodeStrictStandardBase64("QUI=") == Array("AB".utf8))
+    #expect(decodeStrictStandardBase64("QQ==") == Array("A".utf8))
+    #expect(decodeStrictStandardBase64("") == [])
   }
 }

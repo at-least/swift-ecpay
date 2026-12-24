@@ -233,10 +233,10 @@ struct TextComparison: Sendable, CustomTestStringConvertible {
       { .transCode(call: .issue, code: 1, message: $0) },
       { .notAnEnvelope(call: .issue, body: $0) },
       { .replyForAnotherTrade(asked: $0, answered: "") },
-      { .replyForAnotherTrade(asked: "", answered: $0) }, { .invalidBase64($0) },
+      { .replyForAnotherTrade(asked: "", answered: $0) },
       { .callbackRepeatsField(name: $0) }, { .unsupportedEncryptType($0) },
       { .callbackNotSigned(merchantID: $0, hasCheckMacValue: true) },
-      { .invalidURLEscape($0) }, { .invalidJSON($0) },
+
       { .unexpectedReply(call: .issue, reason: $0) },
       { .cryptoFailure($0) }, { .bodyReadFailed(call: .issue, $0) },
       { .transportUnreachable(call: .issue, $0) },
@@ -263,8 +263,9 @@ struct TextComparison: Sendable, CustomTestStringConvertible {
           .bodyReadFailed(call: .invalid, composed),
           .transportUnreachable(call: .invalid, composed),
           .callbackNotSigned(merchantID: composed, hasCheckMacValue: false),
-          .invalidCiphertextLength(1), .invalidCiphertextLength(2), .invalidPKCS7Padding,
-          .invalidDecryptedUTF8,
+          .dataUnreadable(call: nil, EcpayUnreadableData(stepForServerLog: .padding)),
+          .dataUnreadable(call: .issue, EcpayUnreadableData(stepForServerLog: .padding)),
+          .dataUnreadable(call: nil, EcpayUnreadableData(stepForServerLog: .json)),
         ]) == [])
   }
 
