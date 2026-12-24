@@ -47,14 +47,19 @@ public enum EcpayInvoiceNamedInReply: Equatable, Sendable {
   /// Of `issueInvoice` it is the invoice that ECPay says it issued. Its answer names no `RelateNumber`, so that the
   /// `RtnCode` of 1 and the number are all there is to know it by.
   ///
-  /// Of `lookUpInvoice` it is the invoice that was found, which may be voided: a voided one is found as any other, and its
-  /// `iisInvalidStatus` is not in the error.
+  /// Of `lookUpInvoice` it is the invoice that was found. It may be voided (作廢), which `iisInvalidStatus` says, or cancelled
+  /// (註銷), which `iisIssueStatus` says: such an invoice is found as any other, and the error has neither of the two. Before
+  /// a program relies on the invoice it looks it up again, and where that fails the same way, somebody looks in ECPay's
+  /// merchant console.
   ///
   /// `voidInvoice` never throws it.
   case theOneTheCallWasAbout(invoiceNo: String)
   /// It is not known that the number is of the invoice of the call: the `RtnCode` could not be read, or it is the 2 that a
   /// look-up is answered with where there is no invoice, or what the look-up named the invoice by could not be read. Take
   /// no number from it.
+  ///
+  /// This is so too where the number is the very one that the call gave: without a `RtnCode` that was read as 1, the answer
+  /// does not say that anything was done or found.
   case notKnownToBeTheOneTheCallWasAbout(invoiceNo: String)
 
   public static func == (a: Self, b: Self) -> Bool {

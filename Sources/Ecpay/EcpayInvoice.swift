@@ -650,8 +650,7 @@ private struct ReplyMembers {
   /// The number of the invoice that the answer names, nil where it names none.
   let invoiceNo: String?
   /// Whether the answer is known to be about the invoice of the call. The decoder of `Issue` sets it once it has read the
-  /// `RtnCode` as 1, and that of `GetIssue` once it has also read that what the call named the invoice by is the same. That
-  /// of `Invalid` never does, and says why.
+  /// `RtnCode` as 1, and that of `GetIssue` once it has also read that what the call named the invoice by is the same.
   var isAboutTheInvoiceOfTheCall: Bool
   /// What stands before a member's name in an error: nothing, or the item it is a member of.
   let owner: String

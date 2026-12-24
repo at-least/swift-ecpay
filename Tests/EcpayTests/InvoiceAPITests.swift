@@ -352,7 +352,8 @@ import Testing
 }
 
 @Suite struct InvoiceReplyTests {
-  /// What each of the three calls throws when ECPay answers `body` with `status`, nil for one that takes it.
+  /// What each of the three calls throws when ECPay answers `body` with `status`, nil for one that takes it: an `Issue` of
+  /// the RelateNumber o1, an `Invalid` of the invoice AB12345678 and a `GetIssue` of o1.
   private func errors(answering body: String, status: Int = 200) async throws -> [EcpayError?] {
     func error<Output>(of call: () async throws(EcpayError) -> Output) async -> EcpayError? {
       do {
@@ -368,7 +369,8 @@ import Testing
         try await client.issueInvoice(blankIssueInput(), now: fixedNow)
       }
       let invalid = await error { () async throws(EcpayError) in
-        try await client.voidInvoice(blankVoidInput(), now: fixedNow)
+        try await client.voidInvoice(
+          blankVoidInput { $0.invoiceNo = "AB12345678" }, now: fixedNow)
       }
       let lookUpInvoice = await error { () async throws(EcpayError) in
         try await client.lookUpInvoice(.relateNumber("o1"), now: fixedNow)
@@ -547,11 +549,14 @@ import Testing
 
   @Test func anAnswerWithNoRtnCodeIsAnErrorOfEachCallAndNeverTheCode0() async throws {
     let missing = "RtnCode is missing, where a whole number was wanted"
-    #expect(
-      try await errors(answering: encryptedEnvelope(json: #"{"RtnMsg":"m"}"#))
-        == [EcpayCall.issue, .invalid, .getIssue].map {
-          .unexpectedReply(call: $0, reason: missing, invoice: nil)
-        })
+    // an empty number names no invoice, as no number does
+    for json in [#"{"RtnMsg":"m"}"#, #"{"InvoiceNo":"","IIS_Number":""}"#] {
+      #expect(
+        try await errors(answering: encryptedEnvelope(json: json))
+          == [EcpayCall.issue, .invalid, .getIssue].map {
+            .unexpectedReply(call: $0, reason: missing, invoice: nil)
+          }, "\(json)")
+    }
     #expect(
       try await errors(answering: encryptedEnvelope(json: #"{"RtnCode":null,"RtnMsg":"m"}"#))
         == [EcpayCall.issue, .invalid, .getIssue].map {
@@ -608,6 +613,11 @@ import Testing
           byNumber,
           #"{"RtnCode":2,"IIS_Relate_Number":"o1","IIS_Number":"AB12345678","Items":"x"}"#,
           itemsIsAString, notKnown
+        ),
+        (
+          byRelateNumber,
+          #"{"RtnCode":2,"IIS_Number":"AB12345678","Items":[{"ItemPrice":"5"}]}"#,
+          priceIsAString, notKnown
         ),
         // the RelateNumber says whose invoice it is where the call named it by that, and is a later member where it did not
         (
