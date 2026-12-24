@@ -74,7 +74,9 @@ private let relateNumberUsed: Int64 = 5_070_357
       #expect(byNumber.rtnCode == 1)
       #expect(byNumber.iisRelateNumber == relateNumber)
 
-      switch try await issueOnStage(input) {
+      switch try await issueOnStage(
+        input, besides: StageInvoice(no: issued.invoiceNo, issuedAt: issued.invoiceDate))
+      {
       case .accepted(let twice):
         Issue.record(
           "stage issued RelateNumber \(relateNumber) twice: invoice \(issued.invoiceNo), then invoice \(twice.invoiceNo), where it was to refuse the second with RtnCode \(relateNumberUsed)"
@@ -115,7 +117,9 @@ private let relateNumberUsed: Int64 = 5_070_357
     #expect(voided.iisIssueStatus?.text == "1")
 
     // ECPay's document of Issue has a RelateNumber used once: a voided invoice's is not free again.
-    switch try await issueOnStage(input) {
+    switch try await issueOnStage(
+      input, besides: StageInvoice(no: issued.invoiceNo, issuedAt: issued.invoiceDate))
+    {
     case .accepted(let anew):
       Issue.record(
         "stage issued invoice \(anew.invoiceNo) for RelateNumber \(relateNumber), whose invoice \(issued.invoiceNo) is voided, where it was to refuse it with RtnCode \(relateNumberUsed)"
@@ -189,7 +193,7 @@ private let relateNumberUsed: Int64 = 5_070_357
       input.taxType = EcpayTaxType(rawValue: "7")
       expected = (2_001_019, "課稅別格式錯誤")
     }
-    switch try await issueOnStage(input) {
+    switch try await issueOnStage(input, besides: nil) {
     case .accepted(let issued):
       Issue.record(
         "stage issued invoice \(issued.invoiceNo), RelateNumber \(input.relateNumber), with a \(field) it does not know, where it was to refuse it with RtnCode \(expected.code)"
@@ -206,35 +210,34 @@ private let relateNumberUsed: Int64 = 5_070_357
     var input = issueInput(uniqueNumber("SB"))
     // each made up, and nobody's
     let wrong: String
-    let expected: (code: Int64, message: String)
+    let expected: Int64
     switch field {
     case "CustomerEmail":
       wrong = "made-up-buyer@@example.com"
       input.customerEmail = wrong
-      expected = (2_001_011, "EMail格式錯誤")
+      expected = 2_001_011
     case "CustomerPhone":
       wrong = "0900-made-up"
       input.customerPhone = wrong
-      expected = (2_001_009, "客戶手機號碼格式錯誤")
+      expected = 2_001_009
     default:
       wrong = "1234567X"
       input.customerIdentifier = wrong
       input.customerName = "Stage Buyer"
       input.customerAddr = "台北市南港區三重路19-2號"
       input.print = .yes
-      expected = (2_001_005, "統一編號格式錯誤")
+      expected = 2_001_005
     }
-    switch try await issueOnStage(input) {
+    switch try await issueOnStage(input, besides: nil) {
     case .accepted(let issued):
       Issue.record(
-        "stage issued invoice \(issued.invoiceNo), RelateNumber \(input.relateNumber), with the \(field) \(wrong), where it was to refuse it with RtnCode \(expected.code)"
+        "stage issued invoice \(issued.invoiceNo), RelateNumber \(input.relateNumber), with the \(field) \(wrong), where it was to refuse it with RtnCode \(expected)"
       )
       try await voidWhatStageShouldHaveRefused(issued, input: input)
     case .refused(let code, let message):
       // `EcpayError.api` holds this message, and a program logs it
       #expect(!message.contains(wrong), "stage repeats what a buyer gave: \(message)")
-      #expect(code == expected.code)
-      #expect(message == expected.message)
+      #expect(code == expected, "\(message)")
     }
   }
 

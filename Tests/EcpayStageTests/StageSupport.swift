@@ -124,20 +124,23 @@ func stageEnvelope(action: String, payload: String, timestamp: Date) async throw
   return body
 }
 
-/// The clean-up after an invoice's test failed, so that ECPay's stage may still hold the invoice: a person has to void it.
+/// ECPay's stage may hold an invoice that no test voided: a person has to void it.
 struct StageInvoiceMayStand: Error, CustomStringConvertible {
   var relateNumber: String
-  /// The invoice, nil where the answer that names it never came.
+  /// The invoice, nil where no answer told of it; one whose answer left its number out is looked up by hand too.
   var invoice: StageInvoice?
+  /// An invoice of the same RelateNumber that is not the one meant, as its own test voids it.
+  var known: StageInvoice?
   /// What was thrown before the clean-up, nil where nothing was.
   var failure: (any Error)?
-  /// What the look-up or the void of the clean-up failed with.
+  /// Why the clean-up did not void it.
   var cleanUp: any Error
 
   var description: String {
+    let other = known.map { ", unless it is invoice \($0.no), which its own test voids" } ?? ""
     let byHand =
-      invoice.map { "void invoice \($0.no) of \($0.day) with invalid" }
-      ?? "look it up with getIssue(.relateNumber(\"\(relateNumber)\")) and void what that finds with invalid"
+      invoice.flatMap { $0.no.isEmpty ? nil : "void invoice \($0.no) of \($0.day) with invalid" }
+      ?? "look it up with getIssue(.relateNumber(\"\(relateNumber)\")) and void what that finds with invalid\(other)"
     let before =
       failure.map { "Before the clean-up the test had thrown: \($0)" }
       ?? "Nothing was thrown before the clean-up; an expectation that failed is reported on its own."
@@ -162,17 +165,17 @@ struct StageInvoice {
   }
 }
 
-/// `Issue` got no answer, and a look-up right after it finds no invoice.
+/// `Issue` failed otherwise than by ECPay's refusal, and the look-up right after it finds no invoice it may have issued.
 struct StageInvoiceNotFoundYet: Error, CustomStringConvertible {
   var description: String {
-    "a look-up right after the Issue that got no answer finds no invoice, and ECPay may issue it still: look again later"
+    "a look-up right after the Issue that failed does not find what it may have issued, and ECPay may issue it still: look again later"
   }
 }
 
-/// What `result` holds, once `cleanUp` has seen to it that `invoice`, or any with `relateNumber` where it is nil, does
-/// not stand. A clean-up that fails throws `StageInvoiceMayStand`, which holds what `result` failed with too.
+/// What `result` holds, once `cleanUp` has seen to it that `invoice` does not stand. A clean-up that fails throws
+/// `StageInvoiceMayStand`, which holds what `result` failed with too.
 func afterCleanUp<Value>(
-  _ result: Result<Value, any Error>, relateNumber: String, invoice: StageInvoice?,
+  _ result: Result<Value, any Error>, relateNumber: String, invoice: StageInvoice,
   _ cleanUp: () async throws -> Void
 ) async throws -> Value {
   do {
@@ -186,31 +189,54 @@ func afterCleanUp<Value>(
   return try result.get()
 }
 
-/// Issues `input` on stage. When the call fails otherwise than by ECPay's refusal, ECPay may have issued and
-/// the answer been lost: the invoice is then looked up by its RelateNumber and voided before the error goes on.
-func issueOnStage(_ input: IssueInvoiceInput) async throws -> StageAnswer<IssueInvoiceOutput> {
+/// Issues `input` on stage, as `issuedOrVoided` says. `known` is an invoice that `input`'s RelateNumber has already.
+func issueOnStage(
+  _ input: IssueInvoiceInput, besides known: StageInvoice?
+) async throws -> StageAnswer<IssueInvoiceOutput> {
   let client = try stageInvoiceClient.get()
+  return try await issuedOrVoided(relateNumber: input.relateNumber, besides: known) {
+    () async throws(EcpayError) in
+    try await client.issue(input, now: Date())
+  } lookUp: {
+    try await stage { () async throws(EcpayError) in
+      try await client.getIssue(.relateNumber(input.relateNumber), now: Date())
+    }
+  } void: { invoice in
+    try await voidStageInvoice(invoice)
+  }
+}
+
+/// What `issue` answers. Whatever it throws but ECPay's refusal, a RtnCode ECPay sent, ECPay may have issued the invoice: `lookUp` then looks
+/// for it by its RelateNumber, `void` voids the one it finds, and the error goes on. Where that voids nothing, or finds
+/// `known` alone, which is not what this call issued, `StageInvoiceMayStand` is thrown.
+func issuedOrVoided(
+  relateNumber: String, besides known: StageInvoice?,
+  issue: () async throws(EcpayError) -> IssueInvoiceOutput,
+  lookUp: () async throws -> GetIssueInvoiceOutput, void: (StageInvoice) async throws -> Void
+) async throws -> StageAnswer<IssueInvoiceOutput> {
   do {
-    return try await stageAnswer { () async throws(EcpayError) in
-      try await client.issue(input, now: Date())
-    }
+    let answer = try await stageAnswer(issue)
+    // the package reads an answer without a RtnCode as RtnCode 0, which refuses nothing
+    if case .refused(0, let message) = answer { throw EcpayError.api(code: 0, message: message) }
+    return answer
   } catch {
-    let gotNoAnswer = error is StageUnreachable
-    return try await afterCleanUp(
-      .failure(error), relateNumber: input.relateNumber, invoice: nil
-    ) {
-      let found = try await stage { () async throws(EcpayError) in
-        try await client.getIssue(.relateNumber(input.relateNumber), now: Date())
+    let failure = error
+    var found: StageInvoice?
+    do {
+      let answer = try await lookUp()
+      switch answer.rtnCode {
+      case 1 where answer.iisNumber != known?.no:
+        let invoice = StageInvoice(no: answer.iisNumber, issuedAt: answer.iisCreateDate)
+        found = invoice
+        try await void(invoice)
+      case 1, noSuchInvoice: throw StageInvoiceNotFoundYet()
+      default: throw EcpayError.api(code: answer.rtnCode, message: answer.rtnMsg)
       }
-      switch found.rtnCode {
-      case 1:
-        try await voidStageInvoice(StageInvoice(no: found.iisNumber, issuedAt: found.iisCreateDate))
-      case noSuchInvoice:
-        if gotNoAnswer { throw StageInvoiceNotFoundYet() }
-      default:
-        throw EcpayError.api(code: found.rtnCode, message: found.rtnMsg)
-      }
+    } catch {
+      throw StageInvoiceMayStand(
+        relateNumber: relateNumber, invoice: found, known: known, failure: failure, cleanUp: error)
     }
+    throw failure
   }
 }
 
@@ -220,7 +246,7 @@ func issueOnStage(_ input: IssueInvoiceInput) async throws -> StageAnswer<IssueI
 func withStageInvoice(
   _ input: IssueInvoiceInput, _ body: (IssueInvoiceOutput) async throws -> Void
 ) async throws -> IssueInvoiceOutput {
-  let issued = try await issueOnStage(input).accepted()
+  let issued = try await issueOnStage(input, besides: nil).accepted()
   let result: Result<IssueInvoiceOutput, any Error>
   do {
     try await body(issued)

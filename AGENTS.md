@@ -63,10 +63,13 @@ form body's order. `EcpayError`'s descriptions are read by the programs that log
   target.
 - Each test is named for what ECPay's own backend confirms (its signature equals ours, it reads back the bytes
   we encrypted, the code and message it refuses with). A fact stage showed that differs from ECPay's documents is
-  written where the code relies on it. `StageCleanUpTests` alone sends nothing: it tests the clean-up's errors.
+  written where the code relies on it. `StageCleanUpTests` alone sends nothing: it tests from values what
+  becomes of an invoice after a failure.
 - A run sends about forty requests, one after another. Every invoice a test issues it voids, also when the test
-  fails; a new test keeps both, and issues with `withStageInvoice`. A void or a look-up that fails throws
-  `StageInvoiceMayStand`, which names the invoice a person is to void by hand.
+  fails; a new test keeps both, and issues with `withStageInvoice`, or with `issueOnStage` where ECPay is to refuse:
+  `besides` is then the invoice the RelateNumber has already. Where an invoice may stand all the same,
+  `StageInvoiceMayStand` is thrown: it names the RelateNumber, and the invoice where an answer told its number, for a
+  person to void by hand.
 - A test that has to hold on a Mac too issues nothing and stands in `StageCertificateTests`, which the gate runs there.
 - A mutation of the transport, the proxy rule or the HTTPS rule is never run against the stage tests: its
   failure mode is a request sent where it must not go.
