@@ -158,7 +158,6 @@ func invoicePaidTrade(clients: EcpayClients, tradeNo: String) async throws -> St
       invType: .general,
       vat: .taxIncluded),
     now: Date())
-  guard !issued.invoiceNo.isEmpty else { throw InvoicingError.invoiceHasNoNumber(tradeNo: tradeNo) }
   return issued.invoiceNo
 }
 // README example end
@@ -380,12 +379,13 @@ private let serverEnvironment = deadProxyEnvironment.merging([
   @Test func theExampleTakesAnEmptyInvoiceNumberForNoNumber() async throws {
     let found = try await invoicing(
       found: #"{"RtnCode":1,"IIS_Issue_Status":"1","IIS_Invalid_Status":"0"}"#)
+    #expect(throws: InvoicingError.invoiceHasNoNumber(tradeNo: "order0001")) {
+      try found.result.get()
+    }
     let issued = try await invoicing(issued: #"{"RtnCode":1}"#)
     #expect(issued.asked == ["QueryTradeInfo", "GetIssue", "Issue"])
-    for unnumbered in [found, issued] {
-      #expect(throws: InvoicingError.invoiceHasNoNumber(tradeNo: "order0001")) {
-        try unnumbered.result.get()
-      }
+    #expect(throws: EcpayError.issuedWithoutNumber(relateNumber: "order0001")) {
+      try issued.result.get()
     }
   }
 

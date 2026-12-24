@@ -303,8 +303,17 @@ import Testing
         #"ecpay GetIssue: the answer is no envelope of ECPay's, which is a JSON object with a TransCode, but "b": look to what answers at the base URL and to the proxy"#
       ),
       (
-        .unexpectedReply(call: .getIssue, reason: "RtnMsg is an array"),
-        "ecpay GetIssue: in the Data of ECPay's answer RtnMsg is an array: ECPay's document says otherwise, so tell https://github.com/at-least/swift-ecpay"
+        .unexpectedReply(call: .getIssue, reason: "Items is a string", invoiceNo: nil),
+        "ecpay GetIssue: in the Data of ECPay's answer Items is a string: ECPay's document says otherwise, so tell https://github.com/at-least/swift-ecpay"
+      ),
+      (
+        .unexpectedReply(
+          call: .issue, reason: "InvoiceDate is a number", invoiceNo: "AB12345678\n"),
+        #"ecpay Issue: in the Data of ECPay's answer, which names invoice "AB12345678\n", InvoiceDate is a number: ECPay's document says otherwise, so tell https://github.com/at-least/swift-ecpay"#
+      ),
+      (
+        .issuedWithoutNumber(relateNumber: "o1"),
+        #"ecpay Issue: ECPay says that it issued the invoice of RelateNumber "o1" and names no InvoiceNo: look it up with lookUpInvoice(.relateNumber(_:)) before you send again"#
       ),
       (
         .replyNotSigned(merchantID: "2000132", hasCheckMacValue: true),

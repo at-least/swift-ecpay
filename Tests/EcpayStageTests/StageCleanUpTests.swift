@@ -97,8 +97,8 @@ import Testing
     .responseTooLarge(call: .issue, declaredLength: nil),
     .notAnEnvelope(call: .issue, body: "<html>"),
     .dataUnreadable(call: .issue, EcpayUnreadableData(stepForServerLog: .padding)),
-    // an answer that has no RtnCode
-    .api(call: .issue, code: 0, message: ""),
+    .unexpectedReply(call: .issue, reason: "RtnCode is missing", invoiceNo: nil),
+    .issuedWithoutNumber(relateNumber: "SE1"),
   ]
 
   @Test(arguments: maybeIssued)

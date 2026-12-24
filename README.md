@@ -214,7 +214,6 @@ func invoicePaidTrade(clients: EcpayClients, tradeNo: String) async throws -> St
       invType: .general,
       vat: .taxIncluded),
     now: Date())
-  guard !issued.invoiceNo.isEmpty else { throw InvoicingError.invoiceHasNoNumber(tradeNo: tradeNo) }
   return issued.invoiceNo
 }
 ```

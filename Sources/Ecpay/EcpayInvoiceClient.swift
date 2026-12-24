@@ -45,11 +45,7 @@ public struct EcpayInvoiceClient: Sendable, CustomStringConvertible, CustomDebug
     }
     let payload = try input.wireJSON(merchantID: merchantID)
     let reply = try await callInvoiceAPI(.issue, payload: payload, now: now)
-    let output = try decodeIssueInvoiceOutput(reply)
-    guard output.rtnCode == 1 else {
-      throw .api(call: .issue, code: output.rtnCode, message: output.rtnMsg)
-    }
-    return output
+    return try decodeIssueInvoiceOutput(reply, relateNumber: input.relateNumber)
   }
 
   /// Voids a B2C invoice by ECPay's `Invalid` (作廢發票), sending `now` as the request's `Timestamp`. A `RtnCode` other than 1 throws `.api`.
@@ -59,11 +55,7 @@ public struct EcpayInvoiceClient: Sendable, CustomStringConvertible, CustomDebug
   ) async throws(EcpayError) -> EcpayVoidInvoiceOutput {
     let payload = input.wireJSON(merchantID: merchantID)
     let reply = try await callInvoiceAPI(.invalid, payload: payload, now: now)
-    let output = try decodeVoidInvoiceOutput(reply)
-    guard output.rtnCode == 1 else {
-      throw .api(call: .invalid, code: output.rtnCode, message: output.rtnMsg)
-    }
-    return output
+    return try decodeVoidInvoiceOutput(reply)
   }
 
   /// Looks a B2C invoice up by ECPay's `GetIssue` (查詢發票), sending `now` as the request's `Timestamp`. The reply's `RtnCode` is returned, not checked: "no such invoice" (2) is

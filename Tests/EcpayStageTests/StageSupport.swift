@@ -247,12 +247,7 @@ func issuedOrVoided(
   lookUp: () async throws -> EcpayLookUpInvoiceOutput, void: (StageInvoice) async throws -> Void
 ) async throws -> StageAnswer<EcpayIssueInvoiceOutput> {
   do {
-    let answer = try await stageAnswer(issue)
-    // the package reads an answer without a RtnCode as RtnCode 0, which refuses nothing
-    if case .refused(let call, 0, let message) = answer {
-      throw EcpayError.api(call: call, code: 0, message: message)
-    }
-    return answer
+    return try await stageAnswer(issue)
   } catch {
     let failure = error
     if cannotHaveIssued(failure) { throw failure }

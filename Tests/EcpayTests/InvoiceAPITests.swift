@@ -171,9 +171,8 @@ import Testing
       }
     }
     let lowercase = try await lookUpInvoice(
-      .object([.init("rtncode", .int(1)), .init("iis_number", .string("X"))]))
-    #expect(lowercase.rtnCode == 0)
-    #expect(lowercase.iisNumber == "")
+      .object([.init("RtnCode", .int(2)), .init("rtnmsg", .string("X"))]))
+    #expect(lowercase.rtnMsg == "")
 
     let nulls = try await lookUpInvoice(
       .object([.init("RtnCode", .int(1)), .init("IIS_Number", .null), .init("Items", .null)]))
@@ -181,35 +180,39 @@ import Testing
     #expect(nulls.iisNumber == "")
     #expect(nulls.items == nil)
 
-    let refusals: [(JSONValue, String)] = [
+    let refusals: [(json: String, reason: String, invoiceNo: String?)] = [
+      (#"{"rtncode":1}"#, "RtnCode is missing, where a whole number was wanted", nil),
+      (#"{"RtnCode":null}"#, "RtnCode is null, where a whole number was wanted", nil),
+      (#"{"RtnCode":"1"}"#, "RtnCode is a string, where a whole number was wanted", nil),
       (
-        .object([.init("RtnCode", .string("1"))]),
-        "RtnCode is a string, where a whole number or null was wanted"
+        #"{"RtnCode":1.5}"#,
+        "RtnCode is a number that is no whole one, where a whole number was wanted", nil
       ),
       (
-        .object([.init("RtnCode", .number(JSONNumber(unchecked: "1.5")))]),
-        "RtnCode is a number that is no whole one, where a whole number or null was wanted"
+        #"{"RtnCode":1,"IIS_Number":"AB12345678","Items":"x"}"#,
+        "Items is a string, where an array or null was wanted", "AB12345678"
       ),
       (
-        .object([.init("RtnMsg", .int(1))]), "RtnMsg is a number, where a string or null was wanted"
+        #"{"RtnCode":1,"IIS_Number":"AB12345678","Items":[1]}"#,
+        "item 1 of Items is a number, where an object was wanted", "AB12345678"
       ),
       (
-        .object([.init("Items", .string("x"))]),
-        "Items is a string, where an array or null was wanted"
+        #"{"RtnCode":1,"IIS_Number":"AB12345678","Items":[{},{"ItemPrice":"5"}]}"#,
+        "ItemPrice of item 2 of Items is a string, where a finite number or null was wanted",
+        "AB12345678"
       ),
       (
-        .object([.init("Items", .array([.int(1)]))]),
-        "item 1 of Items is a number, where an object was wanted"
+        #"{"RtnCode":1,"IIS_Number":5}"#,
+        "IIS_Number is a number, where a string or null was wanted",
+        nil
       ),
-      (
-        .object([.init("Items", .array([.object([.init("ItemPrice", .string("5"))])]))]),
-        "ItemPrice of item 1 of Items is a string, where a finite number or null was wanted"
-      ),
-      (.array([]), "it is an array, where an object was wanted"),
+      ("[]", "it is an array, where an object was wanted", nil),
     ]
-    for (payload, reason) in refusals {
-      await #expect(throws: EcpayError.unexpectedReply(call: .getIssue, reason: reason)) {
-        try await lookUpInvoice(payload)
+    for (json, reason, invoiceNo) in refusals {
+      await #expect(
+        throws: EcpayError.unexpectedReply(call: .getIssue, reason: reason, invoiceNo: invoiceNo)
+      ) {
+        try await lookUpInvoice(parseJSON(json.utf8))
       }
     }
   }
@@ -449,27 +452,84 @@ import Testing
   }
 
   // ecpay-rs tests/ecpay.rs: test_response_decode_null_fields_are_zero_values.
-  @Test func aNullFieldOfAnIssueOrInvalidReplyIsReadAsEmpty() async throws {
+  @Test func aNullFieldOfAnIssueOrInvalidReplyIsReadAsEmptyAndAMessageOfAnyKindAsText() async throws
+  {
     let nulls = try encryptedEnvelope(
       json:
-        #"{"RtnCode":1,"RtnMsg":null,"InvoiceNo":null,"InvoiceDate":null,"RandomNumber":null}"#)
+        #"{"RtnCode":1,"RtnMsg":null,"InvoiceNo":"AB12345678","InvoiceDate":null,"RandomNumber":null}"#
+    )
     try await withFakeECPay(answering: FakeAnswer(body: nulls)) { fake in
-      let client = try invoiceClient(fake.origin)
+      let issued = try await invoiceClient(fake.origin).issueInvoice(
+        blankIssueInput(), now: fixedNow)
       #expect(
-        try await client.issueInvoice(blankIssueInput(), now: fixedNow)
-          == blankIssueOutput { $0.rtnCode = 1 })
-      #expect(
-        try await client.voidInvoice(blankVoidInput(), now: fixedNow)
-          == blankVoidOutput { $0.rtnCode = 1 })
+        issued
+          == blankIssueOutput {
+            $0.rtnCode = 1
+            $0.invoiceNo = "AB12345678"
+          })
     }
-    let nullCode = try encryptedEnvelope(json: #"{"RtnCode":null,"RtnMsg":"m"}"#)
-    try await withFakeECPay(answering: FakeAnswer(body: nullCode)) { fake in
-      let client = try invoiceClient(fake.origin)
-      await #expect(throws: EcpayError.api(call: .issue, code: 0, message: "m")) {
-        try await client.issueInvoice(blankIssueInput(), now: fixedNow)
-      }
-      await #expect(throws: EcpayError.api(call: .invalid, code: 0, message: "m")) {
-        try await client.voidInvoice(blankVoidInput(), now: fixedNow)
+    let unnamed = try encryptedEnvelope(json: #"{"RtnCode":1,"RtnMsg":{"a":1},"InvoiceNo":null}"#)
+    try await withFakeECPay(answering: FakeAnswer(body: unnamed)) { fake in
+      let voided = try await invoiceClient(fake.origin).voidInvoice(
+        blankVoidInput(), now: fixedNow)
+      #expect(
+        voided
+          == blankVoidOutput {
+            $0.rtnCode = 1
+            $0.rtnMsg = #"{"a":1}"#
+          })
+    }
+    #expect(
+      try await errors(
+        answering: encryptedEnvelope(json: #"{"RtnCode":7,"RtnMsg":5,"InvoiceNo":5}"#)
+      )
+      .prefix(2) == [
+        .api(call: .issue, code: 7, message: "5"), .api(call: .invalid, code: 7, message: "5"),
+      ])
+  }
+
+  @Test func anAnswerWithNoRtnCodeIsAnErrorOfEachCallAndNeverTheCode0() async throws {
+    let missing = "RtnCode is missing, where a whole number was wanted"
+    #expect(
+      try await errors(answering: encryptedEnvelope(json: #"{"RtnMsg":"m"}"#))
+        == [EcpayCall.issue, .invalid, .getIssue].map {
+          .unexpectedReply(call: $0, reason: missing, invoiceNo: nil)
+        })
+    #expect(
+      try await errors(
+        answering: encryptedEnvelope(
+          json: #"{"InvoiceNo":"AB12345678","IIS_Number":"AB12345678"}"#))
+        == [EcpayCall.issue, .invalid, .getIssue].map {
+          .unexpectedReply(call: $0, reason: missing, invoiceNo: "AB12345678")
+        })
+    #expect(
+      try await errors(answering: encryptedEnvelope(json: #"{"RtnCode":null,"RtnMsg":"m"}"#))
+        == [EcpayCall.issue, .invalid, .getIssue].map {
+          .unexpectedReply(
+            call: $0, reason: "RtnCode is null, where a whole number was wanted", invoiceNo: nil)
+        })
+  }
+
+  @Test func anIssuedInvoicesNumberIsKeptThoughALaterMemberIsOfAnotherKind() async throws {
+    for (member, reason) in [
+      (#""InvoiceDate":5"#, "InvoiceDate is a number, where a string or null was wanted"),
+      (#""RandomNumber":6866"#, "RandomNumber is a number, where a string or null was wanted"),
+    ] {
+      let ended = try await errors(
+        answering: encryptedEnvelope(json: #"{\#(member),"RtnCode":1,"InvoiceNo":"AB12345678"}"#))
+      #expect(
+        ended.first == .unexpectedReply(call: .issue, reason: reason, invoiceNo: "AB12345678"))
+    }
+  }
+
+  @Test func anInvoiceThatIsIssuedWithNoNumberIsAnErrorThatNamesItsRelateNumber() async throws {
+    for number in [#""InvoiceNo":"""#, #""InvoiceNo":null"#, #""InvoiceNo":5"#, #""RtnMsg":"ok""#] {
+      let answer = try encryptedEnvelope(json: #"{"RtnCode":1,\#(number)}"#)
+      _ = try await withFakeECPay(answering: FakeAnswer(body: answer)) { fake in
+        await #expect(throws: EcpayError.issuedWithoutNumber(relateNumber: "o1"), "\(number)") {
+          try await invoiceClient(fake.origin).issueInvoice(
+            blankIssueInput { $0.relateNumber = "o1" }, now: fixedNow)
+        }
       }
     }
   }
@@ -542,7 +602,7 @@ import Testing
   }
 
   @Test func aTildeAndASpaceInAReasonOrAnItemNameArriveAsTheyWereWritten() async throws {
-    let done = try encryptedEnvelope(json: #"{"RtnCode":1}"#)
+    let done = try encryptedEnvelope(json: #"{"RtnCode":1,"InvoiceNo":"AB12345678"}"#)
     try await withFakeECPay(answering: FakeAnswer(body: done)) { fake in
       let client = try invoiceClient(fake.origin)
       let keys = try stageInvoiceKeys()

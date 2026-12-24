@@ -379,6 +379,7 @@ public struct EcpayVoidInvoiceInput: Equatable, Sendable {
 public struct EcpayVoidInvoiceOutput: Equatable, Sendable {
   public var rtnCode: Int64
   public var rtnMsg: String
+  /// Empty where ECPay's answer names none: its `RtnCode` of 1 says that the invoice asked about is voided.
   public var invoiceNo: String
 
   // Internal, and with no default: a member the decoder leaves out does not compile.
@@ -626,17 +627,46 @@ private func wireFloatValue(
 private struct ReplyMembers {
   let call: EcpayCall
   let object: JSONValue
+  /// The number of the invoice the answer is about, nil where it names none: every error of a member carries it, so that an
+  /// answer that cannot be read whole does not lose the number of an invoice that stands.
+  let invoiceNo: String?
   /// What stands before a member's name in an error: nothing, or the item it is a member of.
   let owner: String
 
-  init(_ value: JSONValue, of call: EcpayCall, owner: String = "") throws(EcpayError) {
+  init(_ value: JSONValue, of call: EcpayCall) throws(EcpayError) {
+    let name = call == .getIssue ? "IIS_Number" : "InvoiceNo"
+    var invoiceNo: String?
+    if case .string(let number)? = value.member(name), !number.isEmpty { invoiceNo = number }
+    try self.init(value, of: call, invoiceNo: invoiceNo, owner: "")
+  }
+
+  private init(
+    _ value: JSONValue, of call: EcpayCall, invoiceNo: String?, owner: String
+  ) throws(EcpayError) {
     self.call = call
+    self.invoiceNo = invoiceNo
     self.owner = owner
     object = value
     guard case .object = value else {
       throw unexpected("\(owner.isEmpty ? "it" : owner)", is: value, wanted: "an object")
     }
   }
+
+  /// ECPay's `RtnCode`, which every answer has: 1 for done, and any other for refused.
+  func rtnCode() throws(EcpayError) -> Int64 {
+    guard let member = object.member("RtnCode") else {
+      throw .unexpectedReply(
+        call: call, reason: "RtnCode is missing, where a whole number was wanted",
+        invoiceNo: invoiceNo)
+    }
+    guard case .number(let number) = member, let code = number.int64 else {
+      throw unexpected("RtnCode", is: member, wanted: "a whole number")
+    }
+    return code
+  }
+
+  /// ECPay's `RtnMsg`, whatever its kind: `textOfMessage` says why.
+  func rtnMsg() -> String { object.member("RtnMsg").map(textOfMessage) ?? "" }
 
   func string(_ name: String) throws(EcpayError) -> String {
     switch object.member(name) {
@@ -688,7 +718,8 @@ private struct ReplyMembers {
   }
 
   private func item(_ value: JSONValue, position: Int) throws(EcpayError) -> EcpayInvoiceItem {
-    let members = try ReplyMembers(value, of: call, owner: "item \(position) of Items")
+    let members = try ReplyMembers(
+      value, of: call, invoiceNo: invoiceNo, owner: "item \(position) of Items")
     return EcpayInvoiceItem(
       itemSeq: try members.int64("ItemSeq"),
       itemName: try members.string("ItemName"),
@@ -711,35 +742,49 @@ private struct ReplyMembers {
       case .object: "an object"
       }
     let place = owner.isEmpty || name == owner ? name : "\(name) of \(owner)"
-    return .unexpectedReply(call: call, reason: "\(place) is \(kind), where \(wanted) was wanted")
+    return .unexpectedReply(
+      call: call, reason: "\(place) is \(kind), where \(wanted) was wanted", invoiceNo: invoiceNo)
   }
 }
 
+/// `value`, the `Data` that `Issue` answered about `relateNumber`. The `RtnCode` is read first and the number next, before
+/// any member that may be of a kind ECPay's document does not say.
 func decodeIssueInvoiceOutput(
-  _ value: JSONValue
+  _ value: JSONValue, relateNumber: String
 ) throws(EcpayError) -> EcpayIssueInvoiceOutput {
   let members = try ReplyMembers(value, of: .issue)
+  let rtnCode = try members.rtnCode()
+  guard rtnCode == 1 else {
+    throw .api(call: .issue, code: rtnCode, message: members.rtnMsg())
+  }
+  guard let invoiceNo = members.invoiceNo else {
+    throw .issuedWithoutNumber(relateNumber: relateNumber)
+  }
   return EcpayIssueInvoiceOutput(
-    rtnCode: try members.int64("RtnCode"),
-    rtnMsg: try members.string("RtnMsg"),
-    invoiceNo: try members.string("InvoiceNo"),
+    rtnCode: rtnCode,
+    rtnMsg: members.rtnMsg(),
+    invoiceNo: invoiceNo,
     invoiceDate: try members.string("InvoiceDate"),
     randomNumber: try members.string("RandomNumber"))
 }
 
 func decodeVoidInvoiceOutput(_ value: JSONValue) throws(EcpayError) -> EcpayVoidInvoiceOutput {
   let members = try ReplyMembers(value, of: .invalid)
+  let rtnCode = try members.rtnCode()
+  guard rtnCode == 1 else {
+    throw .api(call: .invalid, code: rtnCode, message: members.rtnMsg())
+  }
   return EcpayVoidInvoiceOutput(
-    rtnCode: try members.int64("RtnCode"),
-    rtnMsg: try members.string("RtnMsg"),
-    invoiceNo: try members.string("InvoiceNo"))
+    rtnCode: rtnCode,
+    rtnMsg: members.rtnMsg(),
+    invoiceNo: members.invoiceNo ?? "")
 }
 
 func decodeLookUpInvoiceOutput(_ value: JSONValue) throws(EcpayError) -> EcpayLookUpInvoiceOutput {
   let members = try ReplyMembers(value, of: .getIssue)
   return EcpayLookUpInvoiceOutput(
-    rtnCode: try members.int64("RtnCode"),
-    rtnMsg: try members.string("RtnMsg"),
+    rtnCode: try members.rtnCode(),
+    rtnMsg: members.rtnMsg(),
     iisMerID: members.loose("IIS_Mer_ID"),
     channelPartner: try members.string("ChannelPartner"),
     iisNumber: try members.string("IIS_Number"),
