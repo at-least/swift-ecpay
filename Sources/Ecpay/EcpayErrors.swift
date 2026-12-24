@@ -68,7 +68,7 @@ public enum EcpayError: Error, Equatable, Sendable, CustomStringConvertible {
   /// What the program gave cannot be used; `call` is the call it was given to, nil where it was given to none (keys, a
   /// client, a form to sign).
   case validation(call: EcpayCall?, String)
-  /// ECPay did the call's work or refused to, and says so with a `RtnCode` other than 1.
+  /// ECPay refused what `issueInvoice` or `voidInvoice` asks, with a `RtnCode` other than 1.
   case api(call: EcpayCall, code: Int64, message: String)
   case httpStatus(call: EcpayCall, status: Int, body: String)
   case httpStatusBodyReadFailed(call: EcpayCall, status: Int, reason: String)
