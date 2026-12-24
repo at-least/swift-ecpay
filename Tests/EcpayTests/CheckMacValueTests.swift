@@ -594,6 +594,23 @@ private let unsigned = EcpayError.callbackNotSigned(
     return try refusalOfStages(fields, mac: mac)
   }
 
+  @Test func everyNameOfACallbackIsRefusedInsideAValueAndInOtherLetters() throws {
+    for name in namesOfACallback {
+      for hidden in [name, name.lowercased(), name.uppercased()] {
+        #expect(
+          try refusalOnceSigned([("ItemName", "x&\(hidden)=1")])
+            == .callbackFieldAmbiguous(
+              name: "ItemName",
+              reason: "its value has &\(name)= in it, as the start of another field"), "\(hidden)")
+      }
+      for other in [name.lowercased(), name.uppercased()] {
+        #expect(
+          try refusalOnceSigned([(other, "1")])
+            == .callbackFieldAmbiguous(name: other, reason: "ECPay writes that name \(name)"))
+      }
+    }
+  }
+
   @Test func onlyTheFreeTextOfACallbackMayHaveAnAmpersandInItsValue() throws {
     let freeText = ["CustomField1", "CustomField2", "CustomField3", "CustomField4", "RtnMsg"]
     for name in namesOfACallback where name != "CheckMacValue" {
