@@ -262,7 +262,8 @@ ECPay answers an invoice request that it refuses before it reads it (`TransCode`
 minutes off, 110 for `Data` it cannot decrypt) with status 500. That is `EcpayError.transCode`, `.refused`, as it would
 be with status 200. An answer with status 200 and any other `TransCode` but 1 is `EcpayError.transCode` too, and
 `.unknown`, as nothing says whether ECPay had read the request. Every other answer with a status that is not 2xx is
-`EcpayError.httpStatus`, `.unknown`.
+`EcpayError.httpStatus`, or `EcpayError.httpStatusBodyReadFailed` where its body broke off or is over 1 MiB, and both are
+`.unknown`.
 
 ## Hosts
 

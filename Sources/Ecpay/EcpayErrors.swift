@@ -86,7 +86,8 @@ public enum EcpayError: Error, Equatable, Sendable, CustomStringConvertible {
   case transCode(call: EcpayCall, code: Int64, message: String)
   case notAnEnvelope(call: EcpayCall, body: String)
   /// The `Data` of an invoice reply is not what ECPay's document says: `reason` names the member, and never its value.
-  /// `invoiceNo` is the number of the invoice that the reply names, nil where it names none.
+  /// `invoiceNo` is the number of the invoice that the reply names, nil where its `InvoiceNo`, or `IIS_Number` in
+  /// the reply to a look-up, is missing, empty or no string.
   case unexpectedReply(call: EcpayCall, reason: String, invoiceNo: String?)
   /// ECPay says that it issued the invoice of `relateNumber`, and names no number.
   case issuedWithoutNumber(relateNumber: String)
