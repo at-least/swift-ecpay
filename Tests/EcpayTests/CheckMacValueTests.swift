@@ -722,6 +722,30 @@ private let unsigned = EcpayError.callbackNotSigned(
       """)
   }
 
+  @Test func aSignedCallbackWithAFieldNameOf1MiBIsReadWithoutComparingTheNameAsAString()
+    async throws
+  {
+    let client = try sampleClient()
+    let signed = named([(slowestTextAsAString, "1"), ("RtnCode", "1")])
+    let mac = checkMacValueFor(params: signed, hashKey: samplePaymentKey, hashIV: samplePaymentIV)
+    let read = await resultWithin(.seconds(10)) {
+      do {
+        let callback = try client.verifiedCallback(signed + named([("CheckMacValue", mac)]))
+        return
+          "RtnCode \(callback.field("RtnCode") ?? "none"), SimulatePaid \(callback.field("SimulatePaid") ?? "none")"
+      } catch {
+        return "\(error)"
+      }
+    }
+    #expect(
+      read == "RtnCode 1, SimulatePaid none",
+      """
+      nil: a signed callback with a field whose name is 1 MiB of combining marks was not verified and read within 10 s, \
+      which takes it well under a second: look in verifiedCallback and EcpayCallback.field for a name that is compared \
+      with == and not by its bytes.
+      """)
+  }
+
   @Test func aCallbackBodyThatIsNotWellFormedIsReadWithoutATrapAndVerifiesOnlyAsItWasSigned() throws
   {
     let client = try sampleClient()

@@ -76,8 +76,9 @@ public struct EcpayPaymentClient: Sendable, CustomStringConvertible, CustomDebug
   /// fields under the payment keys: an `EncryptType` field is never obeyed, as a callback cannot choose MD5 for itself.
   ///
   /// Throws `.callbackRepeatsField` where a name comes twice, and `.callbackNotSigned` where the `CheckMacValue` is
-  /// missing or another. That ECPay signed the fields does not say that they are about your order: compare the merchant,
-  /// the trade and the amount with your own record.
+  /// missing or another. A right one does not prove that ECPay sent the fields, as `checkMacValue(_:)` signs your own forms
+  /// with the same keys, nor that they are about your order: compare the merchant and the trade with your own record, and
+  /// mark the order paid only once `queryTradeInfo(merchantTradeNo:now:)` answers that it is, and with what amount.
   ///
   /// ECPay signs the fields joined as `name=value&name=value` with nothing escaped, and in lowercase, so that whoever has
   /// one signed callback can cut the same text into other fields: a trade and an amount out of a `CustomField1`, or no

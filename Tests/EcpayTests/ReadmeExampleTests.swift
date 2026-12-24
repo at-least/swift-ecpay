@@ -73,12 +73,14 @@ struct Order {
 }
 
 /// What a ReturnURL handler answers ECPay. `body` is the decoded fields of the POST body, `order` finds the shop's own
-/// record of a MerchantTradeNo, `markPaid` records the payment, and `log` writes a line for the shop's own eyes.
+/// record of a MerchantTradeNo, `markPaid` records the payment, and changes nothing where it is recorded already, as two
+/// callbacks about one trade may be answered at the same time, and `log` writes a line for the shop's own eyes.
 func answerToCallback(
   client: EcpayPaymentClient, body: [(name: String, value: String)],
   order: (String) -> Order?, markPaid: (String) -> Void, log: (String) -> Void
-) -> String {
-  // Every refusal is the same answer, so a forger learns nothing from it.
+) async -> String {
+  // Every refusal is the same answer, so a forger learns nothing from it. ECPay sends a callback again until it reads
+  // "1|OK".
   let refusal = "0|Error"
   let callback: EcpayCallback
   do {
@@ -87,20 +89,33 @@ func answerToCallback(
     log("\(error)")
     return refusal
   }
-  // A signature proves ECPay sent the fields, not that they are about this order: the merchant and the amount
-  // are compared with the shop's own record.
+  // The signature does not prove that ECPay sent the fields: the shop signs its checkout forms with the same keys.
   guard callback.field("MerchantID") == client.merchantID,
-    let tradeNo = callback.field("MerchantTradeNo"), let recorded = order(tradeNo),
-    callback.field("TradeAmt") == String(recorded.amount)
+    let tradeNo = callback.field("MerchantTradeNo"), let recorded = order(tradeNo)
   else {
-    log("a callback ECPay signed is about no order of this shop, or about another amount")
+    log("a callback with a right CheckMacValue is about no order of this shop")
     return refusal
   }
-  // ECPay repeats a callback until it reads "1|OK": one that comes again changes nothing. `SimulatePaid` is 1
-  // for the test callback ECPay's merchant console sends, which is no payment.
-  if callback.field("RtnCode") == "1", callback.field("SimulatePaid") != "1", !recorded.paid {
-    markPaid(tradeNo)
+  // A callback that comes again changes nothing. `SimulatePaid` is 1 for the test callback ECPay's merchant console
+  // sends, which is no payment.
+  guard callback.field("RtnCode") == "1", callback.field("SimulatePaid") != "1", !recorded.paid
+  else { return "1|OK" }
+  // ECPay's signature does not hold where one field ends and the next begins, so the callback says only which trade to ask
+  // ECPay about, and the answer alone says whether it is paid, and with what amount.
+  let trade: EcpayQueryTradeInfoOutput
+  do {
+    trade = try await client.queryTradeInfo(merchantTradeNo: tradeNo, now: Date())
+  } catch {
+    log("\(error)")
+    return refusal
   }
+  guard trade.tradeStatus == "1", trade.tradeAmt == String(recorded.amount) else {
+    log(
+      "a callback says that order \(recorded.tradeNo) is paid, and ECPay answers TradeStatus \(trade.tradeStatus ?? "none") and TradeAmt \(trade.tradeAmt ?? "none"), where 1 and \(recorded.amount) were wanted"
+    )
+    return refusal
+  }
+  markPaid(tradeNo)
   return "1|OK"
 }
 
@@ -248,58 +263,141 @@ private let serverEnvironment = deadProxyEnvironment.merging([
       #expect(
         form.fields.last?.value
           == "3FF3A1CF9601DD097D9E3C340C2654D88261A811316D89E01CBC34C1C74FB255")
-      let orders = Mutex([Order(tradeNo: "order0001", amount: 300, paid: false)])
-      let logged = Mutex<[String]>([])
-      func answer(_ changes: [(name: String, value: String)]) throws -> String {
-        var fields: [(name: String, value: String)] = [
-          (name: "MerchantID", value: stageMerchantID),
-          (name: "MerchantTradeNo", value: "order0001"),
-          (name: "RtnCode", value: "1"), (name: "TradeAmt", value: "300"),
-          (name: "SimulatePaid", value: "0"),
-        ]
-        for change in changes {
-          fields.removeAll { $0.name == change.name }
-          fields.append(change)
-        }
-        let mac = try stagePaymentKeys().checkMacValue(
-          fields.filter { $0.name != "CheckMacValue" }, encryptType: .sha256)
-        if !fields.contains(where: { $0.name == "CheckMacValue" }) {
-          fields.append((name: "CheckMacValue", value: mac))
-        }
-        return answerToCallback(
-          client: client, body: fields,
-          order: { tradeNo in orders.withLock { $0.first { $0.tradeNo == tradeNo } } },
-          markPaid: { tradeNo in
-            orders.withLock { all in
-              #expect(all.contains { $0.tradeNo == tradeNo && !$0.paid }, "paid twice")
-              for index in all.indices where all[index].tradeNo == tradeNo {
-                all[index].paid = true
-              }
-            }
-          }, log: { line in logged.withLock { $0.append(line) } })
-      }
-      func paid() -> Bool { orders.withLock { $0[0].paid } }
-      // each of these is signed by ECPay's keys and still not this order's payment
-      #expect(try answer([(name: "CheckMacValue", value: "0")]) == "0|Error")
-      #expect(try answer([(name: "MerchantID", value: sampleMerchantID)]) == "0|Error")
-      #expect(try answer([(name: "MerchantTradeNo", value: "order0002")]) == "0|Error")
-      #expect(try answer([(name: "TradeAmt", value: "1")]) == "0|Error")
-      #expect(!paid())
-      let lines = logged.withLock { $0 }
-      #expect(lines.count == 4)
-      #expect(lines.first?.hasPrefix("ecpay callback: the CheckMacValue is not the one") == true)
-      #expect(try answer([(name: "SimulatePaid", value: "1")]) == "1|OK")
-      #expect(try answer([(name: "RtnCode", value: "10100058")]) == "1|OK")
-      #expect(!paid())
-      #expect(try answer([]) == "1|OK")
-      #expect(paid())
-      #expect(try answer([]) == "1|OK")
+      let marked = Mutex<[String]>([])
+      let answer = await answerToCallback(
+        client: client, body: try signedCallback([]),
+        order: { Order(tradeNo: $0, amount: 300, paid: false) },
+        markPaid: { tradeNo in marked.withLock { $0.append(tradeNo) } },
+        log: { Issue.record("the example logged: \($0)") })
+      #expect(answer == "1|OK")
+      #expect(marked.withLock { $0 } == ["order0001"])
       #expect(try await invoicePaidTrade(clients: clients, tradeNo: "order0001") == "AB12345678")
       #expect(
         fake.received.map(\.path)
-          == ["/Cashier/QueryTradeInfo/V5", "/B2CInvoice/GetIssue", "/B2CInvoice/Issue"])
+          == [
+            "/Cashier/QueryTradeInfo/V5", "/Cashier/QueryTradeInfo/V5", "/B2CInvoice/GetIssue",
+            "/B2CInvoice/Issue",
+          ])
     }
   }
+
+  /// The fields of a callback that says that order0001 is paid with 300, with `changes` in place of its own, signed with
+  /// the keys of 2000132 unless they have a `CheckMacValue`.
+  private func signedCallback(
+    _ changes: [(name: String, value: String)]
+  ) throws -> [(name: String, value: String)] {
+    let paid: [(name: String, value: String)] = [
+      (name: "MerchantID", value: stageMerchantID), (name: "MerchantTradeNo", value: "order0001"),
+      (name: "RtnCode", value: "1"), (name: "TradeAmt", value: "300"),
+      (name: "SimulatePaid", value: "0"),
+    ]
+    let fields = paid.filter { own in !changes.contains { $0.name == own.name } } + changes
+    if changes.contains(where: { $0.name == "CheckMacValue" }) { return fields }
+    let mac = try stagePaymentKeys().checkMacValue(fields, encryptType: .sha256)
+    return fields + [(name: "CheckMacValue", value: mac)]
+  }
+
+  /// What the example's handler does with `signedCallback(changes)` in a shop whose one order is order0001 of 300, `paid`
+  /// before or not, where ECPay answers `trade` when it is asked about it.
+  private func handling(
+    _ changes: [(name: String, value: String)] = [], paid: Bool = false, trade: FakeAnswer
+  ) async throws -> (answer: String, marked: [String], logged: [String], asked: Int) {
+    try await withFakeECPay(answering: trade) { fake in
+      let client = try makeClients(
+        urls: .custom(origin: fake.origin), environment: serverEnvironment
+      ).payment
+      let marked = Mutex<[String]>([])
+      let logged = Mutex<[String]>([])
+      let answer = await answerToCallback(
+        client: client, body: try signedCallback(changes),
+        order: { $0 == "order0001" ? Order(tradeNo: $0, amount: 300, paid: paid) : nil },
+        markPaid: { tradeNo in marked.withLock { $0.append(tradeNo) } },
+        log: { line in logged.withLock { $0.append(line) } })
+      return (
+        answer: answer, marked: marked.withLock { $0 }, logged: logged.withLock { $0 },
+        asked: fake.received.count
+      )
+    }
+  }
+
+  /// ECPay's signed answer about order0001.
+  private func trade(status: String?, amount: String?) -> FakeAnswer {
+    var fields: [(name: String, value: String)] = [(name: "MerchantTradeNo", value: "order0001")]
+    if let amount { fields.append((name: "TradeAmt", value: amount)) }
+    if let status { fields.append((name: "TradeStatus", value: status)) }
+    return FakeAnswer(body: signedFormReply(fields))
+  }
+
+  @Test func theExampleRefusesACallbackThatIsNotSignedOrIsAboutNoOrderAndAsksECPayNothing()
+    async throws
+  {
+    let paid = trade(status: "1", amount: "300")
+    let forged = try await handling([(name: "CheckMacValue", value: "0")], trade: paid)
+    #expect(forged.logged.count == 1)
+    #expect(
+      forged.logged.first?.hasPrefix("ecpay callback: the CheckMacValue is not the one") == true)
+    let anothers = try await handling([(name: "MerchantID", value: sampleMerchantID)], trade: paid)
+    let unknown = try await handling([(name: "MerchantTradeNo", value: "order0002")], trade: paid)
+    for strange in [anothers, unknown] {
+      #expect(
+        strange.logged == ["a callback with a right CheckMacValue is about no order of this shop"])
+    }
+    for refused in [forged, anothers, unknown] {
+      #expect(refused.answer == "0|Error")
+      #expect(refused.marked == [])
+      #expect(refused.asked == 0)
+    }
+  }
+
+  @Test func theExampleTakesACallbackThatIsNoNewPaymentAndAsksECPayNothing() async throws {
+    let paid = trade(status: "1", amount: "300")
+    for taken in [
+      try await handling([(name: "SimulatePaid", value: "1")], trade: paid),
+      try await handling([(name: "RtnCode", value: "10100058")], trade: paid),
+      try await handling(paid: true, trade: paid),
+    ] {
+      #expect(taken.answer == "1|OK")
+      #expect(taken.marked == [])
+      #expect(taken.logged == [])
+      #expect(taken.asked == 0)
+    }
+  }
+
+  @Test func theExampleMarksAnOrderPaidByECPaysAnswerAndNotByTheCallbacksAmount() async throws {
+    for amount in ["300", "1"] {
+      let paid = try await handling(
+        [(name: "TradeAmt", value: amount)], trade: trade(status: "1", amount: "300"))
+      #expect(paid.answer == "1|OK", "\(amount)")
+      #expect(paid.marked == ["order0001"], "\(amount)")
+      #expect(paid.logged == [], "\(amount)")
+      #expect(paid.asked == 1, "\(amount)")
+    }
+  }
+
+  @Test func theExampleMarksNoOrderPaidThatECPayDoesNotSayIsPaidWithItsAmount() async throws {
+    let answers: [(status: String?, amount: String?, said: String)] = [
+      ("0", "300", "TradeStatus 0 and TradeAmt 300"),
+      ("10200095", "300", "TradeStatus 10200095 and TradeAmt 300"),
+      (nil, "300", "TradeStatus none and TradeAmt 300"),
+      ("1", "1", "TradeStatus 1 and TradeAmt 1"),
+      ("1", nil, "TradeStatus 1 and TradeAmt none"),
+    ]
+    for (status, amount, said) in answers {
+      let refused = try await handling(trade: trade(status: status, amount: amount))
+      #expect(refused.answer == "0|Error", "\(said)")
+      #expect(refused.marked == [], "\(said)")
+      #expect(
+        refused.logged == [
+          "a callback says that order order0001 is paid, and ECPay answers \(said), where 1 and 300 were wanted"
+        ])
+    }
+    let failed = try await handling(trade: FakeAnswer(status: 502, body: "Bad Gateway"))
+    #expect(failed.answer == "0|Error")
+    #expect(failed.marked == [])
+    #expect(failed.logged.count == 1)
+    #expect(failed.logged.first?.hasPrefix("ecpay QueryTradeInfo: the answer has HTTP") == true)
+  }
+
   /// A server that answers `invoicePaidTrade` about order0001: a trade of `status` and `amount`, `found` what GetIssue
   /// answers and `issued` what Issue does.
   private func invoicing(
@@ -411,34 +509,5 @@ private let serverEnvironment = deadProxyEnvironment.merging([
     #expect(throws: EcpayError.issuedWithoutNumber(relateNumber: "order0001")) {
       try issued.result.get()
     }
-  }
-
-  @Test func theExampleAnswersASignedCallbackWithANameOf1MiBWithoutComparingItAsAString()
-    async throws
-  {
-    let client = try makeClients(
-      urls: .custom(origin: "http://127.0.0.1:1"), environment: serverEnvironment
-    ).payment
-    let keys = try stagePaymentKeys()
-    let longName = slowestTextAsAString
-    let ended = await resultWithin(.seconds(10)) {
-      let fields: [(name: String, value: String)] = [
-        (name: "MerchantID", value: stageMerchantID), (name: "MerchantTradeNo", value: "order0001"),
-        (name: "RtnCode", value: "1"), (name: "TradeAmt", value: "300"),
-        (name: longName, value: ""),
-      ]
-      let mac = keys.checkMacValue(fields, encryptType: .sha256)
-      return answerToCallback(
-        client: client, body: fields + [(name: "CheckMacValue", value: mac)],
-        order: { Order(tradeNo: $0, amount: 300, paid: true) }, markPaid: { _ in }, log: { _ in })
-    }
-    let answer = try #require(
-      ended,
-      """
-      answerToCallback had not ended after 10 s on a signed callback with a field whose name is 1 MiB of combining \
-      marks, which takes it well under a second: look in verifiedCallback and EcpayCallback.field for a name that is \
-      compared with == and not by its bytes.
-      """)
-    #expect(answer == "1|OK")
   }
 }

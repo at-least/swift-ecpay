@@ -18,15 +18,16 @@ All-in-One payment (全方位金流), `EcpayPaymentClient` with `EcpayPaymentKey
   merchant's, is refused, and so is one with a `CustomField1` to `CustomField4` for which `verifiedCallback(_:)` would
   refuse the callback once the buyer had paid.
 - `EcpayPaymentClient.verifiedCallback(_:)`: the fields of a payment callback (`ReturnURL`, `OrderResultURL`), once their
-  signature is ECPay's, always with SHA-256, and no name comes twice. What it returns is the only thing to read of a
-  callback: the body that was given may hold a field ECPay never signed. ECPay signs the fields joined with `&` and `=`,
+  `CheckMacValue` is right, always with SHA-256, and no name comes twice. What it returns is the only thing to read of a
+  callback: the body that was given may hold a field that is not signed. ECPay signs the fields joined with `&` and `=`,
   escapes neither, and ignores letter case, so that one signed callback can be cut into other fields with the same
   signature, and so can a checkout form of your own, which has the same keys' signature and which the buyer can read. A
   callback that may be such a cut is refused: one with `&` or `=` in a name, with a name of ECPay's in other letter case,
   with a value that holds `&`, a name of ECPay's and `=`, as `&TradeAmt=`, with any `&` in a field of ECPay's but
   `CustomField1` to `CustomField4` and `RtnMsg`, or with a `TotalAmount`, which every checkout form has and no callback.
   A callback whose `CustomField` has such a text by your own form is refused too, which is why `checkMacValue(_:)` signs
-  no such form.
+  no such form. A callback that passes is still no proof of a payment: the example below asks ECPay about the trade before
+  it marks the order paid.
 - `EcpayPaymentClient.queryTradeInfo(merchantTradeNo:now:)`: `QueryTradeInfo/V5`. The reply's `CheckMacValue` is verified
   and a reply that names another trade, or none, is refused; every other field of it is returned in `fields`,
   and most have a property of their own too: `ItemName` is one that `fields` alone has.
@@ -144,12 +145,14 @@ struct Order {
 }
 
 /// What a ReturnURL handler answers ECPay. `body` is the decoded fields of the POST body, `order` finds the shop's own
-/// record of a MerchantTradeNo, `markPaid` records the payment, and `log` writes a line for the shop's own eyes.
+/// record of a MerchantTradeNo, `markPaid` records the payment, and changes nothing where it is recorded already, as two
+/// callbacks about one trade may be answered at the same time, and `log` writes a line for the shop's own eyes.
 func answerToCallback(
   client: EcpayPaymentClient, body: [(name: String, value: String)],
   order: (String) -> Order?, markPaid: (String) -> Void, log: (String) -> Void
-) -> String {
-  // Every refusal is the same answer, so a forger learns nothing from it.
+) async -> String {
+  // Every refusal is the same answer, so a forger learns nothing from it. ECPay sends a callback again until it reads
+  // "1|OK".
   let refusal = "0|Error"
   let callback: EcpayCallback
   do {
@@ -158,20 +161,33 @@ func answerToCallback(
     log("\(error)")
     return refusal
   }
-  // A signature proves ECPay sent the fields, not that they are about this order: the merchant and the amount
-  // are compared with the shop's own record.
+  // The signature does not prove that ECPay sent the fields: the shop signs its checkout forms with the same keys.
   guard callback.field("MerchantID") == client.merchantID,
-    let tradeNo = callback.field("MerchantTradeNo"), let recorded = order(tradeNo),
-    callback.field("TradeAmt") == String(recorded.amount)
+    let tradeNo = callback.field("MerchantTradeNo"), let recorded = order(tradeNo)
   else {
-    log("a callback ECPay signed is about no order of this shop, or about another amount")
+    log("a callback with a right CheckMacValue is about no order of this shop")
     return refusal
   }
-  // ECPay repeats a callback until it reads "1|OK": one that comes again changes nothing. `SimulatePaid` is 1
-  // for the test callback ECPay's merchant console sends, which is no payment.
-  if callback.field("RtnCode") == "1", callback.field("SimulatePaid") != "1", !recorded.paid {
-    markPaid(tradeNo)
+  // A callback that comes again changes nothing. `SimulatePaid` is 1 for the test callback ECPay's merchant console
+  // sends, which is no payment.
+  guard callback.field("RtnCode") == "1", callback.field("SimulatePaid") != "1", !recorded.paid
+  else { return "1|OK" }
+  // ECPay's signature does not hold where one field ends and the next begins, so the callback says only which trade to ask
+  // ECPay about, and the answer alone says whether it is paid, and with what amount.
+  let trade: EcpayQueryTradeInfoOutput
+  do {
+    trade = try await client.queryTradeInfo(merchantTradeNo: tradeNo, now: Date())
+  } catch {
+    log("\(error)")
+    return refusal
   }
+  guard trade.tradeStatus == "1", trade.tradeAmt == String(recorded.amount) else {
+    log(
+      "a callback says that order \(recorded.tradeNo) is paid, and ECPay answers TradeStatus \(trade.tradeStatus ?? "none") and TradeAmt \(trade.tradeAmt ?? "none"), where 1 and \(recorded.amount) were wanted"
+    )
+    return refusal
+  }
+  markPaid(tradeNo)
   return "1|OK"
 }
 
