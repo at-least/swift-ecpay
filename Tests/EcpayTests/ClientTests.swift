@@ -252,6 +252,10 @@ import Testing
         { EcpayError.replyForAnotherTrade(asked: "a", answered: $0).description }
       ),
       ("callbackRepeatsField", { EcpayError.callbackRepeatsField(name: $0).description }),
+      (
+        "callbackFieldAmbiguous",
+        { EcpayError.callbackFieldAmbiguous(name: $0, reason: "r").description }
+      ),
       ("unsupportedEncryptType", { EcpayError.unsupportedEncryptType($0).description }),
     ]
     for (name, render) in renderings {
@@ -367,6 +371,11 @@ import Testing
     (
       .callbackNotSigned(merchantID: "2000132", hasCheckMacValue: false),
       "ecpay callback: there is no CheckMacValue: record nothing; it is forged, or, if ECPay sent it, check that the payment HashKey and HashIV are those of merchant 2000132",
+      .notSent
+    ),
+    (
+      .callbackFieldAmbiguous(name: "a\n", reason: "r"),
+      #"ecpay callback: the CheckMacValue is right for these fields and for others, by the field "a\n": r. ECPay signs the fields joined with & and = and escapes neither, so that they may have been cut anew: record nothing, ask ECPay about the trade with queryTradeInfo, and give no CustomField such a text"#,
       .notSent
     ),
     (

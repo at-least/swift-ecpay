@@ -17,7 +17,11 @@ All-in-One payment (全方位金流), `EcpayPaymentClient` with `EcpayPaymentKey
   says. ECPay's stage cashier accepts both. It signs the fields as they are, and no form of another merchant's.
 - `EcpayPaymentClient.verifiedCallback(_:)`: the fields of a payment callback (`ReturnURL`, `OrderResultURL`), once their
   signature is ECPay's, always with SHA-256, and no name comes twice. What it returns is the only thing to read of a
-  callback: the body that was given may hold a field ECPay never signed.
+  callback: the body that was given may hold a field ECPay never signed. ECPay signs the fields joined with `&` and `=`,
+  escapes neither, and ignores letter case, so that one signed callback can be cut into other fields with the same
+  signature. A callback that may be such a cut is refused: one with `&` or `=` in a name, with a name of ECPay's in other
+  letter case, or with a value that holds `&`, a name of ECPay's and `=`, as `&TradeAmt=`. Give no `CustomField` such a
+  text, or its callback is refused too.
 - `EcpayPaymentClient.queryTradeInfo(merchantTradeNo:now:)`: `QueryTradeInfo/V5`. The reply's `CheckMacValue` is verified
   and a reply that names another trade, or none, is refused; every other field of it is returned in `fields`,
   and most have a property of their own too: `ItemName` is one that `fields` alone has.

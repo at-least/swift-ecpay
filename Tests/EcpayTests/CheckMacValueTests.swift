@@ -375,6 +375,100 @@ private let unsigned = EcpayError.callbackNotSigned(
     }
   }
 
+  // Each CheckMacValue of these tests of a cut is Python's hashlib.sha256 over the documented preimage, under the payment
+  // keys of 2000132: one value for the fields ECPay signed and for the fields cut out of them.
+
+  /// What a client of 2000132 throws for `fields` with `mac` beside them, nil where it verifies them.
+  private func refusalOfStages(_ fields: [(String, String)], mac: String) throws -> EcpayError? {
+    refusal(
+      of: named(fields + [("CheckMacValue", mac)]), by: try paymentClient("http://127.0.0.1:1"))
+  }
+
+  @Test func anotherTradeAndAmountCutOutOfTheCustomFieldsOfASignedCallbackAreRefused() throws {
+    let mac = "3B3348A16656D67DFD10166D098AF26578375334E89E6EBCA791C62CEA445BD4"
+    let signed = [
+      ("CustomField1", "x&MerchantID=2000132&MerchantTradeNo=B&N="),
+      ("CustomField2", "&RtnCode=1&TradeAmt=9999&z="), ("CustomField3", ""), ("CustomField4", ""),
+      ("MerchantID", "2000132"), ("MerchantTradeNo", "A1"), ("PaymentDate", "2025/01/01 12:05:00"),
+      ("PaymentType", "Credit_CreditCard"), ("PaymentTypeChargeFee", "1"), ("RtnCode", "1"),
+      ("RtnMsg", "Succeeded"), ("SimulatePaid", "0"), ("StoreID", ""), ("TradeAmt", "10"),
+      ("TradeDate", "2025/01/01 12:00:00"), ("TradeNo", "2301011234567890"),
+    ]
+    let cut = [
+      ("CustomField1", "x"), ("MerchantID", "2000132"), ("MerchantTradeNo", "B"),
+      ("N", "&CustomField2="), ("RtnCode", "1"), ("TradeAmt", "9999"),
+      (
+        "z",
+        "&CustomField3=&CustomField4=&MerchantID=2000132&MerchantTradeNo=A1&PaymentDate=2025/01/01 12:05:00&PaymentType=Credit_CreditCard&PaymentTypeChargeFee=1&RtnCode=1&RtnMsg=Succeeded&SimulatePaid=0&StoreID=&TradeAmt=10&TradeDate=2025/01/01 12:00:00&TradeNo=2301011234567890"
+      ),
+    ]
+    #expect(
+      try refusalOfStages(cut, mac: mac)
+        == .callbackFieldAmbiguous(
+          name: "N", reason: "its value has &CustomField2= in it, as the start of another field"))
+    // the callback that ECPay did sign is refused as well: nothing in it tells the two apart
+    #expect(
+      try refusalOfStages(signed, mac: mac)
+        == .callbackFieldAmbiguous(
+          name: "CustomField1",
+          reason: "its value has &MerchantID= in it, as the start of another field"))
+  }
+
+  @Test func aSimulatedPaymentWhoseSimulatePaidIsHiddenInAnotherFieldIsRefused() throws {
+    let mac = "1C24BC588CB6036D3A0D9A7C09B32AEDA1091F271D874581BAA4899164764FCE"
+    let trade = [
+      ("MerchantID", "2000132"), ("MerchantTradeNo", "A1"), ("RtnCode", "1"), ("TradeAmt", "10"),
+    ]
+    #expect(
+      try refusalOfStages(trade + [("RtnMsg", "ok"), ("SimulatePaid", "1")], mac: mac) == nil)
+    for hidden in ["ok&SimulatePaid=1", "ok&simulatepaid=1", "OK&SIMULATEPAID=1"] {
+      #expect(
+        try refusalOfStages(trade + [("RtnMsg", hidden)], mac: mac)
+          == .callbackFieldAmbiguous(
+            name: "RtnMsg",
+            reason: "its value has &SimulatePaid= in it, as the start of another field"),
+        "\(hidden)")
+    }
+  }
+
+  @Test func aNameOfECPaysInOtherLettersIsRefusedAsTheCaseOfANameIsNotSigned() throws {
+    let mac = "1C24BC588CB6036D3A0D9A7C09B32AEDA1091F271D874581BAA4899164764FCE"
+    let trade = [
+      ("MerchantID", "2000132"), ("MerchantTradeNo", "A1"), ("RtnCode", "1"), ("RtnMsg", "ok"),
+      ("TradeAmt", "10"),
+    ]
+    for name in ["simulatepaid", "SIMULATEPAID", "Simulatepaid"] {
+      #expect(
+        try refusalOfStages(trade + [(name, "1")], mac: mac)
+          == .callbackFieldAmbiguous(name: name, reason: "ECPay writes that name SimulatePaid"))
+    }
+  }
+
+  @Test func aNameWithAnAmpersandOrAnEqualsSignInItIsRefused() throws {
+    let mac = "1C24BC588CB6036D3A0D9A7C09B32AEDA1091F271D874581BAA4899164764FCE"
+    let start = [("MerchantID", "2000132"), ("MerchantTradeNo", "A1"), ("RtnCode", "1")]
+    let cuts: [(name: String, fields: [(String, String)])] = [
+      ("RtnMsg=ok&SimulatePaid", [("RtnMsg=ok&SimulatePaid", "1"), ("TradeAmt", "10")]),
+      ("SimulatePaid=1&TradeAmt", [("RtnMsg", "ok"), ("SimulatePaid=1&TradeAmt", "10")]),
+    ]
+    for (name, fields) in cuts {
+      #expect(
+        try refusalOfStages(start + fields, mac: mac)
+          == .callbackFieldAmbiguous(
+            name: name, reason: "its name has an & or an = in it, which no name of ECPay's has"))
+    }
+  }
+
+  @Test func aValueWithAnAmpersandThatStartsNoFieldOfECPaysVerifies() throws {
+    #expect(
+      try refusalOfStages(
+        [
+          ("CustomField1", "a & b"), ("CustomField2", "https://shop.example.com/?a=1&b=2&amount=3"),
+          ("CustomField3", "MerchantID=1"), ("CustomField4", "&TradeNo"),
+          ("MerchantID", "2000132"), ("RtnCode", "1"),
+        ], mac: "90ED0A69CFAC898DD02856403A81E2D2482BE3E1F67369A87C2DBE765F86B413") == nil)
+  }
+
   // Two spellings of one accent, which Swift compares as equal, are two names: each stands once.
   @Test func twoNamesOfACallbackAreTheSameOnlyByTheirBytes() throws {
     let client = try sampleClient()

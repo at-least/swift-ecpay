@@ -69,6 +69,16 @@ public struct EcpayPaymentClient: Sendable, CustomStringConvertible, CustomDebug
   /// Throws `.callbackRepeatsField` where a name comes twice, and `.callbackNotSigned` where the `CheckMacValue` is
   /// missing or another. That ECPay signed the fields does not say that they are about your order: compare the merchant,
   /// the trade and the amount with your own record.
+  ///
+  /// ECPay signs the fields joined as `name=value&name=value` with nothing escaped, and in lowercase, so that whoever has
+  /// one signed callback can cut the same text into other fields: a trade and an amount out of a `CustomField1`, or no
+  /// `SimulatePaid`, as it now stands in `RtnMsg`. `.callbackFieldAmbiguous` refuses what such a cut needs: a name with
+  /// `&` or `=` in it, a name that is ECPay's but for its letter case, and a value with `&`, one of ECPay's names and `=`
+  /// in it. A `CustomField` that your own form gave such a text is refused with them; any other `&` in a value passes.
+  /// ECPay's names are those of a payment's callback and of the callbacks of its payment information. One that is not
+  /// among them, as those that `NeedExtraPaidInfo` adds, may be missing or made up though the callback verifies.
+  ///
+  /// The letter case of a value is not signed: `Order1` may have been sent as `ORDER1`.
   public func verifiedCallback(
     _ params: [(name: String, value: String)]
   ) throws(EcpayError) -> EcpayCallback {
@@ -81,6 +91,11 @@ public struct EcpayPaymentClient: Sendable, CustomStringConvertible, CustomDebug
     }
     guard verifyMac(got: got, params: params, hashKey: keys.key, hashIV: keys.iv) else {
       throw .callbackNotSigned(merchantID: merchantID, hasCheckMacValue: true)
+    }
+    for param in params {
+      if let reason = ambiguity(name: param.name, value: param.value) {
+        throw .callbackFieldAmbiguous(name: param.name, reason: reason)
+      }
     }
     return EcpayCallback(fields: params.filter { !sameBytes($0.name, "CheckMacValue") })
   }
@@ -119,6 +134,46 @@ public struct EcpayPaymentClient: Sendable, CustomStringConvertible, CustomDebug
     return try tradeInfo(
       ofReply: decodeLossyUTF8(body), askedFor: merchantTradeNo, merchantID: merchantID, keys: keys)
   }
+}
+
+/// The fields of a callback by ECPay's documents: of a payment (https://developers.ecpay.com.tw/2878/), and of its payment
+/// information, for ATM, CVS and BARCODE (https://developers.ecpay.com.tw/2881/) and for BNPL
+/// (https://developers.ecpay.com.tw/37517/). The fields that `NeedExtraPaidInfo` adds
+/// (https://developers.ecpay.com.tw/5675/) are left out: they have names such as `amount` and `stage`, which a link in a
+/// shop's own `CustomField` may have too.
+private let callbackFieldNames = [
+  "MerchantID", "MerchantTradeNo", "StoreID", "RtnCode", "RtnMsg", "TradeNo", "TradeAmt",
+  "PaymentDate", "PaymentType", "PaymentTypeChargeFee", "TradeDate", "PlatformID", "SimulatePaid",
+  "CustomField1", "CustomField2", "CustomField3", "CustomField4", "CheckMacValue",
+  "BankCode", "vAccount", "ExpireDate", "PaymentNo", "Barcode1", "Barcode2", "Barcode3",
+  "BNPLTradeNo", "BNPLInstallment",
+]
+
+private let callbackFieldNameOfLowercase = Dictionary(
+  uniqueKeysWithValues: callbackFieldNames.map { (asciiLowercased($0.utf8), $0) })
+
+private let longestCallbackFieldName = callbackFieldNames.map(\.utf8.count).max() ?? 0
+
+/// Why a callback's field may be cut out of others, or have others in it, under one `CheckMacValue`; nil where it may not.
+private func ambiguity(name: String, value: String) -> String? {
+  if name.utf8.contains(where: { $0 == UInt8(ascii: "&") || $0 == UInt8(ascii: "=") }) {
+    return "its name has an & or an = in it, which no name of ECPay's has"
+  }
+  if name.utf8.count <= longestCallbackFieldName,
+    let ecpays = callbackFieldNameOfLowercase[asciiLowercased(name.utf8)], !sameBytes(name, ecpays)
+  {
+    return "ECPay writes that name \(ecpays)"
+  }
+  let bytes = Array(value.utf8)
+  for ampersand in bytes.indices where bytes[ampersand] == UInt8(ascii: "&") {
+    let after = bytes[(ampersand + 1)...].prefix(longestCallbackFieldName + 1)
+    if let equals = after.firstIndex(of: UInt8(ascii: "=")),
+      let ecpays = callbackFieldNameOfLowercase[asciiLowercased(after[..<equals])]
+    {
+      return "its value has &\(ecpays)= in it, as the start of another field"
+    }
+  }
+  return nil
 }
 
 /// What `text`, which QueryTradeInfo answered about `merchantTradeNo`, says once `keys`, those of `merchantID`, verify it.
