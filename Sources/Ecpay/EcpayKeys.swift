@@ -6,8 +6,9 @@ public struct EcpayPaymentKeys: Equatable, Sendable, CustomStringConvertible,
   let key: String
   let iv: String
 
-  /// Throws where the HashKey or the HashIV is empty or of a length AES does not take. The error names each part that is
-  /// at fault and never its value.
+  /// Throws where the HashKey or the HashIV is empty, or of a length that `EcpayInvoiceKeys` does not take either. These keys
+  /// only sign, which a key of any length can: the check is there to find one that was cut short. The error names each part
+  /// that is at fault and never its value.
   public init(key: String, iv: String) throws(EcpayError) {
     try checkKeys(family: "payment", key: key, iv: iv)
     self.key = key
@@ -72,7 +73,8 @@ public struct EcpayInvoiceKeys: Equatable, Sendable, CustomStringConvertible,
   }
 }
 
-/// Refuses a HashKey or a HashIV that is empty or of a length AES does not take, naming each that is.
+/// Refuses a HashKey or a HashIV that is empty or of a length AES does not take, naming each that is. ECPay's payment keys
+/// are held to the same lengths as its invoice keys, though no AES is done with them.
 private func checkKeys(family: String, key: String, iv: String) throws(EcpayError) {
   var faults: [String] = []
   let parts = [

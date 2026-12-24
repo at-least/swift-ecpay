@@ -9,13 +9,14 @@ public struct EcpayTaxType: RawRepresentable, Equatable, Sendable {
   public static func == (a: Self, b: Self) -> Bool { sameBytes(a.rawValue, b.rawValue) }
   /// 應稅
   public static let dutiable = Self(rawValue: "1")
-  /// 零稅率: ECPay then requires `ClearanceMark`.
+  /// 零稅率: ECPay then requires `ClearanceMark`, and a `ZeroTaxRateReason` unless its merchant console (廠商後台) has one set.
   public static let zeroRate = Self(rawValue: "2")
-  /// 免稅
+  /// 免稅: ECPay then requires a `SpecialTaxType` of 8.
   public static let free = Self(rawValue: "3")
-  /// 應稅(特種稅率)
+  /// 應稅(特種稅率): ECPay then requires a `SpecialTaxType` from 1 to 8, the kind of business whose rate it is.
   public static let specialDutiable = Self(rawValue: "4")
-  /// 混合應稅與免稅或零稅率: each item then carries its own `ItemTaxType`.
+  /// 混合應稅與免稅或零稅率: ECPay then requires an `ItemTaxType` of each item and, where one is zero-rated, what `zeroRate`
+  /// requires.
   public static let mixed = Self(rawValue: "9")
 }
 
@@ -64,13 +65,15 @@ public struct EcpayCarrierType: RawRepresentable, Equatable, Sendable {
   public static let citizenCertificate = Self(rawValue: "2")
   /// 手機條碼, its code in `CarrierNum`.
   public static let mobileBarcode = Self(rawValue: "3")
-  /// 悠遊卡, the hidden id (隱碼) of the card itself in `CarrierNum`, which ECPay does not check.
+  /// 悠遊卡: ECPay requires the hidden id (隱碼) of the card itself in `CarrierNum` and the id printed on it (顯碼) in
+  /// `CarrierNum2`, and checks neither.
   public static let easyCard = Self(rawValue: "4")
-  /// 一卡通, the hidden id (隱碼) of the card itself in `CarrierNum`, which ECPay does not check.
+  /// 一卡通: `CarrierNum` and `CarrierNum2` as for `easyCard`.
   public static let iPass = Self(rawValue: "5")
 }
 
-/// `ClearanceMark` (通關方式), which ECPay requires of a zero-rated invoice.
+/// `ClearanceMark` (通關方式), which ECPay requires where the invoice's `TaxType` is `zeroRate`, or `mixed` with zero-rated
+/// items.
 public struct EcpayClearanceMark: RawRepresentable, Equatable, Sendable {
   public let rawValue: String
   public init(rawValue: String) { self.rawValue = rawValue }
