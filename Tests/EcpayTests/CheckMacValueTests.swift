@@ -649,6 +649,18 @@ private let unsigned = EcpayError.callbackNotSigned(
         == "BC0A8E3C016B6C269D68C624057EEEE925C537A9D208A8D6E9376B5D2E6E699B")
   }
 
+  // What README's example says of two trade numbers that differ by letter case alone.
+  @Test func aCallbackAboutOneTradeVerifiesAsOneAboutATradeNumberInOtherLetters() throws {
+    // Python's hashlib.sha256 over the documented preimage, under the payment keys of 2000132.
+    let mac = "88570C266BEE85833C42CEEDFC37F431F5C6771D7B8DD8FA443D540ACED0D374"
+    for tradeNo in ["abc1", "ABC1"] {
+      #expect(
+        try refusalOfStages(
+          [("MerchantID", "2000132"), ("MerchantTradeNo", tradeNo), ("RtnCode", "1")], mac: mac)
+          == nil)
+    }
+  }
+
   // Two spellings of one accent, which Swift compares as equal, are two names: each stands once.
   @Test func twoNamesOfACallbackAreTheSameOnlyByTheirBytes() throws {
     let client = try sampleClient()

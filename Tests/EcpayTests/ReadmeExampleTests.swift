@@ -43,6 +43,9 @@ func makeClients(urls: EcpayURLs, environment: [String: String]) throws -> Ecpay
 }
 
 /// The form a browser POSTs to start an All-in-One checkout: its action URL and its hidden fields.
+///
+/// Give each trade a number that differs from every other by more than letter case: the CheckMacValue does not cover the
+/// case, so a callback about abc1 verifies as one about ABC1 too.
 func checkoutForm(
   client: EcpayPaymentClient, tradeNo: String, amount: Int, tradeDate: String
 ) throws -> (action: String, fields: [(name: String, value: String)]) {
@@ -121,9 +124,9 @@ enum InvoicingError: Error, Equatable {
 /// whose BNPL application is not decided. By ECPay's document of QueryTradeInfo, ask again ten minutes later for a card
 /// or TWQR; for ATM, CVS, BARCODE and BNPL, wait for the callback.
 ///
-/// The trade's number is the invoice's RelateNumber too, and ECPay takes 123abc456 and 123ABC456 as one RelateNumber: give
-/// each trade a number that differs from every other by more than letter case, or the second of two is given the number of
-/// the first's invoice and has none of its own.
+/// The trade's number is the invoice's RelateNumber too, and ECPay takes 123abc456 and 123ABC456 as one RelateNumber: of two
+/// trades whose numbers differ by letter case alone, the second is given the number of the first's invoice and has none of
+/// its own.
 func invoicePaidTrade(clients: EcpayClients, tradeNo: String) async throws -> String? {
   let trade = try await clients.payment.queryTradeInfo(merchantTradeNo: tradeNo, now: Date())
   switch trade.tradeStatus {
