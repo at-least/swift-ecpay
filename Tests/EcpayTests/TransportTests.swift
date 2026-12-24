@@ -291,7 +291,7 @@ import Testing
       }
     }
     var small = FakeAnswer(
-      body: signedFormReply([
+      body: signedTradeInfoReply([
         (name: "MerchantTradeNo", value: "order_x"), (name: "TradeStatus", value: "1"),
       ]))
     small.endsBodyByClosing = true

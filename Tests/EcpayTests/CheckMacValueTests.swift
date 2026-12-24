@@ -337,7 +337,7 @@ private let unsigned = EcpayError.callbackNotSigned(
     let body =
       fields.map { "\($0.name)=\(dotNetURLEncode($0.value))" }.joined(separator: "&")
       + "&CheckMacValue=\(mac)"
-    let parsed = parseEcpayForm(body)
+    let parsed = try callbackFields(ofBody: body)
     #expect(lastParamValue("PaymentDate", in: parsed) == "2025/01/01 12:05:00")
     #expect(lastParamValue("ItemName", in: parsed) == "商品壹#商品貳")
     let verified = try client.verifiedCallback(parsed)
@@ -350,6 +350,23 @@ private let unsigned = EcpayError.callbackNotSigned(
       fields.map { (name: $0.name, value: dotNetURLEncode($0.value)) }
       + named([("CheckMacValue", mac)])
     #expect(refusal(of: stillEncoded, by: client) == forged)
+  }
+
+  // The CheckMacValue is Python's hashlib.sha256 over the documented preimage, under 3002607's payment keys.
+  @Test func aCallbackOfANameWithAPlusSentAs2BVerifiesByItsFieldsDecodedOnceAndNoMore() throws {
+    let client = try sampleClient()
+    let decodedOnce = try callbackFields(
+      ofBody:
+        "CustomField1=A%2BB%252BC+%2541&MerchantID=3002607&MerchantTradeNo=order0001&RtnCode=1&TradeAmt=100&CheckMacValue=4EF59FA8E309F95463BF17D5EF1255531797F1550D407E772B09866D49407957"
+    )
+    #expect(lastParamValue("CustomField1", in: decodedOnce) == "A+B%2BC %41")
+    #expect(refusal(of: decodedOnce, by: client) == nil)
+    for decodedTwice in ["A B+C A", "A+B+C A"] {
+      let fields = decodedOnce.map {
+        (name: $0.name, value: $0.name == "CustomField1" ? decodedTwice : $0.value)
+      }
+      #expect(refusal(of: fields, by: client) == forged, "\(decodedTwice)")
+    }
   }
 }
 
@@ -746,44 +763,35 @@ private let unsigned = EcpayError.callbackNotSigned(
       """)
   }
 
-  @Test func aCallbackBodyThatIsNotWellFormedIsReadWithoutATrapAndVerifiesOnlyAsItWasSigned() throws
-  {
+  @Test func aCallbackWithAnyTextInItIsCheckedWithoutATrapAndVerifiesOnlyAsItWasSigned() throws {
     let client = try sampleClient()
     let signed = named([("MerchantID", sampleMerchantID), ("RtnCode", "1")])
     let mac = checkMacValueFor(params: signed, hashKey: samplePaymentKey, hashIV: samplePaymentIV)
-    #expect(
-      refusal(
-        of: parseEcpayForm("MerchantID=3002607&RtnCode=1&CheckMacValue=\(mac)"), by: client) == nil)
-    let malformed: [(raw: String, read: String)] = [
-      ("%", "%"), ("%%", "%%"), ("%A", "%A"), ("%G1", "%G1"), ("%1G", "%1G"), ("a%", "a%"),
-      ("%E6%B8", "\u{FFFD}"), ("%E6", "\u{FFFD}"), ("%AC", "\u{FFFD}"), ("%00", "\0"),
-      ("a%00b", "a\0b"), ("%7F", "\u{7F}"), ("%EF%BB%BF", "\u{FEFF}"), ("\0", "\0"),
-      ("%F0%9F%98", "\u{FFFD}"), ("%C0%80", "\u{FFFD}\u{FFFD}"),
-    ]
-    for (raw, read) in malformed {
-      let parsed = parseEcpayForm("MerchantID=3002607&RtnCode=1&Extra=\(raw)&CheckMacValue=\(mac)")
-      #expect(lastParamValue("Extra", in: parsed) == read, "\(raw.debugDescription)")
-      #expect(refusal(of: parsed, by: client) == forged, "\(raw.debugDescription)")
-      let withIt = checkMacValueFor(
-        params: signed + named([("Extra", read)]), hashKey: samplePaymentKey,
-        hashIV: samplePaymentIV)
+    let withMac = named([("CheckMacValue", mac)])
+    #expect(refusal(of: signed + withMac, by: client) == nil)
+    for text in [
+      "", "%", "%%", "%A", "%G1", "%1G", "a%", "&", "=", "+", "\u{FFFD}", "\u{FFFD}\u{FFFD}", "\0",
+      "a\0b",
+      "\u{7F}", "\u{FEFF}",
+    ] {
+      let extra = named([("Extra", text)])
       #expect(
-        refusal(
-          of: parseEcpayForm("MerchantID=3002607&RtnCode=1&Extra=\(raw)&CheckMacValue=\(withIt)"),
-          by: client) == nil,
-        "\(raw.debugDescription)")
-      // the same bytes as the name of a field, and split over two fields
+        refusal(of: signed + extra + withMac, by: client) == forged, "\(text.debugDescription)")
+      let macWithIt = checkMacValueFor(
+        params: signed + extra, hashKey: samplePaymentKey, hashIV: samplePaymentIV)
       #expect(
-        refusal(
-          of: parseEcpayForm("MerchantID=3002607&RtnCode=1&\(raw)=1&CheckMacValue=\(mac)"),
-          by: client) == forged)
+        refusal(of: signed + extra + named([("CheckMacValue", macWithIt)]), by: client) == nil,
+        "\(text.debugDescription)")
+      // the same text as the name of a field
+      #expect(
+        refusal(of: signed + named([(text, "1")]) + withMac, by: client) == forged,
+        "\(text.debugDescription)")
     }
-    let split = parseEcpayForm("MerchantID=3002607&RtnCode=1&A=%E6%B8&B=%AC&CheckMacValue=\(mac)")
-    #expect(lastParamValue("A", in: split) == "\u{FFFD}")
-    #expect(lastParamValue("B", in: split) == "\u{FFFD}")
-    #expect(refusal(of: split, by: client) == forged)
-    for body in ["%", "=", "&", "&&=&", "CheckMacValue", "CheckMacValue=%", "%=%&%=%"] {
-      #expect(refusal(of: parseEcpayForm(body), by: client) != nil, "\(body)")
+    for fields in [
+      [], [("", "")], [("%", "")], [("", ""), ("", "")], [("CheckMacValue", "")],
+      [("CheckMacValue", "%")], [("%", "%"), ("%", "%")],
+    ] {
+      #expect(refusal(of: named(fields), by: client) != nil, "\(fields)")
     }
   }
 }

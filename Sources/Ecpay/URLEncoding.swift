@@ -68,51 +68,6 @@ func queryUnescapeStrict(_ text: String) throws(QueryUnescapeError) -> String {
   return String(decoding: out, as: UTF8.self)
 }
 
-/// A form body ECPay answers with, as name and value pairs in the order their names first appear: `+` becomes a
-/// space, `%XX` a byte, a malformed `%` stays as it is, bytes that are not UTF-8 become U+FFFD, and of a repeated
-/// name the last value is kept.
-func parseEcpayForm(_ body: String) -> [(name: String, value: String)] {
-  var pairs: [(name: String, value: String)] = []
-  for segment in Array(body.utf8).split(
-    separator: UInt8(ascii: "&"), omittingEmptySubsequences: false)
-  {
-    if segment.isEmpty { continue }
-    let name: String
-    let value: String
-    if let equals = segment.firstIndex(of: UInt8(ascii: "=")) {
-      name = lenientDecode(segment[..<equals])
-      value = lenientDecode(segment[(equals + 1)...])
-    } else {
-      name = lenientDecode(segment)
-      value = ""
-    }
-    pairs.append((name: name, value: value))
-  }
-  return lastValueOfEachName(pairs)
-}
-
-private func lenientDecode(_ bytes: ArraySlice<UInt8>) -> String {
-  var out: [UInt8] = []
-  out.reserveCapacity(bytes.count)
-  var i = bytes.startIndex
-  while i < bytes.endIndex {
-    let byte = bytes[i]
-    if byte == UInt8(ascii: "+") {
-      out.append(UInt8(ascii: " "))
-      i += 1
-    } else if byte == UInt8(ascii: "%"), i + 2 < bytes.endIndex,
-      let hi = unhexNibble(bytes[i + 1]), let lo = unhexNibble(bytes[i + 2])
-    {
-      out.append((hi << 4) | lo)
-      i += 3
-    } else {
-      out.append(byte)
-      i += 1
-    }
-  }
-  return decodeLossyUTF8(out)
-}
-
 private func percentEncode(
   _ bytes: some Sequence<UInt8>, hex: [UInt8], keep: (UInt8) -> Bool
 ) -> String {

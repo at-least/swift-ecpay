@@ -309,11 +309,11 @@ other keys in the tests are ECPay's published encryption sample, or made up for 
 The unit tests never contact ECPay: their requests go to a server the test starts on `127.0.0.1`.
 
 The stage tests (`Tests/EcpayStageTests`) do call ECPay, and only its stage hosts, as those published merchants:
-they issue, read back and void an invoice, have ECPay refuse what it should, query an unknown trade and check the
-signature of ECPay's reply, and POST a signed checkout form to see ECPay's payment page, and the same form with one
-character of its `CheckMacValue` changed to see ECPay refuse it. A run sends about forty requests and voids each
-invoice it issued; an error names one it could not void by its number, or by its RelateNumber where no answer told the
-number.
+they issue, read back and void an invoice, have ECPay refuse what it should, query an unknown trade and new, unpaid
+ones and check the signature of ECPay's replies, and POST a signed checkout form to see ECPay's payment page, and the
+same form with one character of its `CheckMacValue` changed to see ECPay refuse it. A run sends about forty requests
+and voids each invoice it issued; an error names one it could not void by its number, or by its RelateNumber where no
+answer told the number.
 
 ## Development
 
@@ -337,5 +337,6 @@ swift test --no-parallel --filter '^EcpayStageTests\.'
 
 ## License
 
-MIT, see [LICENSE](LICENSE). The CheckMacValue and AES test vectors come from
-[ecpay-rs](https://github.com/at-least/ecpay-rs) (MIT), which took them from ECPay's documentation and official SDKs.
+MIT, see [LICENSE](LICENSE). Most of the CheckMacValue and AES test vectors come from
+[ecpay-rs](https://github.com/at-least/ecpay-rs) (MIT), which took them from ECPay's documentation and official
+SDKs.

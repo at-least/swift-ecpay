@@ -46,6 +46,8 @@ public struct EcpayPaymentClient: Sendable, CustomStringConvertible, CustomDebug
   /// them chooses the hash: `1`, or none, is SHA-256, `0` MD5, and any other is refused. So is a form whose `MerchantID`
   /// is missing or is not the client's own: it would be sent with a signature ECPay refuses. And so is a form with a
   /// `CustomField1` to `CustomField4` for which `verifiedCallback(_:)` would refuse the callback, once the buyer had paid.
+  ///
+  /// Put no `&` in a `CustomField` of a checkout form: `queryTradeInfo` cannot read what ECPay answers about its trade.
   public func checkMacValue(_ params: [(name: String, value: String)]) throws(EcpayError) -> String
   {
     let merchants = params.filter { sameBytes($0.name, "MerchantID") }.map(\.value)
@@ -118,6 +120,10 @@ public struct EcpayPaymentClient: Sendable, CustomStringConvertible, CustomDebug
   /// reply's `CheckMacValue` is verified with SHA-256 over the fields as received, whatever `EncryptType` the
   /// reply names; a reply that fails it throws `.replyNotSigned` and none of it is returned. A verified
   /// reply that names another `MerchantTradeNo`, or none, throws `.replyForAnotherTrade`.
+  ///
+  /// A trade whose checkout form had an `&` in a `CustomField` cannot be read: stage answers with that `&` as it is, which
+  /// cannot be told from the one between two fields. The call then throws `.replyNotSigned` however often it is made, or,
+  /// where what follows the `&` reads as a field in its place, gives the `CustomField` cut there.
   public func queryTradeInfo(
     merchantTradeNo: String, now: Date
   ) async throws(EcpayError) -> EcpayQueryTradeInfoOutput {
@@ -212,11 +218,27 @@ private func ambiguity(name: String, value: String) -> String? {
   return nil
 }
 
+/// The fields of a QueryTradeInfo reply, in the order their names first appear and of a repeated name with the last
+/// value: `text` split at each `&`, and each part at its first `=`. ECPay's document does not say that nothing in the
+/// reply is escaped, and its stage shows it: an `ItemName` with a `+`, a `%41` or a `%2B` comes back with it, and the
+/// `CheckMacValue` is that of the text as it came. So nothing is decoded here. A callback's body is another thing, a form
+/// whose every value is escaped, which the caller's web framework decodes.
+func queryTradeInfoReplyFields(_ text: String) -> [(name: String, value: String)] {
+  lastValueOfEachName(
+    text.utf8.split(separator: UInt8(ascii: "&")).map { part in
+      let equals = part.firstIndex(of: UInt8(ascii: "=")) ?? part.endIndex
+      return (
+        name: String(decoding: part[..<equals], as: UTF8.self),
+        value: String(decoding: part[equals...].dropFirst(), as: UTF8.self)
+      )
+    })
+}
+
 /// What `text`, which QueryTradeInfo answered about `merchantTradeNo`, says once `keys`, those of `merchantID`, verify it.
 func tradeInfo(
   ofReply text: String, askedFor merchantTradeNo: String, merchantID: String, keys: EcpayPaymentKeys
 ) throws(EcpayError) -> EcpayQueryTradeInfoOutput {
-  let reply = parseEcpayForm(text)
+  let reply = queryTradeInfoReplyFields(text)
   guard let got = lastParamValue("CheckMacValue", in: reply) else {
     throw .replyNotSigned(merchantID: merchantID, hasCheckMacValue: false)
   }
@@ -246,9 +268,13 @@ public struct EcpayCallback: Sendable {
 public struct EcpayQueryTradeInfoOutput: Equatable, Sendable {
   /// The trade that was asked about, which the reply names.
   public let merchantTradeNo: String
-  /// Every field of the reply but its `CheckMacValue`, decoded, in the order ECPay sent them: those that have a property
-  /// here and whatever else the reply has (`ItemName`, a card's or a store code's own fields). Of a repeated name only its
-  /// last value is here, the one that was verified.
+  /// Every field of the reply but its `CheckMacValue`, each as ECPay sent it, in the order it sent them: those that have
+  /// a property here and whatever else the reply has (`ItemName`, a card's or a store code's own fields). Of a repeated
+  /// name only its last value is here, the one that was verified.
+  ///
+  /// A text is not always the one of the checkout form: stage answers an `ItemName` with a space for each `&` and `=` it
+  /// had, which its document of QueryTradeInfo does not say, and a `CustomField` decoded once more than the form's body
+  /// was, so that its `+` is a space and its `%41` an `A`.
   public let fields: [(name: String, value: String)]
 
   // Each of these is the field of its name as `field(_:)` gives it, nil when the reply has none.

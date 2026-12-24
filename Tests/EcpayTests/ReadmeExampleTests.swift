@@ -234,7 +234,7 @@ private let serverEnvironment = deadProxyEnvironment.merging([
         switch request.path {
         case "/Cashier/QueryTradeInfo/V5":
           return FakeAnswer(
-            body: signedFormReply([
+            body: signedTradeInfoReply([
               (name: "MerchantID", value: stageMerchantID),
               (name: "MerchantTradeNo", value: "order0001"),
               (name: "TradeAmt", value: "300"), (name: "TradeStatus", value: "1"),
@@ -325,7 +325,7 @@ private let serverEnvironment = deadProxyEnvironment.merging([
     var fields: [(name: String, value: String)] = [(name: "MerchantTradeNo", value: "order0001")]
     if let amount { fields.append((name: "TradeAmt", value: amount)) }
     if let status { fields.append((name: "TradeStatus", value: status)) }
-    return FakeAnswer(body: signedFormReply(fields))
+    return FakeAnswer(body: signedTradeInfoReply(fields))
   }
 
   @Test func theExampleRefusesACallbackThatIsNotSignedOrIsAboutNoOrderAndAsksECPayNothing()
@@ -407,7 +407,7 @@ private let serverEnvironment = deadProxyEnvironment.merging([
     var fields: [(name: String, value: String)] = [(name: "MerchantTradeNo", value: "order0001")]
     if let amount { fields.append((name: "TradeAmt", value: amount)) }
     if let status { fields.append((name: "TradeStatus", value: status)) }
-    let trade = FakeAnswer(body: signedFormReply(fields))
+    let trade = FakeAnswer(body: signedTradeInfoReply(fields))
     let invoice = FakeAnswer(body: try encryptedEnvelope(json: found))
     let issue = FakeAnswer(body: try encryptedEnvelope(json: issued))
     let responder: @Sendable (Received) -> FakeAnswer = { request in
