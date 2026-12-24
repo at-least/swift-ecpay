@@ -97,9 +97,19 @@ public struct EcpayInvoiceClient: Sendable, CustomStringConvertible, CustomDebug
         ])),
       .init("Data", .string(encryptedData)),
     ])
-    let answer = try await sender.send(
-      call: call, body: Data(envelope.bytes()),
-      contentType: "application/json; charset=utf-8", to: url)
+    let answer: Data
+    do {
+      answer = try await sender.send(
+        call: call, body: Data(envelope.bytes()),
+        contentType: "application/json; charset=utf-8", to: url)
+    } catch {
+      if case .httpStatus(_, _, let body) = error,
+        let refusal = refusalBeforeReading(body, of: call)
+      {
+        throw refusal
+      }
+      throw error
+    }
     return try decodeEnvelope(body: decodeLossyUTF8(answer), of: call, keys: keys)
   }
 }

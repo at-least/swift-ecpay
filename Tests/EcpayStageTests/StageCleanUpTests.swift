@@ -90,12 +90,12 @@ import Testing
     )
   }
 
-  /// Failures of `Issue` after which ECPay may have issued: no answer, one that broke off, a gateway's, a status 500 with
-  /// another TransCode than the two stage gives before it reads the request, one that says nothing.
+  /// Failures of `Issue` after which ECPay may have issued: no answer, one that broke off, a gateway's, one that says
+  /// nothing.
   private static let maybeIssued: [EcpayError] = [
     .noAnswer(call: .issue, "no answer"), .bodyReadFailed(call: .issue, "it broke off"),
     .httpStatus(call: .issue, status: 502, body: "Bad Gateway"),
-    .httpStatus(call: .issue, status: 500, body: ""), refusedBeforeReading(transCode: 999),
+    .httpStatus(call: .issue, status: 500, body: ""),
     .httpStatusBodyReadFailed(call: .issue, status: 504, reason: "it broke off"),
     .responseTooLarge(call: .issue, declaredLength: nil),
     .notAnEnvelope(call: .issue, body: "<html>"),
@@ -128,16 +128,6 @@ import Testing
     }
   }
 
-  /// What stage answers with status 500 before it reads `Data`, as it sent it on 2026-12-12 for a Timestamp of 2020; the
-  /// TransCode 110 is the one of `Data` it cannot decrypt.
-  private static func refusedBeforeReading(transCode: Int64) -> EcpayError {
-    .httpStatus(
-      call: .issue, status: 500,
-      body:
-        #"{"PlatformID":0,"MerchantID":2000132,"RpHeader":{"Timestamp":1797017475,"RqID":null,"Revision":"3.0.0"},"TransCode":\#(transCode),"TransMsg":"m","Data":null}"#
-    )
-  }
-
   /// What `issuedOrVoided` throws where `Issue` throws `failure`, which cannot have issued an invoice: a look-up would find
   /// one here, and voiding it ends the test.
   private func errorWithNoLookUp(after failure: EcpayError) async throws -> EcpayError? {
@@ -163,14 +153,6 @@ import Testing
 
   @Test func aTransCodeOtherThan1GoesOnAsItIsAndNothingIsLookedUp() async throws {
     let refused = EcpayError.transCode(call: .issue, code: 104, message: "m")
-    #expect(try await errorWithNoLookUp(after: refused) == refused)
-  }
-
-  @Test(arguments: [104, 110] as [Int64])
-  func aStatus500WithTheTransCodeOfARequestStageDidNotReadGoesOnAsItIsAndNothingIsLookedUp(
-    _ transCode: Int64
-  ) async throws {
-    let refused = Self.refusedBeforeReading(transCode: transCode)
     #expect(try await errorWithNoLookUp(after: refused) == refused)
   }
 

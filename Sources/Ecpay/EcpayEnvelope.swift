@@ -5,11 +5,7 @@ let b2cInvoiceRevision = "3.0.0"
 /// as stage sends it, the two IDs as numbers. A body that is no envelope (not an object, an HTML error page,
 /// `{}`: anything without a whole-number `TransCode`) throws `.notAnEnvelope`, never read as `TransCode` 0. Nothing reads
 /// `RpHeader`, the IDs or, beside a `TransCode` of 1, `TransMsg`, so that none of them makes an answer unreadable; a
-/// `TransCode` other than 1 throws `.transCode` before `Data` is looked at.
-///
-/// Stage answers what it refuses before reading `Data` (a `Timestamp` more than ten minutes off: `TransCode`
-/// 104; `Data` it cannot decrypt: 110) with status 500 and this envelope as the body, so those reach the caller
-/// as `.httpStatus` with the envelope in its text, not as `.transCode`.
+/// `TransCode` other than 1 throws `.transCode` before `Data` is looked at, whatever that is.
 func decodeEnvelope(
   body: String, of call: EcpayCall, keys: EcpayInvoiceKeys
 ) throws(EcpayError) -> JSONValue {
@@ -19,7 +15,24 @@ func decodeEnvelope(
   guard envelope.transCode == 1 else {
     throw .transCode(call: call, code: envelope.transCode, message: envelope.transMsg)
   }
-  return try ecpayDecryptJSON(envelope.data, of: call, keys: keys).value
+  let data: String
+  switch envelope.data {
+  case nil, .null: data = ""
+  case .string(let text): data = text
+  case .some: throw .notAnEnvelope(call: call, body: body)
+  }
+  return try ecpayDecryptJSON(data, of: call, keys: keys).value
+}
+
+/// ECPay's refusal of a request to `call` that it did not read, where `body`, that of an answer with a status other than
+/// 2xx, says so; nil where it does not, and ECPay may have done what the request asks. Stage sends it so, with status 500
+/// and the envelope as the body: `TransCode` 104 for a `Timestamp` more than ten minutes off, 110 for `Data` it cannot
+/// decrypt. No other `TransCode` is known to say that nothing was read.
+func refusalBeforeReading(_ body: String, of call: EcpayCall) -> EcpayError? {
+  guard let envelope = parseEnvelope(body), [104, 110].contains(envelope.transCode) else {
+    return nil
+  }
+  return .transCode(call: call, code: envelope.transCode, message: envelope.transMsg)
 }
 
 /// A message of ECPay's as text: a string's content, nothing for null, and any other JSON as it is written. What it says is
@@ -35,7 +48,7 @@ func textOfMessage(_ message: JSONValue) -> String {
 private struct ParsedEnvelope {
   var transCode: Int64
   var transMsg: String
-  var data: String
+  var data: JSONValue?
 }
 
 private func parseEnvelope(_ body: String) -> ParsedEnvelope? {
@@ -50,15 +63,7 @@ private func parseEnvelope(_ body: String) -> ParsedEnvelope? {
   else {
     return nil
   }
-  let transMsg = root.member("TransMsg").map(textOfMessage) ?? ""
-  let data: String
-  switch root.member("Data") {
-  case nil, .null:
-    data = ""
-  case .string(let s):
-    data = s
-  default:
-    return nil
-  }
-  return ParsedEnvelope(transCode: transCode, transMsg: transMsg, data: data)
+  return ParsedEnvelope(
+    transCode: transCode, transMsg: root.member("TransMsg").map(textOfMessage) ?? "",
+    data: root.member("Data"))
 }

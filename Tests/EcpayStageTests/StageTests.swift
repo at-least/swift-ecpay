@@ -281,19 +281,16 @@ private let relateNumberUsed: Int64 = 5_070_357
       switch error {
       case .notSent(_, let reason), .noAnswer(_, let reason):
         throw StageUnreachable(reason: reason)
-      case .httpStatus(.getIssue, let status, let body):
-        #expect(status == 500)
-        #expect(body.contains(#""TransCode":110"#))
-        #expect(body.contains("decrypt"))
+      case .transCode(.getIssue, let code, let message):
+        #expect(code == 110)
+        #expect(message.contains("decrypt"), "\(message)")
       default:
         throw error
       }
     }
   }
 
-  // Stage refuses these before it reads Data, with status 500 and the envelope as the body: the caller sees
-  // `.httpStatus`, not `.transCode`.
-  @Test func stageRefusesATimestampOf2020WithStatus500AndTransCode104InItsBody() async throws {
+  @Test func stageRefusesATimestampOf2020WithTransCode104BeforeItReadsTheData() async throws {
     let client = try stageInvoiceClient.get()
     let longPast = Date(timeIntervalSince1970: 1_600_000_000)
     do {
@@ -303,10 +300,9 @@ private let relateNumberUsed: Int64 = 5_070_357
       switch error {
       case .notSent(_, let reason), .noAnswer(_, let reason):
         throw StageUnreachable(reason: reason)
-      case .httpStatus(.getIssue, let status, let body):
-        #expect(status == 500)
-        #expect(body.contains(#""TransCode":104"#))
-        #expect(body.contains("Timestamp"))
+      case .transCode(.getIssue, let code, let message):
+        #expect(code == 104)
+        #expect(message.contains("Timestamp"), "\(message)")
       default:
         throw error
       }

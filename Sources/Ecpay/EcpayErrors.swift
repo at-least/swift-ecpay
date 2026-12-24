@@ -74,7 +74,7 @@ public enum EcpayError: Error, Equatable, Sendable, CustomStringConvertible {
   case httpStatus(call: EcpayCall, status: Int, body: String)
   case httpStatusBodyReadFailed(call: EcpayCall, status: Int, reason: String)
   case responseTooLarge(call: EcpayCall, declaredLength: Int64?)
-  /// ECPay refused an invoice request before it read its `Data`.
+  /// ECPay refused an invoice request before it read its `Data`, whatever HTTP status it said that with.
   case transCode(call: EcpayCall, code: Int64, message: String)
   case notAnEnvelope(call: EcpayCall, body: String)
   /// The `Data` of an invoice reply is not what ECPay's document says: `reason` names the member, and never its value.

@@ -239,9 +239,9 @@ An error's `description` names ECPay's call, what was found, what was wanted and
 ECPay answered with has its control characters escaped and is cut at 512 characters, so one error stays one bounded log
 line.
 
-ECPay answers an invoice request it refuses before reading it (a `Timestamp` more than ten minutes off, `Data`
-it cannot decrypt) with status 500, so that failure is `EcpayError.httpStatus` with ECPay's `TransCode` and message
-in its body, not `.transCode`.
+ECPay answers an invoice request that it refuses before it reads it (`TransCode` 104 for a `Timestamp` more than ten
+minutes off, 110 for `Data` it cannot decrypt) with status 500. That is `EcpayError.transCode`, `.refused`, as it would
+be with status 200. Every other answer with a status that is not 2xx is `EcpayError.httpStatus`, `.unknown`.
 
 ## Hosts
 

@@ -256,6 +256,10 @@ import Testing
         .transCode(call: .getIssue, code: 128, message: "System exception")
       ),
       (#"{"TransCode":0}"#, .transCode(call: .getIssue, code: 0, message: "")),
+      (
+        #"{"TransCode":104,"TransMsg":"m","Data":5}"#,
+        .transCode(call: .getIssue, code: 104, message: "m")
+      ),
       (#"{}"#, .notAnEnvelope(call: .getIssue, body: #"{}"#)),
       (
         #"{"RtnCode":1,"Data":"x"}"#,
@@ -330,8 +334,8 @@ import Testing
 }
 
 @Suite struct InvoiceReplyTests {
-  /// What each of the three calls throws when ECPay answers `body`, nil for one that takes it.
-  private func errors(answering body: String) async throws -> [EcpayError?] {
+  /// What each of the three calls throws when ECPay answers `body` with `status`, nil for one that takes it.
+  private func errors(answering body: String, status: Int = 200) async throws -> [EcpayError?] {
     func error<Output>(of call: () async throws(EcpayError) -> Output) async -> EcpayError? {
       do {
         _ = try await call()
@@ -340,7 +344,7 @@ import Testing
         return error
       }
     }
-    return try await withFakeECPay(answering: FakeAnswer(body: body)) { fake in
+    return try await withFakeECPay(answering: FakeAnswer(status: status, body: body)) { fake in
       let client = try invoiceClient(fake.origin)
       let issue = await error { () async throws(EcpayError) in
         try await client.issueInvoice(blankIssueInput(), now: fixedNow)
@@ -385,21 +389,34 @@ import Testing
         try await client.issueInvoice(blankIssueInput(), now: fixedNow)
       }
     }
-    try await withFakeECPay(answering: FakeAnswer(status: 500, body: stale)) { fake in
-      let client = try invoiceClient(fake.origin)
-      await #expect(throws: EcpayError.httpStatus(call: .getIssue, status: 500, body: stale)) {
-        try await client.lookUpInvoice(.relateNumber("o1"), now: fixedNow)
-      }
+    for status in [500, 200] {
+      #expect(
+        try await errors(answering: stale, status: status)
+          == [EcpayCall.issue, .invalid, .getIssue].map {
+            .transCode(
+              call: $0, code: 104, message: "Timestamp is over 10 minutes than it just produced.")
+          }, "status \(status)")
     }
-    try await withFakeECPay(answering: FakeAnswer(body: stale)) { fake in
-      let client = try invoiceClient(fake.origin)
-      await #expect(
-        throws: EcpayError.transCode(
-          call: .getIssue, code: 104, message: "Timestamp is over 10 minutes than it just produced."
-        )
-      ) {
-        try await client.lookUpInvoice(.relateNumber("o1"), now: fixedNow)
-      }
+  }
+
+  @Test func anAnswerWithAStatusOtherThan2xxIsARefusalOnlyWithATransCodeOfARequestECPayDidNotRead()
+    async throws
+  {
+    let calls: [EcpayCall] = [.issue, .invalid, .getIssue]
+    for (status, code) in [(500, 104), (500, 110), (400, 110)] as [(Int, Int64)] {
+      let refused = try await errors(
+        answering: #"{"TransCode":\#(code),"TransMsg":"m","Data":null}"#, status: status)
+      #expect(refused == calls.map { .transCode(call: $0, code: code, message: "m") })
+      #expect(refused.map { $0?.requestOutcome } == [.refused, .refused, .refused])
+    }
+    for body in [
+      #"{"TransCode":999,"TransMsg":"m","Data":null}"#, #"{"TransCode":1,"TransMsg":"m"}"#,
+      #"{"TransCode":"104"}"#, "TransCode 104", "",
+    ] {
+      let unknown = try await errors(answering: body, status: 500)
+      #expect(
+        unknown == calls.map { .httpStatus(call: $0, status: 500, body: body) }, "\(body)")
+      #expect(unknown.map { $0?.requestOutcome } == [.unknown, .unknown, .unknown], "\(body)")
     }
   }
 

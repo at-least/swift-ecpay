@@ -224,20 +224,11 @@ func issueOnStage(
 }
 
 /// Whether no invoice can stand after `Issue` failed with `failure`: it was thrown before anything was sent, or ECPay
-/// refused the request before it read its `Data`, by a TransCode that is not 1, in an answer of its own or in the one that
-/// stage sends with status 500 (104 for a `Timestamp` more than ten minutes off, 110 for `Data` it cannot decrypt).
+/// refused the request.
 private func cannotHaveIssued(_ failure: any Error) -> Bool {
   if let unreachable = failure as? StageUnreachable { return unreachable.nothingWasSent }
   guard let failure = failure as? EcpayError else { return false }
-  if failure.requestOutcome != .unknown { return true }
-  switch failure {
-  case .httpStatus(.issue, 500, let body):
-    guard let envelope = try? parseJSON(body.utf8),
-      case .number(let code)? = envelope.member("TransCode")
-    else { return false }
-    return [104, 110].contains(code.int64)
-  default: return false
-  }
+  return failure.requestOutcome != .unknown
 }
 
 /// What `issueInvoice` answers. Where it throws what `cannotHaveIssued` knows, that error goes on and nothing is looked up.
