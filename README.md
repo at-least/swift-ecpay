@@ -151,12 +151,18 @@ struct Order {
 /// What a ReturnURL handler answers ECPay. `body` is the decoded fields of the POST body, `order` finds the shop's own
 /// record of a MerchantTradeNo, `markPaid` records the payment, and changes nothing where it is recorded already, as two
 /// callbacks about one trade may be answered at the same time, and `log` writes a line for the shop's own eyes.
+///
+/// Callbacks alone do not get every paid order marked. By ECPay's document, a callback that is not answered "1|OK" is sent
+/// again after 5 to 15 minutes, four times that day, and then no more: a paid order whose callbacks all came while ECPay
+/// could not be asked, or while the trade's status was not yet 1, would stay unpaid for good. So the shop also asks
+/// `queryTradeInfo` by itself, for some days after the checkout, about each of its orders that is still unpaid, and marks it
+/// paid by the same status and amount as here. It asks about one after another: ECPay answers calls that come too fast with
+/// status 403, and wants 30 minutes without one.
 func answerToCallback(
   client: EcpayPaymentClient, body: [(name: String, value: String)],
   order: (String) -> Order?, markPaid: (String) -> Void, log: (String) -> Void
 ) async -> String {
-  // Every refusal is the same answer, so a forger learns nothing from it. ECPay sends a callback again until it reads
-  // "1|OK".
+  // Every refusal is the same answer, so a forger learns nothing from it. ECPay sends the callback again, a few times.
   let refusal = "0|Error"
   let callback: EcpayCallback
   do {
@@ -172,10 +178,17 @@ func answerToCallback(
     log("a callback with a right CheckMacValue is about no order of this shop")
     return refusal
   }
+  // Any other RtnCode is no payment, or none yet. The callback is answered "1|OK" and does not come again, so this line of
+  // the log is all that the shop hears of it.
+  guard callback.field("RtnCode") == "1" else {
+    log(
+      "a callback about order \(recorded.tradeNo) has RtnCode \(callback.field("RtnCode") ?? "none"), and 1 alone is a payment: look the trade up in ECPay's merchant console"
+    )
+    return "1|OK"
+  }
   // A callback that comes again changes nothing. `SimulatePaid` is 1 for the test callback ECPay's merchant console
   // sends, which is no payment.
-  guard callback.field("RtnCode") == "1", callback.field("SimulatePaid") != "1", !recorded.paid
-  else { return "1|OK" }
+  guard callback.field("SimulatePaid") != "1", !recorded.paid else { return "1|OK" }
   // ECPay's signature does not hold where one field ends and the next begins, so the callback says only which trade to ask
   // ECPay about, and the answer alone says whether it is paid, and with what amount.
   let trade: EcpayQueryTradeInfoOutput
@@ -213,7 +226,8 @@ enum InvoicingError: Error, Equatable {
 /// Asks ECPay whether the trade is paid and, if so, issues its invoice, unless it has one: the invoice's number, or nil
 /// for a trade whose status is 0. That is one nobody has paid yet, and also one whose bank has not answered ECPay yet, or
 /// whose BNPL application is not decided. By ECPay's document of QueryTradeInfo, ask again ten minutes later for a card
-/// or TWQR; for ATM, CVS, BARCODE and BNPL, wait for the callback.
+/// or TWQR; for ATM, CVS, BARCODE and BNPL, wait for the callback. Where none comes, the shop's own asking finds the
+/// payment, as `answerToCallback` says.
 ///
 /// The trade's number is the invoice's RelateNumber too, and ECPay takes 123abc456 and 123ABC456 as one RelateNumber: of two
 /// trades whose numbers differ by letter case alone, the second is given the number of the first's invoice and has none of
