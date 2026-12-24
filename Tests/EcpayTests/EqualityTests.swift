@@ -20,7 +20,8 @@ struct TextComparison: Sendable, CustomTestStringConvertible {
 @Suite struct EqualityTests {
   @Test(arguments: [
     TextComparison("EcpayQueryTradeInfoOutput") { text in
-      blankTradeOutput { $0.tradeNo = text } != blankTradeOutput { $0.tradeNo = "1" }
+      blankTradeOutput { $0.merchantTradeNo = text }
+        != blankTradeOutput { $0.merchantTradeNo = "1" }
     },
     TextComparison("EcpayQueryTradeInfoOutput.fields") { text in
       blankTradeOutput { $0.fields = [(name: text, value: "")] }
@@ -122,13 +123,7 @@ struct TextComparison: Sendable, CustomTestStringConvertible {
     #expect(
       faultsOfEquality(
         of: blankTradeOutput { $0.fields = [(name: composed, value: composed)] },
-        texts: [
-          \.merchantID, \.merchantTradeNo, \.storeID, \.tradeNo, \.tradeAmt, \.paymentDate,
-          \.paymentType,
-          \.handlingCharge, \.paymentTypeChargeFee, \.tradeDate, \.tradeStatus, \.customField1,
-          \.customField2,
-          \.customField3, \.customField4,
-        ],
+        texts: [\.merchantTradeNo],
         others: [{ $0.fields[0].name = decomposed }]) == [])
     #expect(
       blankTradeOutput { $0.fields = [(name: "a", value: composed)] }
@@ -249,6 +244,7 @@ struct TextComparison: Sendable, CustomTestStringConvertible {
         withText.flatMap { [$0(composed), $0(decomposed)] } + [
           .api(call: .invalid, code: 1, message: composed),
           .validation(call: .issue, composed),
+          .replyForAnotherTrade(asked: composed, answered: nil),
           .api(call: .issue, code: 2, message: composed),
           .httpStatus(call: .invalid, status: 500, body: composed),
           .httpStatus(call: .issue, status: 501, body: composed),

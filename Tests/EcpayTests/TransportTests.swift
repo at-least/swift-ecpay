@@ -77,12 +77,13 @@ import Testing
 
   // ecpay-rs tests/transport_edge.rs: exactly_one_mib_body_is_accepted.
   @Test func anAnswerOfExactlyOneMebibyteIsRead() async throws {
-    let prefix = "MerchantID=2000132&TradeStatus=1&CustomField1="
+    let prefix = "MerchantID=2000132&MerchantTradeNo=exact_1m&TradeStatus=1&CustomField1="
     let padding = String(
       repeating: "a", count: (1 << 20) - prefix.utf8.count - "&CheckMacValue=".utf8.count - 64)
     let mac = checkMacValueFor(
       params: [
-        (name: "MerchantID", value: stageMerchantID), (name: "TradeStatus", value: "1"),
+        (name: "MerchantID", value: stageMerchantID), (name: "MerchantTradeNo", value: "exact_1m"),
+        (name: "TradeStatus", value: "1"),
         (name: "CustomField1", value: padding),
       ], hashKey: stagePaymentKey, hashIV: stagePaymentIV)
     let body = prefix + padding + "&CheckMacValue=" + mac
@@ -92,7 +93,7 @@ import Testing
         fake in
         let out = try await paymentClient(fake.origin).queryTradeInfo(
           merchantTradeNo: "exact_1m", now: fixedNow)
-        #expect(out.customField1.utf8.count == padding.utf8.count)
+        #expect(out.customField1?.utf8.count == padding.utf8.count)
       }
     }
   }
@@ -249,7 +250,10 @@ import Testing
         try await client.queryTradeInfo(merchantTradeNo: "order_x", now: fixedNow)
       }
     }
-    var small = FakeAnswer(body: signedFormReply([(name: "TradeStatus", value: "1")]))
+    var small = FakeAnswer(
+      body: signedFormReply([
+        (name: "MerchantTradeNo", value: "order_x"), (name: "TradeStatus", value: "1"),
+      ]))
     small.endsBodyByClosing = true
     try await withFakeECPay(answering: small) { fake in
       let out = try await paymentClient(fake.origin).queryTradeInfo(

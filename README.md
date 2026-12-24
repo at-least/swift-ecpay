@@ -19,7 +19,7 @@ All-in-One payment (全方位金流), `EcpayPaymentClient` with `EcpayPaymentKey
   signature is ECPay's, always with SHA-256, and no name comes twice. What it returns is the only thing to read of a
   callback: the body that was given may hold a field ECPay never signed.
 - `EcpayPaymentClient.queryTradeInfo(merchantTradeNo:now:)`: `QueryTradeInfo/V5`. The reply's `CheckMacValue` is verified
-  and a reply that names another trade is refused; every other field of it is returned in `fields`,
+  and a reply that names another trade, or none, is refused; every other field of it is returned in `fields`,
   and most have a property of their own too: `ItemName` is one that `fields` alone has.
 
 B2C e-invoice (B2C 電子發票, revision 3.0.0), `EcpayInvoiceClient` with `EcpayInvoiceKeys`, each request and reply AES-CBC
@@ -159,11 +159,11 @@ func answerToCallback(
 
 /// Why there is no invoice number to give.
 enum InvoicingError: Error, Equatable {
-  /// The trade's status is neither 0 nor 1. By ECPay's document of QueryTradeInfo the payment failed (10200095) or the
+  /// The trade's status is neither 0 nor 1, nil where ECPay names none. By ECPay's document of QueryTradeInfo the payment failed (10200095) or the
   /// BNPL application was refused (10200163); ECPay's stage answers 10200047 for a trade it does not know.
-  case tradeHasAnotherStatus(tradeNo: String, status: String)
-  /// ECPay says that the trade is paid, and its amount is no whole number.
-  case amountIsNoNumber(tradeNo: String, amount: String)
+  case tradeHasAnotherStatus(tradeNo: String, status: String?)
+  /// ECPay says that the trade is paid, and its amount is no whole number, nil where ECPay names none.
+  case amountIsNoNumber(tradeNo: String, amount: String?)
   /// The trade's invoice was voided (作廢) or cancelled (註銷), or ECPay does not say that it stands. ECPay takes a
   /// RelateNumber once, so where the trade is to have another invoice, that one needs a RelateNumber of its own.
   case invoiceDoesNotStand(tradeNo: String, invoiceNo: String)
@@ -183,7 +183,7 @@ func invoicePaidTrade(clients: EcpayClients, tradeNo: String) async throws -> St
   default:
     throw InvoicingError.tradeHasAnotherStatus(tradeNo: tradeNo, status: trade.tradeStatus)
   }
-  guard let amount = Int64(trade.tradeAmt) else {
+  guard let amount = trade.tradeAmt.flatMap({ Int64($0) }) else {
     throw InvoicingError.amountIsNoNumber(tradeNo: tradeNo, amount: trade.tradeAmt)
   }
   let existing = try await clients.invoice.lookUpInvoice(.relateNumber(tradeNo), now: Date())

@@ -103,11 +103,11 @@ func answerToCallback(
 
 /// Why there is no invoice number to give.
 enum InvoicingError: Error, Equatable {
-  /// The trade's status is neither 0 nor 1. By ECPay's document of QueryTradeInfo the payment failed (10200095) or the
+  /// The trade's status is neither 0 nor 1, nil where ECPay names none. By ECPay's document of QueryTradeInfo the payment failed (10200095) or the
   /// BNPL application was refused (10200163); ECPay's stage answers 10200047 for a trade it does not know.
-  case tradeHasAnotherStatus(tradeNo: String, status: String)
-  /// ECPay says that the trade is paid, and its amount is no whole number.
-  case amountIsNoNumber(tradeNo: String, amount: String)
+  case tradeHasAnotherStatus(tradeNo: String, status: String?)
+  /// ECPay says that the trade is paid, and its amount is no whole number, nil where ECPay names none.
+  case amountIsNoNumber(tradeNo: String, amount: String?)
   /// The trade's invoice was voided (作廢) or cancelled (註銷), or ECPay does not say that it stands. ECPay takes a
   /// RelateNumber once, so where the trade is to have another invoice, that one needs a RelateNumber of its own.
   case invoiceDoesNotStand(tradeNo: String, invoiceNo: String)
@@ -127,7 +127,7 @@ func invoicePaidTrade(clients: EcpayClients, tradeNo: String) async throws -> St
   default:
     throw InvoicingError.tradeHasAnotherStatus(tradeNo: tradeNo, status: trade.tradeStatus)
   }
-  guard let amount = Int64(trade.tradeAmt) else {
+  guard let amount = trade.tradeAmt.flatMap({ Int64($0) }) else {
     throw InvoicingError.amountIsNoNumber(tradeNo: tradeNo, amount: trade.tradeAmt)
   }
   let existing = try await clients.invoice.lookUpInvoice(.relateNumber(tradeNo), now: Date())
@@ -293,14 +293,13 @@ private let serverEnvironment = deadProxyEnvironment.merging([
   /// A server that answers `invoicePaidTrade` about order0001: a trade of `status` and `amount`, `found` what GetIssue
   /// answers and `issued` what Issue does.
   private func invoicing(
-    status: String = "1", amount: String = "300", found: String = #"{"RtnCode":2}"#,
+    status: String? = "1", amount: String? = "300", found: String = #"{"RtnCode":2}"#,
     issued: String = #"{"RtnCode":1,"InvoiceNo":"AB12345678"}"#
   ) async throws -> (result: Result<String?, any Error>, asked: [String]) {
-    let trade = FakeAnswer(
-      body: signedFormReply([
-        (name: "MerchantTradeNo", value: "order0001"), (name: "TradeAmt", value: amount),
-        (name: "TradeStatus", value: status),
-      ]))
+    var fields: [(name: String, value: String)] = [(name: "MerchantTradeNo", value: "order0001")]
+    if let amount { fields.append((name: "TradeAmt", value: amount)) }
+    if let status { fields.append((name: "TradeStatus", value: status)) }
+    let trade = FakeAnswer(body: signedFormReply(fields))
     let invoice = FakeAnswer(body: try encryptedEnvelope(json: found))
     let issue = FakeAnswer(body: try encryptedEnvelope(json: issued))
     let responder: @Sendable (Received) -> FakeAnswer = { request in
@@ -330,8 +329,8 @@ private let serverEnvironment = deadProxyEnvironment.merging([
     #expect(unpaid.asked == ["QueryTradeInfo"])
   }
 
-  @Test(arguments: ["10200095", "10200163", "10200047", ""])
-  func theExampleNamesAStatusThatIsNeither0Nor1(_ status: String) async throws {
+  @Test(arguments: ["10200095", "10200163", "10200047", "", nil])
+  func theExampleNamesAStatusThatIsNeither0Nor1(_ status: String?) async throws {
     let end = try await invoicing(status: status)
     #expect(end.asked == ["QueryTradeInfo"])
     #expect(
@@ -349,8 +348,8 @@ private let serverEnvironment = deadProxyEnvironment.merging([
     #expect(standing.asked == ["QueryTradeInfo", "GetIssue"])
   }
 
-  @Test(arguments: ["", "300.5", "NT$300"])
-  func theExampleSaysThatAPaidTradesAmountIsNoNumber(_ amount: String) async throws {
+  @Test(arguments: ["", "300.5", "NT$300", nil])
+  func theExampleSaysThatAPaidTradesAmountIsNoNumber(_ amount: String?) async throws {
     let unread = try await invoicing(amount: amount)
     #expect(unread.asked == ["QueryTradeInfo"])
     #expect(throws: InvoicingError.amountIsNoNumber(tradeNo: "order0001", amount: amount)) {

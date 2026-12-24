@@ -328,6 +328,10 @@ import Testing
         #"ecpay QueryTradeInfo: ECPay's signed reply is about MerchantTradeNo "b\n", and "a" was asked about: take nothing from it and ask again"#
       ),
       (
+        .replyForAnotherTrade(asked: "a", answered: nil),
+        #"ecpay QueryTradeInfo: ECPay's signed reply names no MerchantTradeNo, and "a" was asked about: take nothing from it and ask again"#
+      ),
+      (
         .callbackRepeatsField(name: "a\n"),
         #"ecpay callback: the field "a\n" comes more than once, and ECPay gives each name once: take it as forged and record nothing"#
       ),

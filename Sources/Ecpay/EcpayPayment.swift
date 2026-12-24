@@ -88,7 +88,7 @@ public struct EcpayPaymentClient: Sendable, CustomStringConvertible, CustomDebug
   /// Asks ECPay for the state of the trade `merchantTradeNo`, sending `now` as the request's `TimeStamp`. The
   /// reply's `CheckMacValue` is verified with SHA-256 over the fields as received, whatever `EncryptType` the
   /// reply names; a reply that fails it throws `.replyNotSigned` and none of it is returned. A verified
-  /// reply that names another `MerchantTradeNo` throws `.replyForAnotherTrade`; one that names none is returned.
+  /// reply that names another `MerchantTradeNo`, or none, throws `.replyForAnotherTrade`.
   public func queryTradeInfo(
     merchantTradeNo: String, now: Date
   ) async throws(EcpayError) -> EcpayQueryTradeInfoOutput {
@@ -132,28 +132,12 @@ func tradeInfo(
   guard verifyMac(got: got, params: reply, hashKey: keys.key, hashIV: keys.iv) else {
     throw .replyNotSigned(merchantID: merchantID, hasCheckMacValue: true)
   }
-  func field(_ name: String) -> String { lastParamValue(name, in: reply) ?? "" }
-  let answered = field("MerchantTradeNo")
-  guard answered.isEmpty || sameBytes(answered, merchantTradeNo) else {
+  let answered = lastParamValue("MerchantTradeNo", in: reply)
+  guard let answered, sameBytes(answered, merchantTradeNo) else {
     throw .replyForAnotherTrade(asked: merchantTradeNo, answered: answered)
   }
   return EcpayQueryTradeInfoOutput(
-    merchantID: field("MerchantID"),
-    merchantTradeNo: answered,
-    storeID: field("StoreID"),
-    tradeNo: field("TradeNo"),
-    tradeAmt: field("TradeAmt"),
-    paymentDate: field("PaymentDate"),
-    paymentType: field("PaymentType"),
-    handlingCharge: field("HandlingCharge"),
-    paymentTypeChargeFee: field("PaymentTypeChargeFee"),
-    tradeDate: field("TradeDate"),
-    tradeStatus: field("TradeStatus"),
-    customField1: field("CustomField1"),
-    customField2: field("CustomField2"),
-    customField3: field("CustomField3"),
-    customField4: field("CustomField4"),
-    fields: reply.filter { !sameBytes($0.name, "CheckMacValue") })
+    merchantTradeNo: answered, fields: reply.filter { !sameBytes($0.name, "CheckMacValue") })
 }
 
 /// A callback whose fields `EcpayPaymentClient.verifiedCallback(_:)` verified.
@@ -169,68 +153,35 @@ public struct EcpayCallback: Sendable {
 
 /// A QueryTradeInfo reply whose `CheckMacValue` verified.
 public struct EcpayQueryTradeInfoOutput: Equatable, Sendable {
-  public var merchantID: String
-  public var merchantTradeNo: String
-  public var storeID: String
-  public var tradeNo: String
-  public var tradeAmt: String
+  /// The trade that was asked about, which the reply names.
+  public internal(set) var merchantTradeNo: String
+  /// Every field of the reply but its `CheckMacValue`, decoded, in the order ECPay sent them: those that have a property
+  /// here and whatever else the reply has (`ItemName`, a card's or a store code's own fields). Of a repeated name only its
+  /// last value is here, the one that was verified.
+  public internal(set) var fields: [(name: String, value: String)]
+
+  // Each of these is the field of its name as `field(_:)` gives it, nil when the reply has none.
+  public var merchantID: String? { field("MerchantID") }
+  public var storeID: String? { field("StoreID") }
+  /// ECPay's own number of the trade.
+  public var tradeNo: String? { field("TradeNo") }
+  public var tradeAmt: String? { field("TradeAmt") }
   /// `yyyy/MM/dd HH:mm:ss` in Taipei.
-  public var paymentDate: String
-  public var paymentType: String
-  public var handlingCharge: String
-  public var paymentTypeChargeFee: String
+  public var paymentDate: String? { field("PaymentDate") }
+  public var paymentType: String? { field("PaymentType") }
+  public var handlingCharge: String? { field("HandlingCharge") }
+  public var paymentTypeChargeFee: String? { field("PaymentTypeChargeFee") }
   /// `yyyy/MM/dd HH:mm:ss` in Taipei.
-  public var tradeDate: String
+  public var tradeDate: String? { field("TradeDate") }
   /// `"0"` not paid, or the bank has not answered ECPay yet, or a BNPL application is not decided; `"1"` paid; and
   /// ECPay's document adds `"10200095"` for a payment that failed and `"10200163"` for a refused BNPL application. For a
   /// `MerchantTradeNo` ECPay does not know, stage answers `"10200047"` with the request's own `MerchantID` and
   /// `MerchantTradeNo`, amounts of `0`, every date and `TradeNo` empty, and no `StoreID` or `CustomField` at all.
-  public var tradeStatus: String
-  public var customField1: String
-  public var customField2: String
-  public var customField3: String
-  public var customField4: String
-  /// Every field of the reply but its `CheckMacValue`, decoded, in the order ECPay sent them: those above and
-  /// whatever else the reply has (`ItemName`, a card's or a store code's own fields). Of a repeated name only its last
-  /// value is here, the one that was verified.
-  public var fields: [(name: String, value: String)]
-
-  // Internal, and with no default: a member the decoder leaves out does not compile.
-  init(
-    merchantID: String,
-    merchantTradeNo: String,
-    storeID: String,
-    tradeNo: String,
-    tradeAmt: String,
-    paymentDate: String,
-    paymentType: String,
-    handlingCharge: String,
-    paymentTypeChargeFee: String,
-    tradeDate: String,
-    tradeStatus: String,
-    customField1: String,
-    customField2: String,
-    customField3: String,
-    customField4: String,
-    fields: [(name: String, value: String)]
-  ) {
-    self.merchantID = merchantID
-    self.merchantTradeNo = merchantTradeNo
-    self.storeID = storeID
-    self.tradeNo = tradeNo
-    self.tradeAmt = tradeAmt
-    self.paymentDate = paymentDate
-    self.paymentType = paymentType
-    self.handlingCharge = handlingCharge
-    self.paymentTypeChargeFee = paymentTypeChargeFee
-    self.tradeDate = tradeDate
-    self.tradeStatus = tradeStatus
-    self.customField1 = customField1
-    self.customField2 = customField2
-    self.customField3 = customField3
-    self.customField4 = customField4
-    self.fields = fields
-  }
+  public var tradeStatus: String? { field("TradeStatus") }
+  public var customField1: String? { field("CustomField1") }
+  public var customField2: String? { field("CustomField2") }
+  public var customField3: String? { field("CustomField3") }
+  public var customField4: String? { field("CustomField4") }
 
   /// The last value of the field `name`, nil when the reply has none.
   public func field(_ name: String) -> String? {
@@ -238,17 +189,9 @@ public struct EcpayQueryTradeInfoOutput: Equatable, Sendable {
   }
 
   public static func == (a: Self, b: Self) -> Bool {
-    sameBytes(a.fixedFields, b.fixedFields)
+    sameBytes(a.merchantTradeNo, b.merchantTradeNo)
       && a.fields.elementsEqual(b.fields) {
         sameBytes($0.name, $1.name) && sameBytes($0.value, $1.value)
       }
-  }
-
-  private var fixedFields: [String] {
-    [
-      merchantID, merchantTradeNo, storeID, tradeNo, tradeAmt, paymentDate, paymentType,
-      handlingCharge, paymentTypeChargeFee, tradeDate, tradeStatus, customField1, customField2,
-      customField3, customField4,
-    ]
   }
 }

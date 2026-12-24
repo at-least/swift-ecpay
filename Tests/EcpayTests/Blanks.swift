@@ -66,10 +66,7 @@ func blankLookUpOutput(
 func blankTradeOutput(
   _ change: (inout EcpayQueryTradeInfoOutput) -> Void = { _ in }
 ) -> EcpayQueryTradeInfoOutput {
-  var output = EcpayQueryTradeInfoOutput(
-    merchantID: "", merchantTradeNo: "", storeID: "", tradeNo: "", tradeAmt: "", paymentDate: "",
-    paymentType: "", handlingCharge: "", paymentTypeChargeFee: "", tradeDate: "", tradeStatus: "",
-    customField1: "", customField2: "", customField3: "", customField4: "", fields: [])
+  var output = EcpayQueryTradeInfoOutput(merchantTradeNo: "", fields: [])
   change(&output)
   return output
 }

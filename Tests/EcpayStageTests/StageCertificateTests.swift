@@ -18,6 +18,6 @@ import Testing
     #expect(reply.tradeStatus == "10200047")
     #expect(reply.merchantTradeNo == tradeNo)
     #expect(reply.merchantID == client.merchantID)
-    #expect(reply.tradeNo.isEmpty)
+    #expect(reply.tradeNo == "")
   }
 }
