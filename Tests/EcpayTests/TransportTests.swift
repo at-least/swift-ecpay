@@ -125,15 +125,14 @@ import Testing
   // answer within 5.0 seconds". On Linux it cannot fail that way.
   @Test func aClosedPortRefusesAtOnceDirectlyAndAsTheProxyWhichItNames() async throws {
     let direct = try paymentClient("http://127.0.0.1:1")
-    let proxied = try testClient(urls: unroutableURLs)
-      .withPaymentKeys(EcpayKeys(key: stagePaymentKey, iv: stagePaymentIV))
+    let proxied = try paymentClient(unroutableURLs.payment)
     let requests = [
       (client: direct, url: "http://127.0.0.1:1/QueryTradeInfo/V5"),
       (client: proxied, url: "https://payment.ecpay.invalid/Cashier/QueryTradeInfo/V5"),
     ]
     for request in requests {
       var client = request.client
-      client.requestBound = .seconds(5)
+      client.sender.requestBound = .seconds(5)
       let error = await #expect(throws: EcpayError.self) {
         try await client.queryTradeInfo(merchantTradeNo: "order_x", now: fixedNow)
       }
@@ -205,10 +204,10 @@ import Testing
     silence.stallsBeforeHead = true
     try await withFakeECPay(answering: silence) { fake in
       var payment = try paymentClient(fake.origin)
-      #expect(payment.requestBound == .seconds(30))
-      payment.requestBound = .milliseconds(300)
+      #expect(payment.sender.requestBound == .seconds(30))
+      payment.sender.requestBound = .milliseconds(300)
       var invoice = try invoiceClient(fake.origin)
-      invoice.requestBound = .milliseconds(300)
+      invoice.sender.requestBound = .milliseconds(300)
       let started = ContinuousClock.now
       let paymentError = await #expect(throws: EcpayError.self) {
         try await payment.queryTradeInfo(merchantTradeNo: "order_x", now: fixedNow)
@@ -418,18 +417,16 @@ private let unroutableURLs = EcpayURLs(
   }
 
   @Test func aClientWithTheDeadProxyReachesNoHostButALoopbackOne() async throws {
-    let client = try testClient(urls: unroutableURLs)
-      .withPaymentKeys(EcpayKeys(key: stagePaymentKey, iv: stagePaymentIV))
-      .withInvoiceKeys(EcpayKeys(key: stageInvoiceKey, iv: stageInvoiceIV))
     let payment = await #expect(throws: EcpayError.self) {
-      try await client.queryTradeInfo(merchantTradeNo: "order_x", now: fixedNow)
+      try await paymentClient(unroutableURLs.payment).queryTradeInfo(
+        merchantTradeNo: "order_x", now: fixedNow)
     }
     #expect(payment?.isTransportUnreachable == true)
     #expect(
       payment?.description.hasPrefix(
         "https://payment.ecpay.invalid/Cashier/QueryTradeInfo/V5 did not answer: ") == true)
     let invoice = await #expect(throws: EcpayError.self) {
-      try await client.getIssue(.relateNumber("o1"), now: fixedNow)
+      try await invoiceClient(unroutableURLs.invoice).getIssue(.relateNumber("o1"), now: fixedNow)
     }
     #expect(invoice?.isTransportUnreachable == true)
     #expect(
@@ -440,9 +437,9 @@ private let unroutableURLs = EcpayURLs(
   @Test func aRequestGoesToTheProxyTheEnvironmentNames() async throws {
     try await withFakeECPay(answering: FakeAnswer(status: 502)) { proxy in
       for variable in ["HTTPS_PROXY", "https_proxy"] {
-        let client = try EcpayClient(
-          merchantID: stageMerchantID, urls: unroutableURLs, environment: [variable: proxy.origin]
-        ).withPaymentKeys(EcpayKeys(key: stagePaymentKey, iv: stagePaymentIV))
+        let client = try EcpayPaymentClient(
+          merchantID: stageMerchantID, keys: stagePaymentKeys(), urls: unroutableURLs,
+          environment: [variable: proxy.origin])
         let error = await #expect(throws: EcpayError.self) {
           try await client.queryTradeInfo(merchantTradeNo: "order_x", now: fixedNow)
         }
@@ -456,10 +453,9 @@ private let unroutableURLs = EcpayURLs(
 
   @Test func aProxyVariableThatCannotBeUsedFailsTheRequestInsteadOfSendingItDirectly() async throws
   {
-    let client = try EcpayClient(
-      merchantID: stageMerchantID, urls: unroutableURLs,
-      environment: ["HTTPS_PROXY": "socks5://127.0.0.1:1080"]
-    ).withPaymentKeys(EcpayKeys(key: stagePaymentKey, iv: stagePaymentIV))
+    let client = try EcpayPaymentClient(
+      merchantID: stageMerchantID, keys: stagePaymentKeys(), urls: unroutableURLs,
+      environment: ["HTTPS_PROXY": "socks5://127.0.0.1:1080"])
     await #expect(
       throws: EcpayError.transportUnreachable(
         "https://payment.ecpay.invalid/Cashier/QueryTradeInfo/V5 did not answer: HTTPS_PROXY uses an unsupported proxy scheme (only http:// is supported)"
@@ -496,7 +492,7 @@ private let unroutableURLs = EcpayURLs(
     for call in [
       "client.queryTrade" + "Info(merchantTradeNo: x", "client.get" + "Issue(.relateNumber(x)",
       "client.iss" + "ue(input", "client.inva" + "lid(input", "client.inva" + "lid(\n  input",
-      "client.inva" + "lid(.init(", "client.se" + "nd(service: .payment", "client.post" + "Form(",
+      "client.inva" + "lid(.init(", "sender.se" + "nd(service: .payment",
       "client.callInvoice" + "API(", "await po" + "st(body", "await\n  po" + "st(body",
       "Ecpay.po" + "st(body",
     ] {
@@ -516,22 +512,23 @@ private let unroutableURLs = EcpayURLs(
   }
 
   @Test func theTestsMakeEachClientWithTheDeadProxy() throws {
-    // Where the unit tests may write the client's initializer: `testClient` itself, the two proxy tests above (an
-    // environment of their own, a proxy on 127.0.0.1 or one that cannot be used), README's example (its test
-    // passes the fake's URLs and the dead proxy), and the description `printingAClientOrItsKeysShowsNoKey` expects.
+    // Where the unit tests may write a client's initializer: `paymentClient` and `invoiceClient` themselves, the two
+    // proxy tests above (an environment of their own, a proxy on 127.0.0.1 or one that cannot be used), README's example
+    // (its test passes the fake's URLs and the dead proxy), and the descriptions that
+    // `printingAClientOrItsKeysShowsNoKey` expects.
     let allowed = [
-      "TestSupport.swift": 1, "TransportTests.swift": 2, "ReadmeExampleTests.swift": 1,
-      "ClientTests.swift": 1,
+      "TestSupport.swift": 2, "TransportTests.swift": 2, "ReadmeExampleTests.swift": 2,
+      "ClientTests.swift": 2,
     ]
     let files = try sources(under: testsDirectory.appending(path: "EcpayTests"))
     #expect(files.contains { $0.path == "TestSupport.swift" })
     for file in files {
-      let count = file.text.components(separatedBy: "Ecpay" + "Client(").count - 1
+      let count = file.text.matches(of: #/Ecpay(Payment|Invoice)Client\(/#).count
       #expect(
         count == allowed[file.path, default: 0],
-        "\(file.path) writes the client's initializer \(count) times: make a test's client with testClient(merchantID:urls:)"
+        "\(file.path) writes the client's initializer \(count) times: make a test's client with paymentClient(_:) or invoiceClient(_:)"
       )
-      let spellsInit = file.text.contains("Ecpay" + "Client.init")
+      let spellsInit = file.text.contains(#/Client\.init/#)
       #expect(!spellsInit, "\(file.path) spells the client's initializer another way")
     }
   }
@@ -579,8 +576,8 @@ private let unroutableURLs = EcpayURLs(
       "https://payment.ecpay" + ".com.tw/", "HTTPS://PAYMENT.ECPAY" + ".COM.TW/",
       "HTTPS://other.example/", "HTTP" + "://other.example/", "EcpayURLs.prod" + "uction",
       "EcpayURLs.cust" + "om(origin: x)", "await po" + "st(body", "await\n  po" + "st(body",
-      "Ecpay.po" + "st(body", "client.se" + "nd(service: .payment", "client.post" + "Form(",
-      "client.callInvoice" + "API(", "Ecpay" + "Client(merchantID: x",
+      "Ecpay.po" + "st(body", "sender.se" + "nd(service: .payment", "client.callInvoice" + "API(",
+      "EcpayPayment" + "Client(merchantID: x", "EcpayInvoice" + "Client(merchantID: x",
     ] {
       #expect(!stageFaults(path: "NewTests.swift", text: fault).isEmpty, "\(fault)")
     }
@@ -593,7 +590,7 @@ private let unroutableURLs = EcpayURLs(
 private func sendsARequest(_ text: String) -> Bool {
   // `.invalid(` with a value after it is the call that voids an invoice, not the proxy route of that name.
   let call =
-    #"\b(queryTradeInfo|getIssue|issue|send|postForm|callInvoiceAPI|post)\(|\.invalid\(\s*[A-Za-z.]"#
+    #"\b(queryTradeInfo|getIssue|issue|send|callInvoiceAPI|post)\(|\.invalid\(\s*[A-Za-z.]"#
   return text.range(of: call, options: .regularExpression) != nil
 }
 
@@ -622,15 +619,16 @@ private func stageFaults(path: String, text: String) -> [String] {
   if count("urls" + ":") != count("urls: .st" + "age") {
     faults.append("\(path) makes a client with URLs other than the stage ones")
   }
-  for internalCall in [".se" + "nd(", "post" + "Form(", "callInvoice" + "API("]
+  for internalCall in [".se" + "nd(", "callInvoice" + "API("]
   where text.contains(internalCall) {
     faults.append(
       "\(path) calls \(internalCall): a stage test sends with the client's public methods or stagePost"
     )
   }
   let supportOnly = [
-    "Ecpay" + "Client(": 1, "Ecpay" + "Keys(": 4, "urls: .st" + "age": 1, "merchant" + "ID: \"": 4,
-    "key: \"": 4, "iv: \"": 4, "withPayment" + "Keys(": 2, "withInvoice" + "Keys(": 2,
+    "EcpayPayment" + "Client(": 1, "EcpayInvoice" + "Client(": 1, "EcpayPayment" + "Keys(": 2,
+    "EcpayInvoice" + "Keys(": 2, "urls: .st" + "age": 2, "merchant" + "ID: \"": 3, "key: \"": 4,
+    "iv: \"": 4,
   ]
   var written = supportOnly.map { (part: $0.key, times: count($0.key), allowed: $0.value) }
   let transportCalls = text.matches(of: #/\bpost\(/#.wordBoundaryKind(.simple)).count

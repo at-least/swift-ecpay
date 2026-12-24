@@ -499,7 +499,7 @@ private let invoiceIVBytes = Array(stageInvoiceIV.utf8)
         return
       }
       #expect(
-        try EcpayKeys(key: stageInvoiceKey, iv: stageInvoiceIV).decryptData(data)
+        try stageInvoiceKeys().decryptData(data)
           == #"{"MerchantID":"2000132","InvoiceNo":"AB12345678","InvoiceDate":"2024-01-02"}"#)
     }
   }
@@ -508,7 +508,7 @@ private let invoiceIVBytes = Array(stageInvoiceIV.utf8)
   @Test func theEnvelopeNamesThePlatformTheClientWasGiven() async throws {
     let found = try encryptedEnvelope(json: #"{"RtnCode":1}"#)
     try await withFakeECPay(answering: FakeAnswer(body: found)) { fake in
-      let client = try invoiceClient(fake.origin).withPlatformID("3002607")
+      let client = try invoiceClient(fake.origin, platformID: "3002607")
       _ = try await client.getIssue(.relateNumber("o1"), now: fixedNow)
       #expect(
         fake.received.first?.text
@@ -521,7 +521,7 @@ private let invoiceIVBytes = Array(stageInvoiceIV.utf8)
     let done = try encryptedEnvelope(json: #"{"RtnCode":1}"#)
     try await withFakeECPay(answering: FakeAnswer(body: done)) { fake in
       let client = try invoiceClient(fake.origin)
-      let keys = try EcpayKeys(key: stageInvoiceKey, iv: stageInvoiceIV)
+      let keys = try stageInvoiceKeys()
       _ = try await client.invalid(
         InvalidInvoiceInput(invoiceNo: "AB12345678", invoiceDate: "2024-01-02", reason: "a~b c+d"),
         now: fixedNow)

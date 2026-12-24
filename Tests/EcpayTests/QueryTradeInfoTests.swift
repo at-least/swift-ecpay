@@ -86,7 +86,7 @@ import Testing
   @Test(arguments: ["a field's name", "MerchantTradeNo"])
   func aSignedReplyWithATextOf1MiBIsReadWithoutComparingItAsAString(longText: String) async throws {
     let isName = longText == "a field's name"
-    let keys = try EcpayKeys(key: stagePaymentKey, iv: stagePaymentIV)
+    let keys = try stagePaymentKeys()
     let text = slowestTextAsAString
     let ended = await resultWithin(.seconds(10)) {
       let field = isName ? (name: text, value: "1") : (name: "MerchantTradeNo", value: text)
@@ -129,7 +129,7 @@ import Testing
     _ body: String, askedFor tradeNo: String = "order_abc"
   ) throws -> QueryTradeInfoOutput {
     try tradeInfo(
-      ofReply: body, askedFor: tradeNo, keys: EcpayKeys(key: stagePaymentKey, iv: stagePaymentIV))
+      ofReply: body, askedFor: tradeNo, keys: stagePaymentKeys())
   }
 
   /// A reply with its fields in the order given, each value escaped as ECPay escapes it.
@@ -282,9 +282,8 @@ import Testing
   @Test func queryTradeInfoNamesThePlatformOnlyWhenTheClientHasOne() async throws {
     let reply = signedFormReply([(name: "TradeStatus", value: "1")])
     try await withFakeECPay(answering: FakeAnswer(body: reply)) { fake in
-      let client = try paymentClient(fake.origin)
-      #expect(client.platformID.isEmpty)
-      let throughPlatform = client.withPlatformID("3002607")
+      #expect(try paymentClient(fake.origin).platformID == nil)
+      let throughPlatform = try paymentClient(fake.origin, platformID: "3002607")
       #expect(throughPlatform.platformID == "3002607")
       _ = try await throughPlatform.queryTradeInfo(merchantTradeNo: "order_abc", now: fixedNow)
       // Python's hashlib.sha256 over the documented preimage, under the stage payment keys.

@@ -3,7 +3,7 @@ public enum EcpayService: String, Equatable, Sendable {
   case invoice
 }
 
-/// What `EcpayClient` and `EcpayKeys` throw. A case keeps the whole text ECPay answered with; `description`
+/// What the clients and the keys throw. A case keeps the whole text ECPay answered with; `description`
 /// escapes its control characters and cuts it at the length README.md says, so a hostile answer can
 /// neither forge a log line nor flood a log.
 public enum EcpayError: Error, Equatable, Sendable, CustomStringConvertible {

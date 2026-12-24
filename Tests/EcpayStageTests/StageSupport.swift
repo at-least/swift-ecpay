@@ -12,33 +12,46 @@ import Testing
 /// even when every one of them waits it out.
 let stageRequestBound = Duration.seconds(15)
 
-private func stageClient(merchantID: String) throws -> EcpayClient {
-  var client = try EcpayClient(
-    merchantID: merchantID, urls: .stage, environment: ProcessInfo.processInfo.environment)
-  client.requestBound = stageRequestBound
+private func stagePaymentClient(
+  merchantID: String, keys: EcpayPaymentKeys
+) throws -> EcpayPaymentClient {
+  var client = try EcpayPaymentClient(
+    merchantID: merchantID, keys: keys, urls: .stage,
+    environment: ProcessInfo.processInfo.environment)
+  client.sender.requestBound = stageRequestBound
   return client
 }
 
 /// ECPay's two published stage merchants, each with its All-in-One payment keys.
 let stagePaymentClients = Result {
   [
-    try stageClient(merchantID: "3002607")
-      .withPaymentKeys(EcpayKeys(key: "pwFHCqoQZGmho4w6", iv: "EkRm7iFT261dpevs")),
-    try stageClient(merchantID: "2000132")
-      .withPaymentKeys(EcpayKeys(key: "5294y06JbISpM5x9", iv: "v77hoKGq4kWxNNIS")),
+    try stagePaymentClient(
+      merchantID: "3002607",
+      keys: EcpayPaymentKeys(key: "pwFHCqoQZGmho4w6", iv: "EkRm7iFT261dpevs")),
+    try stagePaymentClient(
+      merchantID: "2000132",
+      keys: EcpayPaymentKeys(key: "5294y06JbISpM5x9", iv: "v77hoKGq4kWxNNIS")),
   ]
 }
 
-/// ECPay's published stage merchant for B2C e-invoices.
-let stageInvoiceKeys = Result { try EcpayKeys(key: "ejCk326UnaZWKisg", iv: "q9jcZX8Ib9LM8wYk") }
-let stageInvoiceClient = Result {
-  try stageClient(merchantID: "2000132").withInvoiceKeys(stageInvoiceKeys.get())
+/// A client of ECPay's published stage merchant for B2C e-invoices.
+private func makeStageInvoiceClient(keys: EcpayInvoiceKeys) throws -> EcpayInvoiceClient {
+  var client = try EcpayInvoiceClient(
+    merchantID: "2000132", keys: keys, urls: .stage,
+    environment: ProcessInfo.processInfo.environment)
+  client.sender.requestBound = stageRequestBound
+  return client
 }
+
+let stageInvoiceKeys = Result {
+  try EcpayInvoiceKeys(key: "ejCk326UnaZWKisg", iv: "q9jcZX8Ib9LM8wYk")
+}
+let stageInvoiceClient = Result { try makeStageInvoiceClient(keys: stageInvoiceKeys.get()) }
 
 /// The invoice merchant with keys that are not its invoice keys: the other merchant's published payment keys.
 let stageInvoiceClientWithOtherKeys = Result {
-  try stageClient(merchantID: "2000132").withInvoiceKeys(
-    EcpayKeys(key: "pwFHCqoQZGmho4w6", iv: "EkRm7iFT261dpevs"))
+  try makeStageInvoiceClient(
+    keys: EcpayInvoiceKeys(key: "pwFHCqoQZGmho4w6", iv: "EkRm7iFT261dpevs"))
 }
 
 /// The stage host gave no answer: the network or ECPay's host, not a behaviour of this package. The steps `stage`

@@ -1,5 +1,3 @@
-public import Foundation
-
 // The flags of an invoice are each a type of their own, so one cannot be passed where another belongs. Each
 // names the values ECPay documents; `init(rawValue:)` writes any other as it is, for ECPay to judge.
 
@@ -576,49 +574,6 @@ func getIssueWireJSON(merchantID: String, query: GetIssueQuery) -> JSONValue {
   return .object(members)
 }
 
-extension EcpayClient {
-  /// Issues a B2C invoice (開立發票), sending `now` as the request's `Timestamp`. A `RtnCode` other than 1 throws
-  /// `.api`.
-  public func issue(
-    _ input: IssueInvoiceInput, now: Date
-  ) async throws(EcpayError) -> IssueInvoiceOutput {
-    guard input.salesAmount >= 0 else {
-      throw .validation("SalesAmount cannot be negative.")
-    }
-    let payload = try input.wireJSON(merchantID: merchantID)
-    let reply = try await callInvoiceAPI(action: "Issue", payload: payload, now: now)
-    let output = try decodeIssueOutput(reply)
-    guard output.rtnCode == 1 else {
-      throw .api(code: output.rtnCode, message: output.rtnMsg)
-    }
-    return output
-  }
-
-  /// Voids a B2C invoice (作廢發票). A `RtnCode` other than 1 throws `.api`.
-  @discardableResult
-  public func invalid(
-    _ input: InvalidInvoiceInput, now: Date
-  ) async throws(EcpayError) -> InvalidInvoiceOutput {
-    let payload = input.wireJSON(merchantID: merchantID)
-    let reply = try await callInvoiceAPI(action: "Invalid", payload: payload, now: now)
-    let output = try decodeInvalidOutput(reply)
-    guard output.rtnCode == 1 else {
-      throw .api(code: output.rtnCode, message: output.rtnMsg)
-    }
-    return output
-  }
-
-  /// Looks a B2C invoice up (查詢發票). The reply's `RtnCode` is returned, not checked: "no such invoice" (2) is
-  /// an answer, not a failure.
-  public func getIssue(
-    _ query: GetIssueQuery, now: Date
-  ) async throws(EcpayError) -> GetIssueInvoiceOutput {
-    let payload = getIssueWireJSON(merchantID: merchantID, query: query)
-    let reply = try await callInvoiceAPI(action: "GetIssue", payload: payload, now: now)
-    return try decodeGetIssueOutput(reply)
-  }
-}
-
 private func wireFloatValue(_ value: Double) throws(EcpayError) -> JSONValue {
   do {
     return .number(JSONNumber(unchecked: try ecpayWireFloat(value)))
@@ -634,7 +589,7 @@ private func wireFloatValue(_ value: Double) throws(EcpayError) -> JSONValue {
   }
 }
 
-private func decodeIssueOutput(_ value: JSONValue) throws(EcpayError) -> IssueInvoiceOutput {
+func decodeIssueOutput(_ value: JSONValue) throws(EcpayError) -> IssueInvoiceOutput {
   guard case .object = value else {
     throw .invalidJSON("expected JSON object for IssueOutput")
   }
@@ -646,7 +601,7 @@ private func decodeIssueOutput(_ value: JSONValue) throws(EcpayError) -> IssueIn
     randomNumber: try decodeStringField("RandomNumber", in: value))
 }
 
-private func decodeInvalidOutput(_ value: JSONValue) throws(EcpayError) -> InvalidInvoiceOutput {
+func decodeInvalidOutput(_ value: JSONValue) throws(EcpayError) -> InvalidInvoiceOutput {
   guard case .object = value else {
     throw .invalidJSON("expected JSON object for InvalidOutput")
   }

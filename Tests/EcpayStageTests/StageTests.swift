@@ -339,7 +339,7 @@ private let relateNumberUsed: Int64 = 5_070_357
     let changed = (mac.hasPrefix("A") ? "B" : "A") + mac.dropFirst()
     let refused = try await stagePost(
       formEncoded(fields + [(name: "CheckMacValue", value: changed)]), contentType: form,
-      to: try client.checkoutURL())
+      to: client.checkoutURL)
     let failure = String(decoding: refused.body, as: UTF8.self)
     #expect(refused.status == 200)
     #expect(failure.contains("10200073"), "\(label): \(visibleText(failure))")
@@ -348,7 +348,7 @@ private let relateNumberUsed: Int64 = 5_070_357
 
     let accepted = try await stagePost(
       formEncoded(fields + [(name: "CheckMacValue", value: mac)]), contentType: form,
-      to: try client.checkoutURL())
+      to: client.checkoutURL)
     let page = String(decoding: accepted.body, as: UTF8.self)
     #expect(accepted.status == 200)
     #expect(!page.contains("10200073"), "\(label): \(visibleText(page))")

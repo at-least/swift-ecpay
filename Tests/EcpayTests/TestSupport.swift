@@ -21,20 +21,38 @@ let fixedNowUnixSeconds: Int64 = 1_788_753_600
 /// host is never proxied) and any other host not at all.
 let deadProxyEnvironment = ["HTTPS_PROXY": "http://127.0.0.1:1"]
 
-/// The one way a test makes a client (`theTestsMakeEachClientWithTheDeadProxy` holds it):
-/// whatever its URLs, it cannot reach an ECPay host.
-func testClient(merchantID: String = stageMerchantID, urls: EcpayURLs) throws -> EcpayClient {
-  try EcpayClient(merchantID: merchantID, urls: urls, environment: deadProxyEnvironment)
+func stagePaymentKeys() throws -> EcpayPaymentKeys {
+  try EcpayPaymentKeys(key: stagePaymentKey, iv: stagePaymentIV)
 }
 
-func paymentClient(_ paymentURL: String) throws -> EcpayClient {
-  try testClient(urls: EcpayURLs(payment: paymentURL))
-    .withPaymentKeys(EcpayKeys(key: stagePaymentKey, iv: stagePaymentIV))
+func samplePaymentKeys() throws -> EcpayPaymentKeys {
+  try EcpayPaymentKeys(key: samplePaymentKey, iv: samplePaymentIV)
 }
 
-func invoiceClient(_ invoiceURL: String) throws -> EcpayClient {
-  try testClient(urls: EcpayURLs(invoice: invoiceURL))
-    .withInvoiceKeys(EcpayKeys(key: stageInvoiceKey, iv: stageInvoiceIV))
+func stageInvoiceKeys() throws -> EcpayInvoiceKeys {
+  try EcpayInvoiceKeys(key: stageInvoiceKey, iv: stageInvoiceIV)
+}
+
+/// One of the two ways a test makes a client (`theTestsMakeEachClientWithTheDeadProxy` holds it), with ECPay's published
+/// stage keys unless others are given: whatever its URL, it cannot reach an ECPay host.
+func paymentClient(
+  _ paymentURL: String, merchantID: String = stageMerchantID, platformID: String? = nil,
+  keys: EcpayPaymentKeys? = nil
+) throws -> EcpayPaymentClient {
+  try EcpayPaymentClient(
+    merchantID: merchantID, platformID: platformID, keys: keys ?? stagePaymentKeys(),
+    urls: EcpayURLs(payment: paymentURL, invoice: "not the payment API's"),
+    environment: deadProxyEnvironment)
+}
+
+/// The other way, for the invoice API.
+func invoiceClient(
+  _ invoiceURL: String, merchantID: String = stageMerchantID, platformID: String? = nil
+) throws -> EcpayInvoiceClient {
+  try EcpayInvoiceClient(
+    merchantID: merchantID, platformID: platformID, keys: stageInvoiceKeys(),
+    urls: EcpayURLs(payment: "not the invoice API's", invoice: invoiceURL),
+    environment: deadProxyEnvironment)
 }
 
 /// A QueryTradeInfo reply as ECPay signs it: the fields and their CheckMacValue under the stage payment keys.
@@ -47,7 +65,7 @@ func signedFormReply(_ fields: [(name: String, value: String)]) -> String {
 /// An invoice reply as ECPay sends it: `json` encrypted under the stage invoice keys, in a `TransCode` 1
 /// envelope.
 func encryptedEnvelope(json: String) throws -> String {
-  let data = try EcpayKeys(key: stageInvoiceKey, iv: stageInvoiceIV).encryptData(json: json)
+  let data = try stageInvoiceKeys().encryptData(json: json)
   return #"{"TransCode":1,"TransMsg":"OK","Data":"\#(data)"}"#
 }
 

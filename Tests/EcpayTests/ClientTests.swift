@@ -1,16 +1,21 @@
+import Foundation
 import Testing
 
 @testable import Ecpay
 
 @Suite struct ClientTests {
   // ecpay-rs tests/client_construction.rs: new_refuses_an_empty_merchant_id.
-  @Test func aClientNeedsAMerchantID() {
-    #expect(
-      throws: EcpayError.validation(
-        "MerchantID must be set — an empty merchant signs nothing ECPay accepts")
-    ) {
-      try testClient(merchantID: "", urls: .stage)
-    }
+  @Test func eachClientNeedsAMerchantIDAndTakesNoEmptyPlatformID() {
+    let noMerchant = EcpayError.validation(
+      "the MerchantID is empty: give the merchant's own, as 2000132")
+    let url = "http://127.0.0.1:1"
+    #expect(throws: noMerchant) { try paymentClient(url, merchantID: "") }
+    #expect(throws: noMerchant) { try invoiceClient(url, merchantID: "") }
+    let noPlatform = EcpayError.validation(
+      "the PlatformID is empty: give nil for a merchant that calls for itself, or the platform's own"
+    )
+    #expect(throws: noPlatform) { try paymentClient(url, platformID: "") }
+    #expect(throws: noPlatform) { try invoiceClient(url, platformID: "") }
   }
 
   @Test func theStageAndProductionURLsAreECPays() {
@@ -30,22 +35,22 @@ import Testing
   @Test func theCheckoutURLIsAioCheckOutUnderThePaymentBase() throws {
     for base in ["https://payment.ecpay.com.tw/Cashier/", "https://payment.ecpay.com.tw/Cashier"] {
       #expect(
-        try testClient(urls: EcpayURLs(payment: base)).checkoutURL()
+        try paymentClient(base).checkoutURL
           == "https://payment.ecpay.com.tw/Cashier/AioCheckOut/V5")
     }
     // One rule joins every endpoint: whatever the base, the form and the calls share a root.
     for base in ["https://x.example/Cashier//", "https://x.example", "https://x.example/"] {
-      let checkout = try testClient(urls: EcpayURLs(payment: base)).checkoutURL()
+      let checkout = try paymentClient(base).checkoutURL
       let query = joinEcpayURL(base, action: "QueryTradeInfo/V5")
       #expect(checkout.hasSuffix("/AioCheckOut/V5"))
       #expect(
         checkout.dropLast("AioCheckOut/V5".count) == query.dropLast("QueryTradeInfo/V5".count))
     }
     #expect(
-      try testClient(urls: EcpayURLs(payment: "https://x.example/Cashier//")).checkoutURL()
+      try paymentClient("https://x.example/Cashier//").checkoutURL
         == "https://x.example/Cashier//AioCheckOut/V5")
     #expect(
-      try testClient(urls: .stage).checkoutURL()
+      try paymentClient(EcpayURLs.stage.payment).checkoutURL
         == "https://payment-stage.ecpay.com.tw/Cashier/AioCheckOut/V5")
   }
 
@@ -53,54 +58,41 @@ import Testing
   @Test func keysAreCheckedForTheLengthsAESTakesInBytes() throws {
     for key in ["16-byte-key-1234", "24-byte-key-111111111111", "32-byte-key-11111111111111111111"]
     {
-      _ = try EcpayKeys(key: key, iv: samplePaymentIV)
+      _ = try EcpayPaymentKeys(key: key, iv: samplePaymentIV)
+      _ = try EcpayInvoiceKeys(key: key, iv: samplePaymentIV)
     }
-    let refused: [(String, String, String)] = [
-      (
-        "", samplePaymentIV,
-        "ecpay: HashKey and HashIV must both be set — an empty pair signs nothing"
-      ),
-      (
-        samplePaymentKey, "",
-        "ecpay: HashKey and HashIV must both be set — an empty pair signs nothing"
-      ),
+    let fix = ": copy it whole from ECPay's merchant console (廠商後台)"
+    // each {family} is the word payment, or invoice
+    let refused: [(key: String, iv: String, faults: String)] = [
+      ("", samplePaymentIV, "the {family} HashKey is empty"),
+      (samplePaymentKey, "", "the {family} HashIV is empty"),
+      ("", "", "the {family} HashKey is empty, and the {family} HashIV is empty"),
       (
         "15-byte-key-123", samplePaymentIV,
-        "ecpay: HashKey must be 16, 24, or 32 bytes for AES (got 15 bytes)"
+        "the {family} HashKey is 15 bytes long and is to be 16, 24 or 32"
       ),
       (
         "17-byte-key-12345", samplePaymentIV,
-        "ecpay: HashKey must be 16, 24, or 32 bytes for AES (got 17 bytes)"
-      ),
-      (
-        "short", samplePaymentIV, "ecpay: HashKey must be 16, 24, or 32 bytes for AES (got 5 bytes)"
+        "the {family} HashKey is 17 bytes long and is to be 16, 24 or 32"
       ),
       // Five characters, fifteen bytes.
-      (
-        "測試測試測", samplePaymentIV,
-        "ecpay: HashKey must be 16, 24, or 32 bytes for AES (got 15 bytes)"
-      ),
-      (
-        samplePaymentKey, "15-byte-iv-1234",
-        "ecpay: HashIV must be exactly 16 bytes for AES-CBC (got 15 bytes)"
-      ),
+      ("測試測試測", samplePaymentIV, "the {family} HashKey is 15 bytes long and is to be 16, 24 or 32"),
+      (samplePaymentKey, "15-byte-iv-1234", "the {family} HashIV is 15 bytes long and is to be 16"),
       (
         samplePaymentKey, "17-byte-iv-123456",
-        "ecpay: HashIV must be exactly 16 bytes for AES-CBC (got 17 bytes)"
+        "the {family} HashIV is 17 bytes long and is to be 16"
       ),
       (
-        samplePaymentKey, "short",
-        "ecpay: HashIV must be exactly 16 bytes for AES-CBC (got 5 bytes)"
+        "short", "17-byte-iv-123456",
+        "the {family} HashKey is 5 bytes long and is to be 16, 24 or 32, and the {family} HashIV is 17 bytes long and is to be 16"
       ),
     ]
-    for (key, iv, want) in refused {
-      do {
-        let keys = try EcpayKeys(key: key, iv: iv)
-        Issue.record(
-          "\(keys) made from a key of \(key.utf8.count) bytes and an IV of \(iv.utf8.count)")
-      } catch {
-        #expect(error.description == want)
+    for (key, iv, faults) in refused {
+      func want(_ family: String) -> EcpayError {
+        .validation(faults.replacingOccurrences(of: "{family}", with: family) + fix)
       }
+      #expect(throws: want("payment")) { try EcpayPaymentKeys(key: key, iv: iv) }
+      #expect(throws: want("invoice")) { try EcpayInvoiceKeys(key: key, iv: iv) }
     }
   }
 
@@ -114,7 +106,8 @@ import Testing
       "http://[::1]:8080/Action", "http://[::1]/Action",
     ] {
       try ensureEcpayHTTPS(accepted)
-      _ = try testClient(urls: EcpayURLs(payment: accepted))
+      _ = try paymentClient(accepted)
+      _ = try invoiceClient(accepted)
     }
     for refused in [
       "http://payment-stage.ecpay.com.tw/Cashier/", "http://payment.ecpay.com.tw/Cashier/",
@@ -137,11 +130,8 @@ import Testing
       #expect(throws: want, "\(refused)") {
         try ensureEcpayHTTPS(refused)
       }
-      if !refused.isEmpty {
-        #expect(throws: want, "\(refused)") {
-          try testClient(urls: EcpayURLs(invoice: refused))
-        }
-      }
+      #expect(throws: want, "\(refused)") { try paymentClient(refused) }
+      #expect(throws: want, "\(refused)") { try invoiceClient(refused) }
     }
   }
 
@@ -156,86 +146,39 @@ import Testing
         "refusing to send signed payload to a URL without a host: \(hostless) (write it as https://host/path)"
       )
       #expect(throws: want, "\(hostless)") {
-        try testClient(urls: EcpayURLs(payment: hostless))
+        try paymentClient(hostless)
       }
       #expect(throws: want, "\(hostless)") {
-        try testClient(urls: EcpayURLs(invoice: hostless))
+        try invoiceClient(hostless)
       }
     }
   }
 
   // ecpay-rs src/lib.rs: debug_redacts_the_signing_secrets.
   @Test func printingAClientOrItsKeysShowsNoKey() throws {
-    let paymentKeys = try EcpayKeys(key: samplePaymentKey, iv: samplePaymentIV)
-    let client = try testClient(merchantID: sampleMerchantID, urls: .production)
-      .withPaymentKeys(paymentKeys)
-      .withInvoiceKeys(EcpayKeys(key: stageInvoiceKey, iv: stageInvoiceIV))
-    var dumped = ""
-    dump(client, to: &dumped)
-    dump(paymentKeys, to: &dumped)
-    dumped +=
-      "\(client) \(String(reflecting: client)) \(paymentKeys) \(String(reflecting: paymentKeys))"
+    let paymentKeys = try samplePaymentKeys()
+    let invoiceKeys = try stageInvoiceKeys()
+    let payment = try paymentClient(
+      EcpayURLs.production.payment, merchantID: sampleMerchantID, keys: paymentKeys)
+    let invoice = try invoiceClient(EcpayURLs.production.invoice, platformID: "3002607")
+    var printed = ""
+    for value in [payment, invoice, paymentKeys, invoiceKeys] as [any CustomStringConvertible] {
+      dump(value, to: &printed)
+      printed += "\(value) \(String(reflecting: value))"
+    }
     for secret in [samplePaymentKey, samplePaymentIV, stageInvoiceKey, stageInvoiceIV] {
-      #expect(!dumped.contains(secret))
+      #expect(!printed.contains(secret))
     }
     #expect(
-      client.description
-        == #"EcpayClient(merchantID: 3002607, urls: EcpayURLs(payment: "https://payment.ecpay.com.tw/Cashier/", invoice: "https://einvoice.ecpay.com.tw/B2CInvoice/"), payment: Keys{key: ***, iv: ***}, invoice: Keys{key: ***, iv: ***})"#
+      payment.description
+        == "EcpayPaymentClient(merchantID: 3002607, platformID: nil, url: https://payment.ecpay.com.tw/Cashier/, keys: EcpayPaymentKeys(key: ***, iv: ***))"
     )
-    #expect(paymentKeys.description == "Keys{key: ***, iv: ***}")
-  }
-
-  // ecpay-rs tests/client_construction.rs: payment_call_without_payment_keys_is_refused_loudly,
-  // custom_env_missing_family_url_refuses_not_falls_back_to_production.
-  @Test func aFamilyWithoutKeysOrWithoutAURLIsRefusedBeforeAnythingIsSent() async throws {
-    let paymentKeysMissing = EcpayError.validation(
-      "the payment HashKey/HashIV were never configured — call withPaymentKeys(EcpayKeys(..)) on the client; refusing to sign or MAC-verify with an unconfigured family"
+    #expect(
+      invoice.description
+        == "EcpayInvoiceClient(merchantID: 2000132, platformID: 3002607, url: https://einvoice.ecpay.com.tw/B2CInvoice/, keys: EcpayInvoiceKeys(key: ***, iv: ***))"
     )
-    let invoiceKeysMissing = EcpayError.validation(
-      "the invoice HashKey/HashIV were never configured — call withInvoiceKeys(EcpayKeys(..)) on the client; refusing to sign or MAC-verify with an unconfigured family"
-    )
-    let paymentURLMissing = EcpayError.validation(
-      "the payment API base URL was never configured — stage/production URLs set every family, a custom URLs needs `payment`; refusing to guess an endpoint for signed traffic"
-    )
-    let invoiceURLMissing = EcpayError.validation(
-      "the invoice API base URL was never configured — stage/production URLs set every family, a custom URLs needs `invoice`; refusing to guess an endpoint for signed traffic"
-    )
-    try await withFakeECPay(answering: FakeAnswer(status: 500)) { fake in
-      let unkeyed = try testClient(urls: EcpayURLs.custom(origin: fake.origin))
-      #expect(throws: paymentKeysMissing) {
-        try unkeyed.checkMacValue([(name: "MerchantTradeNo", value: "x")])
-      }
-      await #expect(throws: paymentKeysMissing) {
-        try await unkeyed.queryTradeInfo(merchantTradeNo: "x", now: fixedNow)
-      }
-      await #expect(throws: invoiceKeysMissing) {
-        try await unkeyed.issue(IssueInvoiceInput(), now: fixedNow)
-      }
-      await #expect(throws: invoiceKeysMissing) {
-        try await unkeyed.invalid(InvalidInvoiceInput(), now: fixedNow)
-      }
-      await #expect(throws: invoiceKeysMissing) {
-        try await unkeyed.getIssue(.relateNumber("o1"), now: fixedNow)
-      }
-      #expect(fake.received.isEmpty)
-    }
-
-    let noURLs = try testClient(urls: EcpayURLs())
-      .withPaymentKeys(EcpayKeys(key: stagePaymentKey, iv: stagePaymentIV))
-      .withInvoiceKeys(EcpayKeys(key: stageInvoiceKey, iv: stageInvoiceIV))
-    #expect(throws: paymentURLMissing) {
-      try noURLs.checkoutURL()
-    }
-    await #expect(throws: paymentURLMissing) {
-      try await noURLs.queryTradeInfo(merchantTradeNo: "x", now: fixedNow)
-    }
-    await #expect(throws: invoiceURLMissing) {
-      try await noURLs.issue(IssueInvoiceInput(), now: fixedNow)
-    }
-    await #expect(throws: invoiceURLMissing) {
-      try await noURLs.getIssue(.relateNumber("o1"), now: fixedNow)
-    }
-    #expect(!invoiceURLMissing.description.contains("ecpay.com.tw"))
+    #expect(paymentKeys.description == "EcpayPaymentKeys(key: ***, iv: ***)")
+    #expect(invoiceKeys.description == "EcpayInvoiceKeys(key: ***, iv: ***)")
   }
 
   // ecpay-rs tests/api_error.rs: test_api_error, api_error_display_bounds_the_server_message,

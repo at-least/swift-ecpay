@@ -6,12 +6,12 @@ private func named(_ pairs: [(String, String)]) -> [(name: String, value: String
   pairs.map { (name: $0.0, value: $0.1) }
 }
 
-@Suite struct CheckMacValueTests {
-  private func sampleClient() throws -> EcpayClient {
-    try testClient(merchantID: sampleMerchantID, urls: .production)
-      .withPaymentKeys(EcpayKeys(key: samplePaymentKey, iv: samplePaymentIV))
-  }
+private func sampleClient() throws -> EcpayPaymentClient {
+  try paymentClient(
+    "http://127.0.0.1:1", merchantID: sampleMerchantID, keys: samplePaymentKeys())
+}
 
+@Suite struct CheckMacValueTests {
   // ecpay-rs tests/ecpay.rs: test_hash_mac_sample, test_hash_mac_official_vectors; tests/official_skill_vectors.rs:
   // official_skill_vectors.
   @Test func checkMacValueMatchesECPaysPublishedVectors() {
@@ -232,7 +232,7 @@ private func named(_ pairs: [(String, String)]) -> [(name: String, value: String
 
   // ecpay-rs tests/ecpay.rs: test_hash_mac_sample; tests/official_skill_vectors.rs: official_skill_vectors (MD5).
   @Test func keysSignWhatTheyAreGivenWithTheHashNamed() throws {
-    let keys = try EcpayKeys(key: stagePaymentKey, iv: stagePaymentIV)
+    let keys = try stagePaymentKeys()
     #expect(
       keys.checkMacValue(
         named([
@@ -289,11 +289,6 @@ private func named(_ pairs: [(String, String)]) -> [(name: String, value: String
     let sha = checkMacValueFor(
       params: withZero, hashKey: samplePaymentKey, hashIV: samplePaymentIV)
     #expect(client.verifyCheckMacValue(withZero + named([("CheckMacValue", sha)])))
-
-    // A client without payment keys refuses the value anyone can compute with empty keys.
-    let unkeyed = try testClient(merchantID: sampleMerchantID, urls: .production)
-    let emptyKeyMac = checkMacValueFor(params: fields, hashKey: "", hashIV: "")
-    #expect(!unkeyed.verifyCheckMacValue(fields + named([("CheckMacValue", emptyKeyMac)])))
   }
 
   // ecpay-rs tests/verify.rs: parse_form_decodes_a_raw_callback_body_for_verification.
@@ -322,8 +317,7 @@ private func named(_ pairs: [(String, String)]) -> [(name: String, value: String
 @Suite struct CallbackTests {
   // ecpay-rs tests/verify.rs: test_verify_check_mac_value.
   @Test func aCallbackForAnotherMerchantIDVerifiesOnItsOwnFieldsNotTheClients() throws {
-    let client = try testClient(merchantID: sampleMerchantID, urls: EcpayURLs())
-      .withPaymentKeys(EcpayKeys(key: samplePaymentKey, iv: samplePaymentIV))
+    let client = try sampleClient()
     let fields = named([("MerchantID", "1111111"), ("RtnCode", "1"), ("TradeAmt", "100")])
     // Python's hashlib.sha256 over the documented preimage, under 3002607's payment keys.
     let mac = "EA867F28C081FD801720822D04E0238BAA803E24A71088E0F20C4035DD56442B"
@@ -337,8 +331,7 @@ private func named(_ pairs: [(String, String)]) -> [(name: String, value: String
   @Test func aForgedCallbackOf200000FieldsIsRefusedWithoutLookingForEachNameAmongAllBeforeIt()
     async throws
   {
-    let client = try testClient(merchantID: sampleMerchantID, urls: EcpayURLs())
-      .withPaymentKeys(EcpayKeys(key: samplePaymentKey, iv: samplePaymentIV))
+    let client = try sampleClient()
     let fields = named((0..<200_000).map { ("f\($0)", "1") } + [("CheckMacValue", "forged")])
     let verified = await resultWithin(.seconds(30)) { client.verifyCheckMacValue(fields) }
     #expect(
@@ -354,8 +347,7 @@ private func named(_ pairs: [(String, String)]) -> [(name: String, value: String
   @Test func aForgedCallbackWithAFieldNameOf1MiBIsRefusedWithoutComparingTheNameAsAString()
     async throws
   {
-    let client = try testClient(merchantID: sampleMerchantID, urls: EcpayURLs())
-      .withPaymentKeys(EcpayKeys(key: samplePaymentKey, iv: samplePaymentIV))
+    let client = try sampleClient()
     let fields = named([(slowestTextAsAString, "1"), ("CheckMacValue", "forged")])
     let verified = await resultWithin(.seconds(10)) { client.verifyCheckMacValue(fields) }
     #expect(
@@ -370,8 +362,7 @@ private func named(_ pairs: [(String, String)]) -> [(name: String, value: String
 
   @Test func aCallbackBodyThatIsNotWellFormedIsReadWithoutATrapAndVerifiesOnlyAsItWasSigned() throws
   {
-    let client = try testClient(merchantID: sampleMerchantID, urls: EcpayURLs())
-      .withPaymentKeys(EcpayKeys(key: samplePaymentKey, iv: samplePaymentIV))
+    let client = try sampleClient()
     let signed = named([("MerchantID", sampleMerchantID), ("RtnCode", "1")])
     let mac = checkMacValueFor(params: signed, hashKey: samplePaymentKey, hashIV: samplePaymentIV)
     #expect(

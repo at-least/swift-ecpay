@@ -79,7 +79,7 @@ private func rawBlock(_ block: [UInt8]) throws -> String {
       #expect(
         try ecpayAESDecrypt(ciphertext: vector.cipher, key: key, iv: iv) == vector.form,
         "\(vector.name)")
-      let keys = try EcpayKeys(key: vector.key, iv: vector.iv)
+      let keys = try EcpayInvoiceKeys(key: vector.key, iv: vector.iv)
       #expect(try keys.encryptData(json: vector.json) == vector.cipher, "\(vector.name)")
       #expect(try keys.decryptData(vector.cipher) == vector.json, "\(vector.name)")
     }
@@ -115,7 +115,7 @@ private func rawBlock(_ block: [UInt8]) throws -> String {
       ),
     ]
     for vector in vectors {
-      let keys = try EcpayKeys(key: vector.key, iv: iv)
+      let keys = try EcpayInvoiceKeys(key: vector.key, iv: iv)
       #expect(try keys.encryptData(json: vector.json) == vector.cipher, "\(vector.json)")
       #expect(try keys.decryptData(vector.cipher) == vector.json, "\(vector.json)")
     }
@@ -141,14 +141,14 @@ private func rawBlock(_ block: [UInt8]) throws -> String {
     }
     for key in ["16-byte-key-1234", "24-byte-key-111111111111", "32-byte-key-11111111111111111111"]
     {
-      let keys = try EcpayKeys(key: key, iv: "B123456789012345")
+      let keys = try EcpayInvoiceKeys(key: key, iv: "B123456789012345")
       let json = #"{"MerchantID":"2000132","Amount":100,"Note":"中文 %&=+"}"#
       #expect(try keys.decryptData(keys.encryptData(json: json)) == json)
     }
   }
 
   @Test func encryptDataRefusesTextThatIsNotJSON() throws {
-    let keys = try EcpayKeys(key: stageInvoiceKey, iv: stageInvoiceIV)
+    let keys = try stageInvoiceKeys()
     #expect(throws: EcpayError.invalidJSON("malformed")) {
       try keys.encryptData(json: "MerchantID=2000132")
     }
@@ -223,7 +223,7 @@ private func rawBlock(_ block: [UInt8]) throws -> String {
   // ecpay-rs tests/crypto.rs: test_decrypt_data_decrypt_error, test_decrypt_data_invalid_url_escaping,
   // test_decrypt_data_invalid_json.
   @Test func aPayloadThatDecryptsToSomethingElseThanJSONIsRefused() throws {
-    let keys = try EcpayKeys(key: "A123456789012345", iv: "B123456789012345")
+    let keys = try EcpayInvoiceKeys(key: "A123456789012345", iv: "B123456789012345")
     #expect(throws: EcpayError.invalidBase64("illegal character at byte 2")) {
       try keys.decryptData("not!base64!!")
     }

@@ -54,7 +54,7 @@ let getIssueCiphertext =
     #expect(text(shaped) == wantShaped)
 
     #expect(
-      try EcpayKeys(key: stageInvoiceKey, iv: stageInvoiceIV).encryptData(json: wantShaped)
+      try stageInvoiceKeys().encryptData(json: wantShaped)
         == shapedIssueCiphertext)
 
     #expect(

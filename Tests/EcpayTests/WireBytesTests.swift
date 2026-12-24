@@ -99,15 +99,15 @@ private func fullIssueInput() -> IssueInvoiceInput {
   }
 
   private func sentByInvoiceClient(
-    platformID: String = "", _ call: (EcpayClient) async throws -> Void
+    platformID: String? = nil, _ call: (EcpayInvoiceClient) async throws -> Void
   ) async throws -> (path: String, body: String) {
     try await sent { origin in
-      try await call(try invoiceClient(origin).withPlatformID(platformID))
+      try await call(try invoiceClient(origin, platformID: platformID))
     }
   }
 
-  private func envelope(platformID: String = "", data: String) -> String {
-    #"{"PlatformID":"\#(platformID)","MerchantID":"2000132","RqHeader":{"Timestamp":1788753600,"Revision":"3.0.0"},"Data":"\#(data)"}"#
+  private func envelope(platformID: String? = nil, data: String) -> String {
+    #"{"PlatformID":"\#(platformID ?? "")","MerchantID":"2000132","RqHeader":{"Timestamp":1788753600,"Revision":"3.0.0"},"Data":"\#(data)"}"#
   }
 
   @Test func issueSendsTheBytesOf013ForTheLeastAndForAFullInput() async throws {
@@ -127,7 +127,7 @@ private func fullIssueInput() -> IssueInvoiceInput {
   @Test func invalidSendsTheBytesOf013WithAndWithoutAPlatform() async throws {
     let input = InvalidInvoiceInput(
       invoiceNo: "AB12345678", invoiceDate: "2024-01-02", reason: "a~b c+d 作廢")
-    for platformID in ["", platform] {
+    for platformID in [nil, platform] {
       let invalid = try await sentByInvoiceClient(platformID: platformID) {
         _ = try await $0.invalid(input, now: fixedNow)
       }
@@ -142,7 +142,7 @@ private func fullIssueInput() -> IssueInvoiceInput {
       (.invoice(no: "AB12345678", date: "2024-01-02"), getIssueByInvoiceData),
     ]
     for (query, data) in queries {
-      for platformID in ["", platform] {
+      for platformID in [nil, platform] {
         let getIssue = try await sentByInvoiceClient(platformID: platformID) {
           _ = try await $0.getIssue(query, now: fixedNow)
         }
@@ -153,9 +153,9 @@ private func fullIssueInput() -> IssueInvoiceInput {
   }
 
   @Test func queryTradeInfoSendsTheBytesOf013WithAndWithoutAPlatform() async throws {
-    let bodies = [
+    let bodies: [(platformID: String?, body: String)] = [
       (
-        platformID: "",
+        platformID: nil,
         body:
           "CheckMacValue=A241402B826B01CC10926215B6117A0F453ADD9058680AE6C9070E1B513F5CEA&MerchantID=2000132&MerchantTradeNo=Order~0001&TimeStamp=1788753600"
       ),
@@ -167,7 +167,7 @@ private func fullIssueInput() -> IssueInvoiceInput {
     ]
     for (platformID, body) in bodies {
       let query = try await sent { origin in
-        _ = try await paymentClient(origin).withPlatformID(platformID)
+        _ = try await paymentClient(origin, platformID: platformID)
           .queryTradeInfo(merchantTradeNo: "Order~0001", now: fixedNow)
       }
       #expect(query.path == "/QueryTradeInfo/V5")

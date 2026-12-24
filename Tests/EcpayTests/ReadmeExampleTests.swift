@@ -7,17 +7,44 @@ import Testing
 // against the local fake with the dead proxy; `theReadmeShowsTheExampleThatIsTested` holds the two texts equal.
 
 // README example begin
-/// ECPay's published stage merchant. `urls` is `.stage` or `.production`; `environment` is
-/// `ProcessInfo.processInfo.environment`, read in the program's `main`.
-func makeClient(urls: EcpayURLs, environment: [String: String]) throws -> EcpayClient {
-  try EcpayClient(merchantID: "2000132", urls: urls, environment: environment)
-    .withPaymentKeys(EcpayKeys(key: "5294y06JbISpM5x9", iv: "v77hoKGq4kWxNNIS"))
-    .withInvoiceKeys(EcpayKeys(key: "ejCk326UnaZWKisg", iv: "q9jcZX8Ib9LM8wYk"))
+/// The two clients of a shop: ECPay's payment API and its B2C e-invoice API each have keys of their own.
+struct EcpayClients {
+  var payment: EcpayPaymentClient
+  var invoice: EcpayInvoiceClient
+}
+
+/// The server cannot start: `names` are the variables that its environment lacks or has empty.
+struct MissingSettings: Error, Equatable {
+  var names: [String]
+}
+
+/// Called once, as the server starts, so that a key that is missing or cut short stops it there and not at the first
+/// buyer. `urls` is `.stage` or `.production`; `environment` is `ProcessInfo.processInfo.environment`, read in the
+/// program's `main`. ECPay publishes the stage merchant 2000132 with the payment keys 5294y06JbISpM5x9 and
+/// v77hoKGq4kWxNNIS and the invoice keys ejCk326UnaZWKisg and q9jcZX8Ib9LM8wYk.
+func makeClients(urls: EcpayURLs, environment: [String: String]) throws -> EcpayClients {
+  var missing: [String] = []
+  func setting(_ name: String) -> String {
+    let value = environment[name] ?? ""
+    if value.isEmpty { missing.append(name) }
+    return value
+  }
+  let merchantID = setting("ECPAY_MERCHANT_ID")
+  let payment = (key: setting("ECPAY_PAYMENT_HASH_KEY"), iv: setting("ECPAY_PAYMENT_HASH_IV"))
+  let invoice = (key: setting("ECPAY_INVOICE_HASH_KEY"), iv: setting("ECPAY_INVOICE_HASH_IV"))
+  guard missing.isEmpty else { throw MissingSettings(names: missing) }
+  return EcpayClients(
+    payment: try EcpayPaymentClient(
+      merchantID: merchantID, keys: EcpayPaymentKeys(key: payment.key, iv: payment.iv), urls: urls,
+      environment: environment),
+    invoice: try EcpayInvoiceClient(
+      merchantID: merchantID, keys: EcpayInvoiceKeys(key: invoice.key, iv: invoice.iv), urls: urls,
+      environment: environment))
 }
 
 /// The form a browser POSTs to start an All-in-One checkout: its action URL and its hidden fields.
 func checkoutForm(
-  client: EcpayClient, tradeNo: String, amount: Int, tradeDate: String
+  client: EcpayPaymentClient, tradeNo: String, amount: Int, tradeDate: String
 ) throws -> (action: String, fields: [(name: String, value: String)]) {
   var fields: [(name: String, value: String)] = [
     (name: "MerchantID", value: client.merchantID),
@@ -32,7 +59,7 @@ func checkoutForm(
     (name: "EncryptType", value: "1"),
   ]
   fields.append((name: "CheckMacValue", value: try client.checkMacValue(fields)))
-  return (action: try client.checkoutURL(), fields: fields)
+  return (action: client.checkoutURL, fields: fields)
 }
 
 /// What the shop wrote down when it made a checkout form.
@@ -45,7 +72,7 @@ struct Order {
 /// What a ReturnURL handler answers ECPay. `callback` is the decoded fields of the POST body, `order` finds the
 /// shop's own record of a MerchantTradeNo, and `markPaid` records the payment.
 func answerToCallback(
-  client: EcpayClient, callback: [(name: String, value: String)],
+  client: EcpayPaymentClient, callback: [(name: String, value: String)],
   order: (String) -> Order?, markPaid: (String) -> Void
 ) -> String {
   // Names are compared by their bytes. Swift's == of two Strings takes two spellings of one accent as equal, and takes
@@ -86,8 +113,8 @@ enum InvoicingError: Error, Equatable {
 /// for a trade whose status is 0. That is one nobody has paid yet, and also one whose bank has not answered ECPay yet, or
 /// whose BNPL application is not decided. By ECPay's document of QueryTradeInfo, ask again ten minutes later for a card
 /// or TWQR; for ATM, CVS, BARCODE and BNPL, wait for the callback.
-func invoicePaidTrade(client: EcpayClient, tradeNo: String) async throws -> String? {
-  let trade = try await client.queryTradeInfo(merchantTradeNo: tradeNo, now: Date())
+func invoicePaidTrade(clients: EcpayClients, tradeNo: String) async throws -> String? {
+  let trade = try await clients.payment.queryTradeInfo(merchantTradeNo: tradeNo, now: Date())
   switch trade.tradeStatus {
   case "1": break
   case "0": return nil
@@ -97,7 +124,7 @@ func invoicePaidTrade(client: EcpayClient, tradeNo: String) async throws -> Stri
   guard let amount = Int64(trade.tradeAmt) else {
     throw InvoicingError.amountIsNoNumber(tradeNo: tradeNo, amount: trade.tradeAmt)
   }
-  let existing = try await client.getIssue(.relateNumber(tradeNo), now: Date())
+  let existing = try await clients.invoice.getIssue(.relateNumber(tradeNo), now: Date())
   if existing.rtnCode == 1 {
     // That an invoice was found does not say that it stands: a voided one has `iisInvalidStatus` 1.
     guard existing.iisIssueStatus?.text == "1", existing.iisInvalidStatus?.text == "0" else {
@@ -108,7 +135,7 @@ func invoicePaidTrade(client: EcpayClient, tradeNo: String) async throws -> Stri
     }
     return existing.iisNumber
   }
-  let issued = try await client.issue(
+  let issued = try await clients.invoice.issue(
     IssueInvoiceInput(
       relateNumber: tradeNo,
       customerEmail: "buyer@example.com",
@@ -130,7 +157,35 @@ func invoicePaidTrade(client: EcpayClient, tradeNo: String) async throws -> Stri
 }
 // README example end
 
+/// What the example's server reads as it starts: ECPay's published stage merchant and keys, and the dead proxy.
+private let serverEnvironment = deadProxyEnvironment.merging([
+  "ECPAY_MERCHANT_ID": stageMerchantID, "ECPAY_PAYMENT_HASH_KEY": stagePaymentKey,
+  "ECPAY_PAYMENT_HASH_IV": stagePaymentIV, "ECPAY_INVOICE_HASH_KEY": stageInvoiceKey,
+  "ECPAY_INVOICE_HASH_IV": stageInvoiceIV,
+]) { $1 }
+
 @Suite struct ReadmeExampleTests {
+  @Test func theExamplesServerNamesEverySettingItLacksOfBothSetsOfKeys() {
+    func missing(without names: [String]) -> [String] {
+      do {
+        _ = try makeClients(
+          urls: .custom(origin: "http://127.0.0.1:1"),
+          environment: serverEnvironment.filter { !names.contains($0.key) })
+        return []
+      } catch {
+        return (error as? MissingSettings)?.names ?? ["\(error)"]
+      }
+    }
+    #expect(missing(without: []) == [])
+    #expect(missing(without: ["ECPAY_INVOICE_HASH_IV"]) == ["ECPAY_INVOICE_HASH_IV"])
+    let keys = [
+      "ECPAY_PAYMENT_HASH_KEY", "ECPAY_PAYMENT_HASH_IV", "ECPAY_INVOICE_HASH_KEY",
+      "ECPAY_INVOICE_HASH_IV",
+    ]
+    #expect(missing(without: keys) == keys)
+    #expect(missing(without: ["ECPAY_MERCHANT_ID"] + keys) == ["ECPAY_MERCHANT_ID"] + keys)
+  }
+
   @Test func theReadmeShowsTheExampleThatIsTested() throws {
     let testFile = URL(filePath: #filePath)
     let source = try String(contentsOf: testFile, encoding: .utf8)
@@ -167,8 +222,9 @@ func invoicePaidTrade(client: EcpayClient, tradeNo: String) async throws -> Stri
       }
     }
     try await withFakeECPay(responding: responder) { fake in
-      let client = try makeClient(
-        urls: .custom(origin: fake.origin), environment: deadProxyEnvironment)
+      let clients = try makeClients(
+        urls: .custom(origin: fake.origin), environment: serverEnvironment)
+      let client = clients.payment
       let form = try checkoutForm(
         client: client, tradeNo: "order0001", amount: 300, tradeDate: "2026/09/07 12:00:00")
       #expect(form.action == "\(fake.origin)/Cashier/AioCheckOut/V5")
@@ -189,7 +245,7 @@ func invoicePaidTrade(client: EcpayClient, tradeNo: String) async throws -> Stri
           fields.removeAll { $0.name == change.name }
           fields.append(change)
         }
-        let mac = try EcpayKeys(key: stagePaymentKey, iv: stagePaymentIV).checkMacValue(
+        let mac = try stagePaymentKeys().checkMacValue(
           fields.filter { $0.name != "CheckMacValue" }, encryptType: .sha256)
         if !fields.contains(where: { $0.name == "CheckMacValue" }) {
           fields.append((name: "CheckMacValue", value: mac))
@@ -219,7 +275,7 @@ func invoicePaidTrade(client: EcpayClient, tradeNo: String) async throws -> Stri
       #expect(try answer([]) == "1|OK")
       #expect(paid())
       #expect(try answer([]) == "1|OK")
-      #expect(try await invoicePaidTrade(client: client, tradeNo: "order0001") == "AB12345678")
+      #expect(try await invoicePaidTrade(clients: clients, tradeNo: "order0001") == "AB12345678")
       #expect(
         fake.received.map(\.path)
           == ["/Cashier/QueryTradeInfo/V5", "/B2CInvoice/GetIssue", "/B2CInvoice/Issue"])
@@ -247,11 +303,11 @@ func invoicePaidTrade(client: EcpayClient, tradeNo: String) async throws -> Stri
       }
     }
     return try await withFakeECPay(responding: responder) { fake in
-      let client = try makeClient(
-        urls: .custom(origin: fake.origin), environment: deadProxyEnvironment)
+      let clients = try makeClients(
+        urls: .custom(origin: fake.origin), environment: serverEnvironment)
       let result: Result<String?, any Error>
       do {
-        result = .success(try await invoicePaidTrade(client: client, tradeNo: "order0001"))
+        result = .success(try await invoicePaidTrade(clients: clients, tradeNo: "order0001"))
       } catch {
         result = .failure(error)
       }
@@ -326,9 +382,10 @@ func invoicePaidTrade(client: EcpayClient, tradeNo: String) async throws -> Stri
   @Test func theExampleAnswersASignedCallbackWithANameOf1MiBWithoutComparingItAsAString()
     async throws
   {
-    let client = try makeClient(
-      urls: .custom(origin: "http://127.0.0.1:1"), environment: deadProxyEnvironment)
-    let keys = try EcpayKeys(key: stagePaymentKey, iv: stagePaymentIV)
+    let client = try makeClients(
+      urls: .custom(origin: "http://127.0.0.1:1"), environment: serverEnvironment
+    ).payment
+    let keys = try stagePaymentKeys()
     let longName = slowestTextAsAString
     let ended = await resultWithin(.seconds(10)) {
       let fields: [(name: String, value: String)] = [

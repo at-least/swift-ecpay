@@ -1,5 +1,131 @@
 public import Foundation
 
+/// A merchant's client for ECPay's All-in-One payment API, whole as it is made. Printing it never shows its keys. The
+/// B2C e-invoice API has a client and keys of its own: `EcpayInvoiceClient`.
+///
+/// Requests to an `https://` URL go through the proxy that `HTTPS_PROXY` names in the environment the client is
+/// made with, unless `NO_PROXY` names the host (each also in lowercase): only an `http://host:port` proxy without
+/// credentials. A request to a loopback host is never proxied. An `HTTPS_PROXY` that is set and cannot be used
+/// fails each request it covers instead of sending it directly.
+public struct EcpayPaymentClient: Sendable, CustomStringConvertible, CustomDebugStringConvertible {
+  public let merchantID: String
+  /// The platform (特約合作平台商) the merchant's requests are made through, nil for a merchant that calls for itself.
+  public let platformID: String?
+  public let urls: EcpayURLs
+  let keys: EcpayPaymentKeys
+  var sender: EcpaySender
+
+  /// A client whose requests name `platformID`, where it is not nil, as a `PlatformID` field of QueryTradeInfo. A
+  /// checkout form's own `PlatformID` is a field the caller signs. `environment` is the process's environment as the
+  /// program's entry read it (`ProcessInfo.processInfo.environment`); only its proxy variables are used.
+  public init(
+    merchantID: String, platformID: String? = nil, keys: EcpayPaymentKeys, urls: EcpayURLs,
+    environment: [String: String]
+  ) throws(EcpayError) {
+    try checkMerchant(merchantID, platformID: platformID)
+    try ensureEcpayHTTPS(urls.payment)
+    self.merchantID = merchantID
+    self.platformID = platformID
+    self.keys = keys
+    self.urls = urls
+    self.sender = EcpaySender(environment: environment)
+  }
+
+  public var description: String {
+    "EcpayPaymentClient(merchantID: \(merchantID), platformID: \(platformID ?? "nil"), url: \(urls.payment), keys: \(keys))"
+  }
+
+  public var debugDescription: String { description }
+
+  /// The URL a browser POSTs the signed All-in-One checkout form to.
+  public var checkoutURL: String {
+    joinEcpayURL(urls.payment, action: "AioCheckOut/V5")
+  }
+
+  /// The `CheckMacValue` of a payment request's `params`, signed as this merchant with the payment keys: a
+  /// `MerchantID` among them is replaced by the client's own. `EncryptType` among them chooses the hash: absent
+  /// or not a number is SHA-256, `1` SHA-256, `0` MD5, any other number is refused.
+  public func checkMacValue(_ params: [(name: String, value: String)]) throws(EcpayError) -> String
+  {
+    let encryptType = try parseEncryptType(from: params)
+    var signed = params
+    signed.append((name: "MerchantID", value: merchantID))
+    return keys.checkMacValue(signed, encryptType: encryptType)
+  }
+
+  /// Whether the `CheckMacValue` among `params`, the decoded fields of a callback ECPay POSTed, is the SHA-256
+  /// one of the other fields under the payment keys. Of a repeated name the last value counts. An `EncryptType`
+  /// field is never obeyed: a callback cannot choose MD5 for itself.
+  public func verifyCheckMacValue(_ params: [(name: String, value: String)]) -> Bool {
+    guard let got = lastParamValue("CheckMacValue", in: params) else { return false }
+    return verifyMac(got: got, params: params, hashKey: keys.key, hashIV: keys.iv)
+  }
+
+  /// Asks ECPay for the state of the trade `merchantTradeNo`, sending `now` as the request's `TimeStamp`. The
+  /// reply's `CheckMacValue` is verified with SHA-256 over the fields as received, whatever `EncryptType` the
+  /// reply names; a reply that fails it throws `.checkMacValueMismatch` and none of it is returned. A verified
+  /// reply that names another `MerchantTradeNo` throws `.replyForAnotherTrade`; one that names none is returned.
+  public func queryTradeInfo(
+    merchantTradeNo: String, now: Date
+  ) async throws(EcpayError) -> QueryTradeInfoOutput {
+    guard !merchantTradeNo.isEmpty else {
+      throw .validation("MerchantTradeNo content is required.")
+    }
+    guard merchantTradeNo.unicodeScalars.count <= 20 else {
+      // "langth" is the official SDK's own spelling of this message.
+      throw .validation("MerchantTradeNo max langth is 20.")
+    }
+    var params: [(name: String, value: String)] = [
+      (name: "MerchantID", value: merchantID),
+      (name: "MerchantTradeNo", value: merchantTradeNo),
+      (name: "TimeStamp", value: String(unixSeconds(now))),
+    ]
+    if let platformID {
+      params.append((name: "PlatformID", value: platformID))
+    }
+    params.append((name: "CheckMacValue", value: try checkMacValue(params)))
+    let url = try ensureEcpayHTTPS(joinEcpayURL(urls.payment, action: "QueryTradeInfo/V5"))
+    let body = try await sender.send(
+      service: .payment, body: Data(formEncoded(params).utf8),
+      contentType: "application/x-www-form-urlencoded", to: url)
+    return try tradeInfo(ofReply: decodeLossyUTF8(body), askedFor: merchantTradeNo, keys: keys)
+  }
+}
+
+/// What `text`, which QueryTradeInfo answered about `merchantTradeNo`, says once `keys`, the payment ones, verify it.
+func tradeInfo(
+  ofReply text: String, askedFor merchantTradeNo: String, keys: EcpayPaymentKeys
+) throws(EcpayError) -> QueryTradeInfoOutput {
+  let reply = parseEcpayForm(text)
+  guard let got = lastParamValue("CheckMacValue", in: reply),
+    verifyMac(got: got, params: reply, hashKey: keys.key, hashIV: keys.iv)
+  else {
+    throw .checkMacValueMismatch
+  }
+  func field(_ name: String) -> String { lastParamValue(name, in: reply) ?? "" }
+  let answered = field("MerchantTradeNo")
+  guard answered.isEmpty || sameBytes(answered, merchantTradeNo) else {
+    throw .replyForAnotherTrade(asked: merchantTradeNo, answered: answered)
+  }
+  return QueryTradeInfoOutput(
+    merchantID: field("MerchantID"),
+    merchantTradeNo: answered,
+    storeID: field("StoreID"),
+    tradeNo: field("TradeNo"),
+    tradeAmt: field("TradeAmt"),
+    paymentDate: field("PaymentDate"),
+    paymentType: field("PaymentType"),
+    handlingCharge: field("HandlingCharge"),
+    paymentTypeChargeFee: field("PaymentTypeChargeFee"),
+    tradeDate: field("TradeDate"),
+    tradeStatus: field("TradeStatus"),
+    customField1: field("CustomField1"),
+    customField2: field("CustomField2"),
+    customField3: field("CustomField3"),
+    customField4: field("CustomField4"),
+    fields: reply.filter { !sameBytes($0.name, "CheckMacValue") })
+}
+
 /// A QueryTradeInfo reply whose `CheckMacValue` verified.
 public struct QueryTradeInfoOutput: Equatable, Sendable {
   public var merchantID: String
@@ -83,70 +209,4 @@ public struct QueryTradeInfoOutput: Equatable, Sendable {
       customField3, customField4,
     ]
   }
-}
-
-extension EcpayClient {
-  /// Asks ECPay for the state of the trade `merchantTradeNo`, sending `now` as the request's `TimeStamp`. The
-  /// reply's `CheckMacValue` is verified with SHA-256 over the fields as received, whatever `EncryptType` the
-  /// reply names; a reply that fails it throws `.checkMacValueMismatch` and none of it is returned. A verified
-  /// reply that names another `MerchantTradeNo` throws `.replyForAnotherTrade`; one that names none is returned.
-  public func queryTradeInfo(
-    merchantTradeNo: String, now: Date
-  ) async throws(EcpayError) -> QueryTradeInfoOutput {
-    guard !merchantTradeNo.isEmpty else {
-      throw .validation("MerchantTradeNo content is required.")
-    }
-    guard merchantTradeNo.unicodeScalars.count <= 20 else {
-      // "langth" is the official SDK's own spelling of this message.
-      throw .validation("MerchantTradeNo max langth is 20.")
-    }
-    var params: [(name: String, value: String)] = [
-      (name: "MerchantID", value: merchantID),
-      (name: "MerchantTradeNo", value: merchantTradeNo),
-      (name: "TimeStamp", value: String(unixSeconds(now))),
-    ]
-    if !platformID.isEmpty {
-      params.append((name: "PlatformID", value: platformID))
-    }
-    params.append((name: "CheckMacValue", value: try checkMacValue(params)))
-    let base = try paymentBaseURL()
-    let body = try await postForm(
-      endpoint: joinEcpayURL(base, action: "QueryTradeInfo/V5"), params: params)
-    return try tradeInfo(
-      ofReply: decodeLossyUTF8(body), askedFor: merchantTradeNo, keys: requirePaymentKeys())
-  }
-}
-
-/// What `text`, which QueryTradeInfo answered about `merchantTradeNo`, says once `keys`, the payment ones, verify it.
-func tradeInfo(
-  ofReply text: String, askedFor merchantTradeNo: String, keys: EcpayKeys
-) throws(EcpayError) -> QueryTradeInfoOutput {
-  let reply = parseEcpayForm(text)
-  guard let got = lastParamValue("CheckMacValue", in: reply),
-    verifyMac(got: got, params: reply, hashKey: keys.key, hashIV: keys.iv)
-  else {
-    throw .checkMacValueMismatch
-  }
-  func field(_ name: String) -> String { lastParamValue(name, in: reply) ?? "" }
-  let answered = field("MerchantTradeNo")
-  guard answered.isEmpty || sameBytes(answered, merchantTradeNo) else {
-    throw .replyForAnotherTrade(asked: merchantTradeNo, answered: answered)
-  }
-  return QueryTradeInfoOutput(
-    merchantID: field("MerchantID"),
-    merchantTradeNo: answered,
-    storeID: field("StoreID"),
-    tradeNo: field("TradeNo"),
-    tradeAmt: field("TradeAmt"),
-    paymentDate: field("PaymentDate"),
-    paymentType: field("PaymentType"),
-    handlingCharge: field("HandlingCharge"),
-    paymentTypeChargeFee: field("PaymentTypeChargeFee"),
-    tradeDate: field("TradeDate"),
-    tradeStatus: field("TradeStatus"),
-    customField1: field("CustomField1"),
-    customField2: field("CustomField2"),
-    customField3: field("CustomField3"),
-    customField4: field("CustomField4"),
-    fields: reply.filter { !sameBytes($0.name, "CheckMacValue") })
 }

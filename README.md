@@ -7,29 +7,33 @@ API, for a server written in Swift 6.
 
 ## What it covers
 
-All-in-One payment (全方位金流):
+Each of the two APIs has a client and keys of its own, whole as they are made: a call without its API's keys, or with the
+other's, does not compile, and keys that are empty or cut short are refused as they are read.
 
-- `EcpayClient.checkoutURL()`: the `AioCheckOut/V5` URL a browser POSTs the checkout form to.
-- `EcpayClient.checkMacValue(_:)`: the `CheckMacValue` of the form's fields, SHA-256 or MD5 as their `EncryptType`
+All-in-One payment (全方位金流), `EcpayPaymentClient` with `EcpayPaymentKeys`:
+
+- `EcpayPaymentClient.checkoutURL`: the `AioCheckOut/V5` URL a browser POSTs the checkout form to.
+- `EcpayPaymentClient.checkMacValue(_:)`: the `CheckMacValue` of the form's fields, SHA-256 or MD5 as their `EncryptType`
   says. ECPay's stage cashier accepts both.
-- `EcpayClient.verifyCheckMacValue(_:)`: whether a payment callback (`ReturnURL`, `OrderResultURL`) is signed by
+- `EcpayPaymentClient.verifyCheckMacValue(_:)`: whether a payment callback (`ReturnURL`, `OrderResultURL`) is signed by
   ECPay, always with SHA-256.
-- `EcpayClient.queryTradeInfo(merchantTradeNo:now:)`: `QueryTradeInfo/V5`. The reply's `CheckMacValue` is verified
+- `EcpayPaymentClient.queryTradeInfo(merchantTradeNo:now:)`: `QueryTradeInfo/V5`. The reply's `CheckMacValue` is verified
   and a reply that names another trade is refused; every other field of it is returned in `fields`,
   and most have a property of their own too: `ItemName` is one that `fields` alone has.
 
-B2C e-invoice (B2C 電子發票, revision 3.0.0), each request and reply AES-CBC encrypted as ECPay specifies:
+B2C e-invoice (B2C 電子發票, revision 3.0.0), `EcpayInvoiceClient` with `EcpayInvoiceKeys`, each request and reply AES-CBC
+encrypted as ECPay specifies:
 
-- `EcpayClient.issue(_:now:)`: `Issue` (開立發票). Its flags (`TaxType`, `Print`, `Donation`, `CarrierType`,
+- `EcpayInvoiceClient.issue(_:now:)`: `Issue` (開立發票). Its flags (`TaxType`, `Print`, `Donation`, `CarrierType`,
   `ClearanceMark`, `InvType`, `vat`) are each a type with ECPay's documented values named.
-- `EcpayClient.invalid(_:now:)`: `Invalid` (作廢發票).
-- `EcpayClient.getIssue(_:now:)`: `GetIssue` (查詢發票), by `RelateNumber` or by the invoice's number and date.
+- `EcpayInvoiceClient.invalid(_:now:)`: `Invalid` (作廢發票).
+- `EcpayInvoiceClient.getIssue(_:now:)`: `GetIssue` (查詢發票), by `RelateNumber` or by the invoice's number and date.
 
-`EcpayClient.withPlatformID(_:)` names the platform (特約合作平台商) a merchant's requests are made through.
+Each client takes a `platformID`: the platform (特約合作平台商) a merchant's requests are made through, or nil.
 
-For a program that stands in for ECPay in its own tests, `EcpayKeys` signs and encrypts as ECPay does:
-`checkMacValue(_:encryptType:)`, `encryptData(json:)` and `decryptData(_:)`. A program that decrypts what an
-untrusted sender chose answers every `decryptData` failure the same way.
+For a program that stands in for ECPay in its own tests, the keys sign and encrypt as ECPay does:
+`EcpayPaymentKeys.checkMacValue(_:encryptType:)`, and `EcpayInvoiceKeys.encryptData(json:)` and `decryptData(_:)`. A
+program that decrypts what an untrusted sender chose answers every `decryptData` failure the same way.
 
 Nothing else of ECPay's APIs is here: no builder or HTML for the checkout form, no `QueryPaymentInfo`, no
 credit-card actions (`DoAction`), no periodic payments, no reconciliation downloads, none of the other B2C invoice
@@ -56,17 +60,44 @@ It needs Swift 6.4 and macOS 15 or Linux.
 import Ecpay
 import Foundation
 
-/// ECPay's published stage merchant. `urls` is `.stage` or `.production`; `environment` is
-/// `ProcessInfo.processInfo.environment`, read in the program's `main`.
-func makeClient(urls: EcpayURLs, environment: [String: String]) throws -> EcpayClient {
-  try EcpayClient(merchantID: "2000132", urls: urls, environment: environment)
-    .withPaymentKeys(EcpayKeys(key: "5294y06JbISpM5x9", iv: "v77hoKGq4kWxNNIS"))
-    .withInvoiceKeys(EcpayKeys(key: "ejCk326UnaZWKisg", iv: "q9jcZX8Ib9LM8wYk"))
+/// The two clients of a shop: ECPay's payment API and its B2C e-invoice API each have keys of their own.
+struct EcpayClients {
+  var payment: EcpayPaymentClient
+  var invoice: EcpayInvoiceClient
+}
+
+/// The server cannot start: `names` are the variables that its environment lacks or has empty.
+struct MissingSettings: Error, Equatable {
+  var names: [String]
+}
+
+/// Called once, as the server starts, so that a key that is missing or cut short stops it there and not at the first
+/// buyer. `urls` is `.stage` or `.production`; `environment` is `ProcessInfo.processInfo.environment`, read in the
+/// program's `main`. ECPay publishes the stage merchant 2000132 with the payment keys 5294y06JbISpM5x9 and
+/// v77hoKGq4kWxNNIS and the invoice keys ejCk326UnaZWKisg and q9jcZX8Ib9LM8wYk.
+func makeClients(urls: EcpayURLs, environment: [String: String]) throws -> EcpayClients {
+  var missing: [String] = []
+  func setting(_ name: String) -> String {
+    let value = environment[name] ?? ""
+    if value.isEmpty { missing.append(name) }
+    return value
+  }
+  let merchantID = setting("ECPAY_MERCHANT_ID")
+  let payment = (key: setting("ECPAY_PAYMENT_HASH_KEY"), iv: setting("ECPAY_PAYMENT_HASH_IV"))
+  let invoice = (key: setting("ECPAY_INVOICE_HASH_KEY"), iv: setting("ECPAY_INVOICE_HASH_IV"))
+  guard missing.isEmpty else { throw MissingSettings(names: missing) }
+  return EcpayClients(
+    payment: try EcpayPaymentClient(
+      merchantID: merchantID, keys: EcpayPaymentKeys(key: payment.key, iv: payment.iv), urls: urls,
+      environment: environment),
+    invoice: try EcpayInvoiceClient(
+      merchantID: merchantID, keys: EcpayInvoiceKeys(key: invoice.key, iv: invoice.iv), urls: urls,
+      environment: environment))
 }
 
 /// The form a browser POSTs to start an All-in-One checkout: its action URL and its hidden fields.
 func checkoutForm(
-  client: EcpayClient, tradeNo: String, amount: Int, tradeDate: String
+  client: EcpayPaymentClient, tradeNo: String, amount: Int, tradeDate: String
 ) throws -> (action: String, fields: [(name: String, value: String)]) {
   var fields: [(name: String, value: String)] = [
     (name: "MerchantID", value: client.merchantID),
@@ -81,7 +112,7 @@ func checkoutForm(
     (name: "EncryptType", value: "1"),
   ]
   fields.append((name: "CheckMacValue", value: try client.checkMacValue(fields)))
-  return (action: try client.checkoutURL(), fields: fields)
+  return (action: client.checkoutURL, fields: fields)
 }
 
 /// What the shop wrote down when it made a checkout form.
@@ -94,7 +125,7 @@ struct Order {
 /// What a ReturnURL handler answers ECPay. `callback` is the decoded fields of the POST body, `order` finds the
 /// shop's own record of a MerchantTradeNo, and `markPaid` records the payment.
 func answerToCallback(
-  client: EcpayClient, callback: [(name: String, value: String)],
+  client: EcpayPaymentClient, callback: [(name: String, value: String)],
   order: (String) -> Order?, markPaid: (String) -> Void
 ) -> String {
   // Names are compared by their bytes. Swift's == of two Strings takes two spellings of one accent as equal, and takes
@@ -135,8 +166,8 @@ enum InvoicingError: Error, Equatable {
 /// for a trade whose status is 0. That is one nobody has paid yet, and also one whose bank has not answered ECPay yet, or
 /// whose BNPL application is not decided. By ECPay's document of QueryTradeInfo, ask again ten minutes later for a card
 /// or TWQR; for ATM, CVS, BARCODE and BNPL, wait for the callback.
-func invoicePaidTrade(client: EcpayClient, tradeNo: String) async throws -> String? {
-  let trade = try await client.queryTradeInfo(merchantTradeNo: tradeNo, now: Date())
+func invoicePaidTrade(clients: EcpayClients, tradeNo: String) async throws -> String? {
+  let trade = try await clients.payment.queryTradeInfo(merchantTradeNo: tradeNo, now: Date())
   switch trade.tradeStatus {
   case "1": break
   case "0": return nil
@@ -146,7 +177,7 @@ func invoicePaidTrade(client: EcpayClient, tradeNo: String) async throws -> Stri
   guard let amount = Int64(trade.tradeAmt) else {
     throw InvoicingError.amountIsNoNumber(tradeNo: tradeNo, amount: trade.tradeAmt)
   }
-  let existing = try await client.getIssue(.relateNumber(tradeNo), now: Date())
+  let existing = try await clients.invoice.getIssue(.relateNumber(tradeNo), now: Date())
   if existing.rtnCode == 1 {
     // That an invoice was found does not say that it stands: a voided one has `iisInvalidStatus` 1.
     guard existing.iisIssueStatus?.text == "1", existing.iisInvalidStatus?.text == "0" else {
@@ -157,7 +188,7 @@ func invoicePaidTrade(client: EcpayClient, tradeNo: String) async throws -> Stri
     }
     return existing.iisNumber
   }
-  let issued = try await client.issue(
+  let issued = try await clients.invoice.issue(
     IssueInvoiceInput(
       relateNumber: tradeNo,
       customerEmail: "buyer@example.com",
