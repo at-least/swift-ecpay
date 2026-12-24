@@ -44,7 +44,8 @@ public struct EcpayPaymentClient: Sendable, CustomStringConvertible, CustomDebug
 
   /// The `CheckMacValue` of a payment request's `params`, signed as they are with the payment keys. `EncryptType` among
   /// them chooses the hash: `1`, or none, is SHA-256, `0` MD5, and any other is refused. So is a form whose `MerchantID`
-  /// is missing or is not the client's own: it would be sent with a signature ECPay refuses.
+  /// is missing or is not the client's own: it would be sent with a signature ECPay refuses. And so is a form with a
+  /// `CustomField1` to `CustomField4` for which `verifiedCallback(_:)` would refuse the callback, once the buyer had paid.
   public func checkMacValue(_ params: [(name: String, value: String)]) throws(EcpayError) -> String
   {
     let merchants = params.filter { sameBytes($0.name, "MerchantID") }.map(\.value)
@@ -58,6 +59,14 @@ public struct EcpayPaymentClient: Sendable, CustomStringConvertible, CustomDebug
         call: nil,
         "the MerchantID of the form to sign is \(bodyExcerpt(other)): make it the client's own, \(merchantID), or sign with a client of that merchant"
       )
+    }
+    for (name, value) in params where customFieldNames.contains(where: { sameBytes($0, name) }) {
+      if let reason = ambiguity(name: name, value: value) {
+        throw .validation(
+          call: nil,
+          "ECPay sends the \(name) of the form to sign back in its callback, which verifiedCallback(_:) would refuse: \(reason). Take that out of the \(name), in whatever letter case it stands there"
+        )
+      }
     }
     return keys.checkMacValue(params, encryptType: try parseEncryptType(from: params))
   }
@@ -163,11 +172,12 @@ private let signedFieldNameOfLowercase = Dictionary(
     (asciiLowercased($0.utf8), $0)
   })
 
+/// The fields of a checkout form that its callback has too, with the text that the shop gave them.
+private let customFieldNames = ["CustomField1", "CustomField2", "CustomField3", "CustomField4"]
+
 /// The fields of a callback whose value is free text: the shop's own, and ECPay's message. No other of
 /// `callbackFieldNames` has a value with an & in it.
-private let freeTextFieldNames = [
-  "RtnMsg", "CustomField1", "CustomField2", "CustomField3", "CustomField4",
-]
+private let freeTextFieldNames = customFieldNames + ["RtnMsg"]
 
 private let longestSignedFieldName = signedFieldNameOfLowercase.values.map(\.utf8.count).max() ?? 0
 

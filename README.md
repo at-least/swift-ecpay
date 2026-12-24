@@ -15,7 +15,8 @@ All-in-One payment (全方位金流), `EcpayPaymentClient` with `EcpayPaymentKey
 - `EcpayPaymentClient.checkoutURL`: the `AioCheckOut/V5` URL a browser POSTs the checkout form to.
 - `EcpayPaymentClient.checkMacValue(_:)`: the `CheckMacValue` of the form's fields, SHA-256 or MD5 as their `EncryptType`
   says. ECPay's stage cashier accepts both. It signs the fields as they are. A form with no `MerchantID`, or with another
-  merchant's, is refused.
+  merchant's, is refused, and so is one with a `CustomField1` to `CustomField4` for which `verifiedCallback(_:)` would
+  refuse the callback once the buyer had paid.
 - `EcpayPaymentClient.verifiedCallback(_:)`: the fields of a payment callback (`ReturnURL`, `OrderResultURL`), once their
   signature is ECPay's, always with SHA-256, and no name comes twice. What it returns is the only thing to read of a
   callback: the body that was given may hold a field ECPay never signed. ECPay signs the fields joined with `&` and `=`,
@@ -24,7 +25,8 @@ All-in-One payment (全方位金流), `EcpayPaymentClient` with `EcpayPaymentKey
   callback that may be such a cut is refused: one with `&` or `=` in a name, with a name of ECPay's in other letter case,
   with a value that holds `&`, a name of ECPay's and `=`, as `&TradeAmt=`, with any `&` in a field of ECPay's but
   `CustomField1` to `CustomField4` and `RtnMsg`, or with a `TotalAmount`, which every checkout form has and no callback.
-  Give no `CustomField` such a text, or its callback is refused too.
+  A callback whose `CustomField` has such a text by your own form is refused too, which is why `checkMacValue(_:)` signs
+  no such form.
 - `EcpayPaymentClient.queryTradeInfo(merchantTradeNo:now:)`: `QueryTradeInfo/V5`. The reply's `CheckMacValue` is verified
   and a reply that names another trade, or none, is refused; every other field of it is returned in `fields`,
   and most have a property of their own too: `ItemName` is one that `fields` alone has.

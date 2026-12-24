@@ -627,6 +627,28 @@ private let unsigned = EcpayError.callbackNotSigned(
     #expect(try refusalOnceSigned([("ItemName", "a & b")]) == nil)
   }
 
+  @Test func aFormWhoseCustomFieldWouldHaveItsCallbackRefusedIsNotSigned() throws {
+    let client = try paymentClient("http://127.0.0.1:1")
+    let form = [("MerchantID", "2000132"), ("MerchantTradeNo", "A1"), ("TotalAmount", "300")]
+    for name in ["CustomField1", "CustomField2", "CustomField3", "CustomField4"] {
+      for (value, hidden) in [
+        ("x&TradeAmt=1", "TradeAmt"), ("x&rtncode=1", "RtnCode"), ("&TOTALAMOUNT=", "TotalAmount"),
+      ] {
+        #expect(
+          throws: EcpayError.validation(
+            call: nil,
+            "ECPay sends the \(name) of the form to sign back in its callback, which verifiedCallback(_:) would refuse: its value has &\(hidden)= in it, as the start of another field. Take that out of the \(name), in whatever letter case it stands there"
+          ), "\(value)"
+        ) { try client.checkMacValue(named(form + [(name, value)])) }
+      }
+    }
+    // Python's hashlib.sha256 over the documented preimage, under the payment keys of 2000132.
+    #expect(
+      try client.checkMacValue(
+        named(form + [("CustomField1", "a & b"), ("Remark", "x&TradeAmt=1")]))
+        == "BC0A8E3C016B6C269D68C624057EEEE925C537A9D208A8D6E9376B5D2E6E699B")
+  }
+
   // Two spellings of one accent, which Swift compares as equal, are two names: each stands once.
   @Test func twoNamesOfACallbackAreTheSameOnlyByTheirBytes() throws {
     let client = try sampleClient()
