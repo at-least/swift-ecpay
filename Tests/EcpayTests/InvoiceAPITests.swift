@@ -300,9 +300,19 @@ import Testing
 
   // ecpay-rs tests/invoice_apis.rs: invoice_issue_family_rejects_a_negative_sales_amount; tests/float_wire.rs:
   // exponent_notation_is_rejected_so_the_wire_form_is_version_stable.
-  @Test func issueRefusesANegativeAmountAndANumberItCannotWriteBeforeSending() async throws {
+  @Test func issueRefusesAnEmptyRelateNumberANegativeAmountAndANumberItCannotWriteBeforeSending()
+    async throws
+  {
     try await withFakeECPay(answering: FakeAnswer(status: 500)) { fake in
       let client = try invoiceClient(fake.origin)
+      await #expect(
+        throws: EcpayError.validation(
+          call: .issue,
+          "the RelateNumber is empty: give the shop's own number of the invoice, which differs from every other by more than letter case"
+        )
+      ) {
+        try await client.issueInvoice(blankIssueInput { $0.relateNumber = "" }, now: fixedNow)
+      }
       await #expect(
         throws: EcpayError.validation(
           call: .issue,
@@ -566,7 +576,7 @@ import Testing
       _ = try await withFakeECPay(answering: FakeAnswer(body: answer)) { fake in
         await #expect(throws: EcpayError.issuedWithoutNumber(relateNumber: "o1"), "\(number)") {
           try await invoiceClient(fake.origin).issueInvoice(
-            blankIssueInput { $0.relateNumber = "o1" }, now: fixedNow)
+            blankIssueInput(), now: fixedNow)
         }
       }
     }

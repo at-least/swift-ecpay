@@ -41,6 +41,12 @@ public struct EcpayInvoiceClient: Sendable, CustomStringConvertible, CustomDebug
   public func issueInvoice(
     _ input: EcpayIssueInvoiceInput, now: Date
   ) async throws(EcpayError) -> EcpayIssueInvoiceOutput {
+    guard !input.relateNumber.isEmpty else {
+      throw .validation(
+        call: .issue,
+        "the RelateNumber is empty: give the shop's own number of the invoice, which differs from every other by more than letter case"
+      )
+    }
     guard input.salesAmount >= 0 else {
       throw .validation(
         call: .issue,

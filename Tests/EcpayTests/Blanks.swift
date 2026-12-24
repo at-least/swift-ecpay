@@ -1,7 +1,8 @@
 @testable import Ecpay
 
 // Values of the types whose initializers give nothing a default, every text of them empty and every number 0, for a test
-// that says only what it is about: `change` sets that.
+// that says only what it is about: `change` sets that. An input of `Issue` alone has a RelateNumber, as none is sent
+// without.
 
 func blankItem(_ change: (inout EcpayInvoiceItem) -> Void = { _ in }) -> EcpayInvoiceItem {
   var item = EcpayInvoiceItem(
@@ -14,7 +15,7 @@ func blankIssueInput(
   _ change: (inout EcpayIssueInvoiceInput) -> Void = { _ in }
 ) -> EcpayIssueInvoiceInput {
   var input = EcpayIssueInvoiceInput(
-    relateNumber: "", print: EcpayPrintMark(rawValue: ""), donation: EcpayDonation(rawValue: ""),
+    relateNumber: "o1", print: EcpayPrintMark(rawValue: ""), donation: EcpayDonation(rawValue: ""),
     taxType: EcpayTaxType(rawValue: ""), salesAmount: 0, items: [],
     invType: EcpayInvType(rawValue: ""))
   change(&input)
