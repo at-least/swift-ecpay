@@ -31,9 +31,9 @@ public enum EcpayRequestOutcome: Equatable, Sendable {
   /// tell a buyer that there is none.
   case refused
   /// ECPay may have done what the request asks: no answer came, or one that cannot be read whole or is about something else,
-  /// or one with status 500 or another that is not 2xx (`.transCode` is `.refused` with any status). After `issueInvoice`
-  /// and `voidInvoice` the invoice may be issued or voided: look it up before you send the same again. `queryTradeInfo` and
-  /// `lookUpInvoice` change nothing at ECPay, and can be made again.
+  /// or one with status 500 or another that is not 2xx, or one with a `TransCode` that is not known to say that ECPay read
+  /// nothing. After `issueInvoice` and `voidInvoice` the invoice may be issued or voided: look it up before you send the
+  /// same again. `queryTradeInfo` and `lookUpInvoice` change nothing at ECPay, and can be made again.
   case unknown
 }
 
@@ -80,7 +80,9 @@ public enum EcpayError: Error, Equatable, Sendable, CustomStringConvertible {
   case httpStatus(call: EcpayCall, status: Int, body: String)
   case httpStatusBodyReadFailed(call: EcpayCall, status: Int, reason: String)
   case responseTooLarge(call: EcpayCall, declaredLength: Int64?)
-  /// ECPay refused an invoice request before it read its `Data`, whatever HTTP status it said that with.
+  /// ECPay answered an invoice request with a `TransCode` other than 1. With 104, a `Timestamp` more than ten minutes off,
+  /// and 110, `Data` it cannot decrypt, it refused the request before it read it, whatever HTTP status it said that with.
+  /// Of any other `code` that is not known, and `requestOutcome` is `.unknown`.
   case transCode(call: EcpayCall, code: Int64, message: String)
   case notAnEnvelope(call: EcpayCall, body: String)
   /// The `Data` of an invoice reply is not what ECPay's document says: `reason` names the member, and never its value.
@@ -132,7 +134,9 @@ public enum EcpayError: Error, Equatable, Sendable, CustomStringConvertible {
       .unsupportedEncryptType, .callbackRepeatsField, .callbackNotSigned, .callbackFieldAmbiguous,
       .dataUnreadable(call: nil, _):
       .notSent
-    case .api, .transCode: .refused
+    case .api: .refused
+    case .transCode(_, let code, _):
+      transCodesOfARequestNotRead.contains(code) ? .refused : .unknown
     case .httpStatus, .httpStatusBodyReadFailed, .responseTooLarge, .notAnEnvelope,
       .unexpectedReply, .issuedWithoutNumber, .replyNotSigned, .replyForAnotherTrade,
       .replyForAnotherInvoice, .bodyReadFailed, .noAnswer, .cancelled(_, requestHandedOver: true),
@@ -206,6 +210,9 @@ public enum EcpayError: Error, Equatable, Sendable, CustomStringConvertible {
       "ecpay \(call.rawValue): the answer has HTTP status \(status), where 200 was wanted, and its body could not be read: \(reason)"
     case .responseTooLarge(let call, let declared):
       "ecpay \(call.rawValue): the answer is \(overTheLimit(declared)), and no answer of ECPay's is: look to what answers at the base URL and to the proxy"
+    case .transCode(let call, let code, let message)
+    where !transCodesOfARequestNotRead.contains(code):
+      "ecpay \(call.rawValue): ECPay answered with TransCode \(code), where 1 was wanted, and says \(bodyExcerpt(message)): look to what that names"
     case .transCode(let call, let code, let message):
       "ecpay \(call.rawValue): ECPay refused the request before it read its Data, with TransCode \(code), and says \(bodyExcerpt(message)): check the invoice HashKey and HashIV, the MerchantID and this machine's clock"
     case .notAnEnvelope(let call, let body):

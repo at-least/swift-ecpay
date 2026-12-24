@@ -99,6 +99,7 @@ import Testing
     .httpStatusBodyReadFailed(call: .issue, status: 504, reason: "it broke off"),
     .responseTooLarge(call: .issue, declaredLength: nil),
     .notAnEnvelope(call: .issue, body: "<html>"),
+    .transCode(call: .issue, code: 999, message: "m"),
     .dataUnreadable(call: .issue, EcpayUnreadableData(stepForServerLog: .padding)),
     .unexpectedReply(call: .issue, reason: "RtnCode is missing", invoiceNo: nil),
     .issuedWithoutNumber(relateNumber: "SE1"), .cancelled(call: .issue, requestHandedOver: true),
@@ -151,9 +152,11 @@ import Testing
     #expect(end.error is StageUnreachable)
   }
 
-  @Test func aTransCodeOtherThan1GoesOnAsItIsAndNothingIsLookedUp() async throws {
-    let refused = EcpayError.transCode(call: .issue, code: 104, message: "m")
-    #expect(try await errorWithNoLookUp(after: refused) == refused)
+  @Test func aRefusalBeforeTheDataIsReadGoesOnAsItIsAndNothingIsLookedUp() async throws {
+    for code in [104, 110] as [Int64] {
+      let refused = EcpayError.transCode(call: .issue, code: code, message: "m")
+      #expect(try await errorWithNoLookUp(after: refused) == refused)
+    }
   }
 
   @Test func aRefusalOfECPaysOwnIsAnAnswerAndNothingIsLookedUpOrVoided() async throws {

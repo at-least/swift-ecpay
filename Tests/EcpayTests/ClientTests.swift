@@ -302,9 +302,24 @@ import Testing
       .unknown
     ),
     (
-      .transCode(call: .invalid, code: 0, message: "m"),
-      #"ecpay Invalid: ECPay refused the request before it read its Data, with TransCode 0, and says "m": check the invoice HashKey and HashIV, the MerchantID and this machine's clock"#,
+      .transCode(call: .invalid, code: 104, message: "m"),
+      #"ecpay Invalid: ECPay refused the request before it read its Data, with TransCode 104, and says "m": check the invoice HashKey and HashIV, the MerchantID and this machine's clock"#,
       .refused
+    ),
+    (
+      .transCode(call: .issue, code: 110, message: "m"),
+      #"ecpay Issue: ECPay refused the request before it read its Data, with TransCode 110, and says "m": check the invoice HashKey and HashIV, the MerchantID and this machine's clock"#,
+      .refused
+    ),
+    (
+      .transCode(call: .issue, code: 999, message: "m"),
+      #"ecpay Issue: ECPay answered with TransCode 999, where 1 was wanted, and says "m": look to what that names. ECPay may have issued the invoice: look it up with lookUpInvoice(.relateNumber(_:)) before you send again"#,
+      .unknown
+    ),
+    (
+      .transCode(call: .getIssue, code: 0, message: "m"),
+      #"ecpay GetIssue: ECPay answered with TransCode 0, where 1 was wanted, and says "m": look to what that names. The call changes nothing at ECPay, and may be made again"#,
+      .unknown
     ),
     (
       .notAnEnvelope(call: .getIssue, body: "b"),

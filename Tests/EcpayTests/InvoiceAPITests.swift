@@ -416,6 +416,24 @@ import Testing
     }
   }
 
+  @Test func aTransCodeIsARefusalWithStatus200OnlyWhereECPayIsKnownToHaveReadNothing() async throws
+  {
+    let outcomes: [(code: Int64, outcome: EcpayRequestOutcome)] = [
+      (104, .refused), (110, .refused), (-1, .unknown), (0, .unknown), (2, .unknown),
+      (103, .unknown), (105, .unknown), (128, .unknown), (999, .unknown),
+    ]
+    for (code, outcome) in outcomes {
+      let answered = try await errors(
+        answering: #"{"TransCode":\#(code),"TransMsg":"m","Data":null}"#, status: 200)
+      #expect(
+        answered
+          == [EcpayCall.issue, .invalid, .getIssue].map {
+            .transCode(call: $0, code: code, message: "m")
+          })
+      #expect(answered.map { $0?.requestOutcome } == [outcome, outcome, outcome], "\(code)")
+    }
+  }
+
   @Test func anAnswerWithAStatusOtherThan2xxIsARefusalOnlyWithATransCodeOfARequestECPayDidNotRead()
     async throws
   {

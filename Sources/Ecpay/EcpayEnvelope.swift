@@ -24,14 +24,17 @@ func decodeEnvelope(
   return try ecpayDecryptJSON(data, of: call, keys: keys).value
 }
 
+/// The `TransCode`s by which ECPay refuses a request before it reads it: 104 for a `Timestamp` more than ten minutes off,
+/// 110 for `Data` it cannot decrypt. No other `TransCode` is known to say that nothing was read.
+let transCodesOfARequestNotRead: Set<Int64> = [104, 110]
+
 /// ECPay's refusal of a request to `call` that it did not read, where `body`, that of an answer with a status other than
 /// 2xx, says so; nil where it does not, and ECPay may have done what the request asks. Stage sends it so, with status 500
-/// and the envelope as the body: `TransCode` 104 for a `Timestamp` more than ten minutes off, 110 for `Data` it cannot
-/// decrypt. No other `TransCode` is known to say that nothing was read.
+/// and the envelope as the body.
 func refusalBeforeReading(_ body: String, of call: EcpayCall) -> EcpayError? {
-  guard let envelope = parseEnvelope(body), [104, 110].contains(envelope.transCode) else {
-    return nil
-  }
+  guard let envelope = parseEnvelope(body),
+    transCodesOfARequestNotRead.contains(envelope.transCode)
+  else { return nil }
   return .transCode(call: call, code: envelope.transCode, message: envelope.transMsg)
 }
 
