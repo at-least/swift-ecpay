@@ -305,7 +305,11 @@ import Testing
   }
 
   @Test func aCallCancelledBeforeItStartsEndsAsNoAnswer() async throws {
-    try await withFakeECPay(answering: FakeAnswer(status: 500)) { fake in
+    // AsyncHTTPClient does not look for a cancellation before it sends, and hands it on in a task of its own: the
+    // request may go out first, to a server that never answers.
+    var silence = FakeAnswer()
+    silence.stallsBeforeHead = true
+    try await withFakeECPay(answering: silence) { fake in
       let client = try invoiceClient(fake.origin)
       let call = Task {
         await untilCancelled()
@@ -316,8 +320,7 @@ import Testing
       call.cancel()
       let error = try #require(await call.value)
       #expect(error.isTransportUnreachable, "\(error)")
-      #expect(error.description.hasPrefix("\(fake.origin)/GetIssue did not answer"), "\(error)")
-      #expect(fake.received.isEmpty)
+      #expect(error.description.hasPrefix("\(fake.origin)/GetIssue did not answer: "), "\(error)")
     }
   }
 
@@ -343,7 +346,7 @@ import Testing
       let error = try #require(await call.value)
       #expect(ContinuousClock.now - cancelledAt < .seconds(10), "it waited for the bound of 30 s")
       #expect(error.isTransportUnreachable, "\(error)")
-      #expect(error.description.hasPrefix("\(fake.origin)/GetIssue did not answer"), "\(error)")
+      #expect(error.description.hasPrefix("\(fake.origin)/GetIssue did not answer: "), "\(error)")
     }
   }
 
