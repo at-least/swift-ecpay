@@ -320,24 +320,30 @@ import Testing
       ) {
         try await client.issueInvoice(blankIssueInput { $0.salesAmount = -1 }, now: fixedNow)
       }
-      await #expect(
-        throws: EcpayError.validation(
-          call: .issue,
-          "the ItemPrice of item 2 is 1e-07: give 0, or a number from 0.00001 up to under 10000000000000000 (ECPay takes 7 digits after the point and 12 before it at most)"
-        )
-      ) {
-        try await client.issueInvoice(
-          blankIssueInput { $0.items = [blankItem(), blankItem { $0.itemPrice = 1e-7 }] },
-          now: fixedNow)
-      }
-      await #expect(
-        throws: EcpayError.validation(
-          call: .issue,
-          "the ItemPrice of item 1 is 1e+16: give 0, or a number from 0.00001 up to under 10000000000000000 (ECPay takes 7 digits after the point and 12 before it at most)"
-        )
-      ) {
-        try await client.issueInvoice(
-          blankIssueInput { $0.items = [blankItem { $0.itemPrice = 1e16 }] }, now: fixedNow)
+      // the digits of each number are those of ECPay's document of Issue
+      let unwritable: [(item: EcpayInvoiceItem, reason: String)] = [
+        (
+          blankItem { $0.itemCount = 1e16 },
+          "the ItemCount of item 2 is 1e+16: give 0, or a number from 0.00001 up to under 100000000 (ECPay takes 8 digits before the point and 7 after it at most)"
+        ),
+        (
+          blankItem { $0.itemPrice = 1e-7 },
+          "the ItemPrice of item 2 is 1e-07: give 0, or a number from 0.00001 up to under 10000000000 (ECPay takes 10 digits before the point and 7 after it at most)"
+        ),
+        (
+          blankItem { $0.itemAmount = 1e16 },
+          "the ItemAmount of item 2 is 1e+16: give 0, or a number from 0.00001 up to under 1000000000000 (ECPay takes 12 digits before the point and 7 after it at most)"
+        ),
+        (
+          blankItem { $0.itemAmount = .infinity },
+          "the ItemAmount of item 2 is inf: give a finite number"
+        ),
+      ]
+      for (item, reason) in unwritable {
+        await #expect(throws: EcpayError.validation(call: .issue, reason)) {
+          try await client.issueInvoice(
+            blankIssueInput { $0.items = [blankItem(), item] }, now: fixedNow)
+        }
       }
       #expect(fake.received.isEmpty)
     }

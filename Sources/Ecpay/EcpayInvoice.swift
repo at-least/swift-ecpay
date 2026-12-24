@@ -148,17 +148,21 @@ public struct EcpayInvoiceItem: Equatable, Sendable {
 
   /// The item as `Issue` takes it; `position` is its place in `Items`, from 1.
   func jsonValue(position: Int) throws(EcpayError) -> JSONValue {
-    func number(_ name: String, _ value: Double) throws(EcpayError) -> JSONValue {
-      try wireFloatValue(value, name: name, position: position)
+    // the digits before the point are those of ECPay's document of `Issue`, which gives each number its own
+    func number(
+      _ name: String, _ value: Double, digitsBeforePoint: Int
+    ) throws(EcpayError) -> JSONValue {
+      try wireFloatValue(
+        value, name: name, position: position, digitsBeforePoint: digitsBeforePoint)
     }
     return .object([
       .init("ItemSeq", .int(itemSeq)),
       .init("ItemName", .string(itemName)),
-      .init("ItemCount", try number("ItemCount", itemCount)),
+      .init("ItemCount", try number("ItemCount", itemCount, digitsBeforePoint: 8)),
       .init("ItemWord", .string(itemWord)),
-      .init("ItemPrice", try number("ItemPrice", itemPrice)),
+      .init("ItemPrice", try number("ItemPrice", itemPrice, digitsBeforePoint: 10)),
       .init("ItemTaxType", .string(itemTaxType.rawValue)),
-      .init("ItemAmount", try number("ItemAmount", itemAmount)),
+      .init("ItemAmount", try number("ItemAmount", itemAmount, digitsBeforePoint: 12)),
       .init("ItemRemark", .string(itemRemark)),
     ])
   }
@@ -616,9 +620,10 @@ func lookUpInvoiceWireJSON(
   return .object(members)
 }
 
-/// `value`, the number `name` of the item at `position`, as `Issue` takes it.
+/// `value`, the number `name` of the item at `position`, as `Issue` takes it. An error names `digitsBeforePoint`, the most
+/// that ECPay takes of `name`; a number with more is ECPay's to refuse where it can be written at all.
 private func wireFloatValue(
-  _ value: Double, name: String, position: Int
+  _ value: Double, name: String, position: Int, digitsBeforePoint: Int
 ) throws(EcpayError) -> JSONValue {
   do {
     return .number(JSONNumber(unchecked: try ecpayWireFloat(value)))
@@ -627,7 +632,7 @@ private func wireFloatValue(
       switch error {
       case .nonFinite: "a finite number"
       case .outOfFixedRange:
-        "0, or a number from 0.00001 up to under 10000000000000000 (ECPay takes 7 digits after the point and 12 before it at most)"
+        "0, or a number from 0.00001 up to under 1\(String(repeating: "0", count: digitsBeforePoint)) (ECPay takes \(digitsBeforePoint) digits before the point and 7 after it at most)"
       }
     throw .validation(
       call: .issue, "the \(name) of item \(position) is \(value): give \(wanted)")
