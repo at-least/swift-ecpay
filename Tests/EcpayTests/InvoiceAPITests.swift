@@ -215,10 +215,10 @@ private let invoiceIVBytes = Array(stageInvoiceIV.utf8)
     try await withFakeECPay(answering: FakeAnswer(body: rejected)) { fake in
       let client = try invoiceClient(fake.origin)
       await #expect(throws: EcpayError.api(code: 2, message: "mock rejection")) {
-        try await client.issueInvoice(EcpayIssueInvoiceInput(), now: fixedNow)
+        try await client.issueInvoice(blankIssueInput(), now: fixedNow)
       }
       await #expect(throws: EcpayError.api(code: 2, message: "mock rejection")) {
-        try await client.voidInvoice(EcpayVoidInvoiceInput(), now: fixedNow)
+        try await client.voidInvoice(blankVoidInput(), now: fixedNow)
       }
       let queried = try await client.lookUpInvoice(.relateNumber("o1"), now: fixedNow)
       #expect(queried.rtnCode == 2)
@@ -287,7 +287,7 @@ private let invoiceIVBytes = Array(stageInvoiceIV.utf8)
     try await withFakeECPay(answering: FakeAnswer(status: 500)) { fake in
       let client = try invoiceClient(fake.origin)
       await #expect(throws: EcpayError.validation("SalesAmount cannot be negative.")) {
-        try await client.issueInvoice(EcpayIssueInvoiceInput(salesAmount: -1), now: fixedNow)
+        try await client.issueInvoice(blankIssueInput { $0.salesAmount = -1 }, now: fixedNow)
       }
       await #expect(
         throws: EcpayError.invalidWireFloat(
@@ -295,7 +295,7 @@ private let invoiceIVBytes = Array(stageInvoiceIV.utf8)
         )
       ) {
         try await client.issueInvoice(
-          EcpayIssueInvoiceInput(items: [EcpayInvoiceItem(itemPrice: 1e-7)]), now: fixedNow)
+          blankIssueInput { $0.items = [blankItem { $0.itemPrice = 1e-7 }] }, now: fixedNow)
       }
       await #expect(
         throws: EcpayError.invalidWireFloat(
@@ -303,7 +303,7 @@ private let invoiceIVBytes = Array(stageInvoiceIV.utf8)
         )
       ) {
         try await client.issueInvoice(
-          EcpayIssueInvoiceInput(items: [EcpayInvoiceItem(itemPrice: 1e16)]), now: fixedNow)
+          blankIssueInput { $0.items = [blankItem { $0.itemPrice = 1e16 }] }, now: fixedNow)
       }
       #expect(fake.received.isEmpty)
     }
@@ -324,10 +324,10 @@ private let invoiceIVBytes = Array(stageInvoiceIV.utf8)
     return try await withFakeECPay(answering: FakeAnswer(body: body)) { fake in
       let client = try invoiceClient(fake.origin)
       let issue = await error { () async throws(EcpayError) in
-        try await client.issueInvoice(EcpayIssueInvoiceInput(), now: fixedNow)
+        try await client.issueInvoice(blankIssueInput(), now: fixedNow)
       }
       let invalid = await error { () async throws(EcpayError) in
-        try await client.voidInvoice(EcpayVoidInvoiceInput(), now: fixedNow)
+        try await client.voidInvoice(blankVoidInput(), now: fixedNow)
       }
       let lookUpInvoice = await error { () async throws(EcpayError) in
         try await client.lookUpInvoice(.relateNumber("o1"), now: fixedNow)
@@ -363,7 +363,7 @@ private let invoiceIVBytes = Array(stageInvoiceIV.utf8)
     try await withFakeECPay(answering: FakeAnswer(body: refused)) { fake in
       let client = try invoiceClient(fake.origin)
       await #expect(throws: EcpayError.api(code: 2_001_096, message: "載具類別格式錯誤")) {
-        try await client.issueInvoice(EcpayIssueInvoiceInput(), now: fixedNow)
+        try await client.issueInvoice(blankIssueInput(), now: fixedNow)
       }
     }
     try await withFakeECPay(answering: FakeAnswer(status: 500, body: stale)) { fake in
@@ -434,20 +434,20 @@ private let invoiceIVBytes = Array(stageInvoiceIV.utf8)
     try await withFakeECPay(answering: FakeAnswer(body: nulls)) { fake in
       let client = try invoiceClient(fake.origin)
       #expect(
-        try await client.issueInvoice(EcpayIssueInvoiceInput(), now: fixedNow)
-          == EcpayIssueInvoiceOutput(rtnCode: 1))
+        try await client.issueInvoice(blankIssueInput(), now: fixedNow)
+          == blankIssueOutput { $0.rtnCode = 1 })
       #expect(
-        try await client.voidInvoice(EcpayVoidInvoiceInput(), now: fixedNow)
-          == EcpayVoidInvoiceOutput(rtnCode: 1))
+        try await client.voidInvoice(blankVoidInput(), now: fixedNow)
+          == blankVoidOutput { $0.rtnCode = 1 })
     }
     let nullCode = try encryptedEnvelope(json: #"{"RtnCode":null,"RtnMsg":"m"}"#)
     try await withFakeECPay(answering: FakeAnswer(body: nullCode)) { fake in
       let client = try invoiceClient(fake.origin)
       await #expect(throws: EcpayError.api(code: 0, message: "m")) {
-        try await client.issueInvoice(EcpayIssueInvoiceInput(), now: fixedNow)
+        try await client.issueInvoice(blankIssueInput(), now: fixedNow)
       }
       await #expect(throws: EcpayError.api(code: 0, message: "m")) {
-        try await client.voidInvoice(EcpayVoidInvoiceInput(), now: fixedNow)
+        try await client.voidInvoice(blankVoidInput(), now: fixedNow)
       }
     }
   }
@@ -485,7 +485,7 @@ private let invoiceIVBytes = Array(stageInvoiceIV.utf8)
     #expect(strings.iisInvalidStatus?.json == #""0""#)
     #expect(strings.iisUploadStatus?.text == "1")
     #expect(strings.iisCategory?.text == "B2C")
-    #expect(strings.items?.first?.itemTaxType == EcpayTaxType(rawValue: "x9"))
+    #expect(strings.items?.first?.itemTaxType == EcpayItemTaxType(rawValue: "x9"))
   }
 
   @Test func lookUpInvoiceByNumberSendsTheNumberAndTheDateAndNoRelateNumber() async throws {
@@ -529,7 +529,7 @@ private let invoiceIVBytes = Array(stageInvoiceIV.utf8)
           invoiceNo: "AB12345678", invoiceDate: "2024-01-02", reason: "a~b c+d"),
         now: fixedNow)
       _ = try await client.issueInvoice(
-        EcpayIssueInvoiceInput(items: [EcpayInvoiceItem(itemName: "x ~ y+z%20")]), now: fixedNow)
+        blankIssueInput { $0.items = [blankItem { $0.itemName = "x ~ y+z%20" }] }, now: fixedNow)
       var sent: [String] = []
       for request in fake.received {
         guard case .string(let data)? = try parseJSON(request.body).member("Data") else {

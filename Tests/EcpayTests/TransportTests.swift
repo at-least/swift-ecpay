@@ -101,7 +101,7 @@ import Testing
         throws: EcpayError.httpStatus(
           service: .invoice, status: 503, body: "<html>maintenance</html>")
       ) {
-        try await client.issueInvoice(EcpayIssueInvoiceInput(), now: fixedNow)
+        try await client.issueInvoice(blankIssueInput(), now: fixedNow)
       }
     }
     let notUTF8: [UInt8] = [0x61, 0xFF, 0x62, 0xE6, 0xB8]

@@ -1,12 +1,12 @@
 // The flags of an invoice are each a type of their own, so one cannot be passed where another belongs. Each
-// names the values ECPay documents; `init(rawValue:)` writes any other as it is, for ECPay to judge.
+// names the values ECPay documents; `init(rawValue:)` writes any other as it is, for ECPay to judge. `unset`, the empty
+// text, is there only where ECPay lets the field be empty.
 
-/// `TaxType` (課稅類別).
+/// `TaxType` (課稅類別) of an invoice, which ECPay requires.
 public struct EcpayTaxType: RawRepresentable, Equatable, Sendable {
   public let rawValue: String
   public init(rawValue: String) { self.rawValue = rawValue }
   public static func == (a: Self, b: Self) -> Bool { sameBytes(a.rawValue, b.rawValue) }
-  public static let unset = Self(rawValue: "")
   /// 應稅
   public static let dutiable = Self(rawValue: "1")
   /// 零稅率: ECPay then requires `ClearanceMark`.
@@ -15,26 +15,39 @@ public struct EcpayTaxType: RawRepresentable, Equatable, Sendable {
   public static let free = Self(rawValue: "3")
   /// 應稅(特種稅率)
   public static let specialDutiable = Self(rawValue: "4")
-  /// 應稅與免稅混合: each item then carries its own `ItemTaxType`.
+  /// 混合應稅與免稅或零稅率: each item then carries its own `ItemTaxType`.
   public static let mixed = Self(rawValue: "9")
 }
 
-/// `Donation` (捐贈註記).
+/// `ItemTaxType` (商品課稅別) of one item, which ECPay requires where the invoice's `TaxType` is `mixed` and reads nowhere
+/// else.
+public struct EcpayItemTaxType: RawRepresentable, Equatable, Sendable {
+  public let rawValue: String
+  public init(rawValue: String) { self.rawValue = rawValue }
+  public static func == (a: Self, b: Self) -> Bool { sameBytes(a.rawValue, b.rawValue) }
+  public static let unset = Self(rawValue: "")
+  /// 應稅
+  public static let dutiable = Self(rawValue: "1")
+  /// 零稅率
+  public static let zeroRate = Self(rawValue: "2")
+  /// 免稅
+  public static let free = Self(rawValue: "3")
+}
+
+/// `Donation` (捐贈註記), which ECPay requires.
 public struct EcpayDonation: RawRepresentable, Equatable, Sendable {
   public let rawValue: String
   public init(rawValue: String) { self.rawValue = rawValue }
   public static func == (a: Self, b: Self) -> Bool { sameBytes(a.rawValue, b.rawValue) }
-  public static let unset = Self(rawValue: "")
   public static let no = Self(rawValue: "0")
   public static let yes = Self(rawValue: "1")
 }
 
-/// `Print` (列印註記).
+/// `Print` (列印註記), which ECPay requires.
 public struct EcpayPrintMark: RawRepresentable, Equatable, Sendable {
   public let rawValue: String
   public init(rawValue: String) { self.rawValue = rawValue }
   public static func == (a: Self, b: Self) -> Bool { sameBytes(a.rawValue, b.rawValue) }
-  public static let unset = Self(rawValue: "")
   public static let no = Self(rawValue: "0")
   public static let yes = Self(rawValue: "1")
 }
@@ -65,19 +78,18 @@ public struct EcpayClearanceMark: RawRepresentable, Equatable, Sendable {
   public static let viaCustoms = Self(rawValue: "2")
 }
 
-/// `InvType` (字軌類別).
+/// `InvType` (字軌類別), which ECPay requires.
 public struct EcpayInvType: RawRepresentable, Equatable, Sendable {
   public let rawValue: String
   public init(rawValue: String) { self.rawValue = rawValue }
   public static func == (a: Self, b: Self) -> Bool { sameBytes(a.rawValue, b.rawValue) }
-  public static let unset = Self(rawValue: "")
   /// 一般稅額
   public static let general = Self(rawValue: "07")
   /// 特種稅額
   public static let special = Self(rawValue: "08")
 }
 
-/// `vat` (商品單價是否含稅).
+/// `vat` (商品單價是否含稅); ECPay takes `unset` as `taxIncluded`.
 public struct EcpayVat: RawRepresentable, Equatable, Sendable {
   public let rawValue: String
   public init(rawValue: String) { self.rawValue = rawValue }
@@ -87,25 +99,27 @@ public struct EcpayVat: RawRepresentable, Equatable, Sendable {
   public static let taxIncluded = Self(rawValue: "1")
 }
 
-/// One line of a B2C invoice, in a request or a reply.
+/// One line of a B2C invoice, in a request or a reply. What has no default ECPay's document of `Issue`
+/// (https://developers.ecpay.com.tw/7896/) requires, and `ItemSeq`, which is always sent and has to be from 1 to 999.
 public struct EcpayInvoiceItem: Equatable, Sendable {
+  /// From 1 to 999.
   public var itemSeq: Int64
   public var itemName: String
   public var itemCount: Double
   public var itemWord: String
   public var itemPrice: Double
-  public var itemTaxType: EcpayTaxType
+  public var itemTaxType: EcpayItemTaxType
   public var itemAmount: Double
   public var itemRemark: String
 
   public init(
-    itemSeq: Int64 = 0,
-    itemName: String = "",
-    itemCount: Double = 0,
-    itemWord: String = "",
-    itemPrice: Double = 0,
-    itemTaxType: EcpayTaxType = .unset,
-    itemAmount: Double = 0,
+    itemSeq: Int64,
+    itemName: String,
+    itemCount: Double,
+    itemWord: String,
+    itemPrice: Double,
+    itemTaxType: EcpayItemTaxType = .unset,
+    itemAmount: Double,
     itemRemark: String = ""
   ) {
     self.itemSeq = itemSeq
@@ -142,8 +156,10 @@ public struct EcpayInvoiceItem: Equatable, Sendable {
   }
 }
 
-/// What `issueInvoice` sends to ECPay's `Issue` (開立發票). A nil `taxAmount` leaves `TaxAmount` out so ECPay computes the tax (a 0 would declare
-/// it); a nil `items` is sent as `"Items":null` and an empty one as `"Items":[]`.
+/// What `issueInvoice` sends to ECPay's `Issue` (開立發票). What has no default ECPay's document of it
+/// (https://developers.ecpay.com.tw/7896/) requires of every invoice. It requires some of the rest of some: a
+/// `CustomerEmail` or a `CustomerPhone` of each, and what `print`, `donation`, `carrierType` and `taxType` ask for. ECPay
+/// refuses one without them. A nil `taxAmount` leaves `TaxAmount` out so ECPay computes the tax (a 0 would declare it).
 public struct EcpayIssueInvoiceInput: Equatable, Sendable {
   public var relateNumber: String
   public var channelPartner: String
@@ -167,12 +183,12 @@ public struct EcpayIssueInvoiceInput: Equatable, Sendable {
   public var salesAmount: Int64
   public var taxAmount: Int64?
   public var invoiceRemark: String
-  public var items: [EcpayInvoiceItem]?
+  public var items: [EcpayInvoiceItem]
   public var invType: EcpayInvType
   public var vat: EcpayVat
 
   public init(
-    relateNumber: String = "",
+    relateNumber: String,
     channelPartner: String = "",
     customerID: String = "",
     productServiceID: String = "",
@@ -182,20 +198,20 @@ public struct EcpayIssueInvoiceInput: Equatable, Sendable {
     customerPhone: String = "",
     customerEmail: String = "",
     clearanceMark: EcpayClearanceMark = .unset,
-    print: EcpayPrintMark = .unset,
-    donation: EcpayDonation = .unset,
+    print: EcpayPrintMark,
+    donation: EcpayDonation,
     loveCode: String = "",
     carrierType: EcpayCarrierType = .unset,
     carrierNum: String = "",
     carrierNum2: String = "",
-    taxType: EcpayTaxType = .unset,
+    taxType: EcpayTaxType,
     zeroTaxRateReason: String = "",
     specialTaxType: Int64 = 0,
-    salesAmount: Int64 = 0,
+    salesAmount: Int64,
     taxAmount: Int64? = nil,
     invoiceRemark: String = "",
-    items: [EcpayInvoiceItem]? = nil,
-    invType: EcpayInvType = .unset,
+    items: [EcpayInvoiceItem],
+    invType: EcpayInvType,
     vat: EcpayVat = .unset
   ) {
     self.relateNumber = relateNumber
@@ -270,16 +286,12 @@ public struct EcpayIssueInvoiceInput: Equatable, Sendable {
       members.append(.init("TaxAmount", .int(taxAmount)))
     }
     members.append(.init("InvoiceRemark", .string(invoiceRemark)))
-    if let items {
-      var encodedItems: [JSONValue] = []
-      encodedItems.reserveCapacity(items.count)
-      for item in items {
-        encodedItems.append(try item.jsonValue())
-      }
-      members.append(.init("Items", .array(encodedItems)))
-    } else {
-      members.append(.init("Items", .null))
+    var encodedItems: [JSONValue] = []
+    encodedItems.reserveCapacity(items.count)
+    for item in items {
+      encodedItems.append(try item.jsonValue())
     }
+    members.append(.init("Items", .array(encodedItems)))
     members.append(.init("InvType", .string(invType.rawValue)))
     // ECPay's spec spells this one field in lowercase.
     members.append(.init("vat", .string(vat.rawValue)))
@@ -296,12 +308,13 @@ public struct EcpayIssueInvoiceOutput: Equatable, Sendable {
   public var invoiceDate: String
   public var randomNumber: String
 
-  public init(
-    rtnCode: Int64 = 0,
-    rtnMsg: String = "",
-    invoiceNo: String = "",
-    invoiceDate: String = "",
-    randomNumber: String = ""
+  // Internal, and with no default: a member the decoder leaves out does not compile.
+  init(
+    rtnCode: Int64,
+    rtnMsg: String,
+    invoiceNo: String,
+    invoiceDate: String,
+    randomNumber: String
   ) {
     self.rtnCode = rtnCode
     self.rtnMsg = rtnMsg
@@ -319,7 +332,8 @@ public struct EcpayIssueInvoiceOutput: Equatable, Sendable {
   }
 }
 
-/// What `voidInvoice` sends to ECPay's `Invalid` (作廢發票).
+/// What `voidInvoice` sends to ECPay's `Invalid` (作廢發票), whose document (https://developers.ecpay.com.tw/7906/) requires
+/// each member.
 public struct EcpayVoidInvoiceInput: Equatable, Sendable {
   public var invoiceNo: String
   /// `yyyy-MM-dd`
@@ -327,7 +341,7 @@ public struct EcpayVoidInvoiceInput: Equatable, Sendable {
   /// At most 20 characters: ECPay refuses a longer one with RtnCode 2009005.
   public var reason: String
 
-  public init(invoiceNo: String = "", invoiceDate: String = "", reason: String = "") {
+  public init(invoiceNo: String, invoiceDate: String, reason: String) {
     self.invoiceNo = invoiceNo
     self.invoiceDate = invoiceDate
     self.reason = reason
@@ -357,7 +371,8 @@ public struct EcpayVoidInvoiceOutput: Equatable, Sendable {
   public var rtnMsg: String
   public var invoiceNo: String
 
-  public init(rtnCode: Int64 = 0, rtnMsg: String = "", invoiceNo: String = "") {
+  // Internal, and with no default: a member the decoder leaves out does not compile.
+  init(rtnCode: Int64, rtnMsg: String, invoiceNo: String) {
     self.rtnCode = rtnCode
     self.rtnMsg = rtnMsg
     self.invoiceNo = invoiceNo
@@ -436,49 +451,50 @@ public struct EcpayLookUpInvoiceOutput: Equatable, Sendable {
   public var qrCodeLeft: String
   public var qrCodeRight: String
 
-  public init(
-    rtnCode: Int64 = 0,
-    rtnMsg: String = "",
-    iisMerID: EcpayLooseValue? = nil,
-    channelPartner: String = "",
-    iisNumber: String = "",
-    iisRelateNumber: String = "",
-    iisCustomerID: String = "",
-    iisIdentifier: String = "",
-    iisCustomerName: String = "",
-    iisCustomerAddr: String = "",
-    iisCustomerPhone: String = "",
-    iisCustomerEmail: String = "",
-    iisClearanceMark: String = "",
-    iisType: String = "",
-    iisCategory: EcpayLooseValue? = nil,
-    iisTaxType: String = "",
-    zeroTaxRateReason: String = "",
-    specialTaxType: EcpayLooseValue? = nil,
-    iisTaxRate: EcpayLooseValue? = nil,
-    iisTaxAmount: EcpayLooseValue? = nil,
-    iisSalesAmount: EcpayLooseValue? = nil,
-    iisCheckNumber: String = "",
-    iisCarrierType: String = "",
-    iisCarrierNum: String = "",
-    iisLoveCode: String = "",
-    iisIP: String = "",
-    iisCreateDate: String = "",
-    iisIssueStatus: EcpayLooseValue? = nil,
-    iisInvalidStatus: EcpayLooseValue? = nil,
-    iisUploadStatus: EcpayLooseValue? = nil,
-    iisUploadDate: String = "",
-    iisTurnkeyStatus: String = "",
-    iisRemainAllowanceAmt: EcpayLooseValue? = nil,
-    iisPrintFlag: String = "",
-    iisAwardFlag: EcpayLooseValue? = nil,
-    iisAwardType: EcpayLooseValue? = nil,
-    items: [EcpayInvoiceItem]? = nil,
-    iisRandomNumber: String = "",
-    invoiceRemark: String = "",
-    posBarCode: String = "",
-    qrCodeLeft: String = "",
-    qrCodeRight: String = ""
+  // Internal, and with no default: a member the decoder leaves out does not compile.
+  init(
+    rtnCode: Int64,
+    rtnMsg: String,
+    iisMerID: EcpayLooseValue?,
+    channelPartner: String,
+    iisNumber: String,
+    iisRelateNumber: String,
+    iisCustomerID: String,
+    iisIdentifier: String,
+    iisCustomerName: String,
+    iisCustomerAddr: String,
+    iisCustomerPhone: String,
+    iisCustomerEmail: String,
+    iisClearanceMark: String,
+    iisType: String,
+    iisCategory: EcpayLooseValue?,
+    iisTaxType: String,
+    zeroTaxRateReason: String,
+    specialTaxType: EcpayLooseValue?,
+    iisTaxRate: EcpayLooseValue?,
+    iisTaxAmount: EcpayLooseValue?,
+    iisSalesAmount: EcpayLooseValue?,
+    iisCheckNumber: String,
+    iisCarrierType: String,
+    iisCarrierNum: String,
+    iisLoveCode: String,
+    iisIP: String,
+    iisCreateDate: String,
+    iisIssueStatus: EcpayLooseValue?,
+    iisInvalidStatus: EcpayLooseValue?,
+    iisUploadStatus: EcpayLooseValue?,
+    iisUploadDate: String,
+    iisTurnkeyStatus: String,
+    iisRemainAllowanceAmt: EcpayLooseValue?,
+    iisPrintFlag: String,
+    iisAwardFlag: EcpayLooseValue?,
+    iisAwardType: EcpayLooseValue?,
+    items: [EcpayInvoiceItem]?,
+    iisRandomNumber: String,
+    invoiceRemark: String,
+    posBarCode: String,
+    qrCodeLeft: String,
+    qrCodeRight: String
   ) {
     self.rtnCode = rtnCode
     self.rtnMsg = rtnMsg
@@ -687,7 +703,7 @@ private func decodeInvoiceItem(_ value: JSONValue) throws(EcpayError) -> EcpayIn
     itemCount: try decodeDoubleField("ItemCount", in: value),
     itemWord: try decodeStringField("ItemWord", in: value),
     itemPrice: try decodeDoubleField("ItemPrice", in: value),
-    itemTaxType: EcpayTaxType(rawValue: try decodeStringField("ItemTaxType", in: value)),
+    itemTaxType: EcpayItemTaxType(rawValue: try decodeStringField("ItemTaxType", in: value)),
     itemAmount: try decodeDoubleField("ItemAmount", in: value),
     itemRemark: try decodeStringField("ItemRemark", in: value))
 }

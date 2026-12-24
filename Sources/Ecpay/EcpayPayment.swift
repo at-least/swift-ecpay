@@ -154,23 +154,24 @@ public struct EcpayQueryTradeInfoOutput: Equatable, Sendable {
   /// value is here, the one that was verified.
   public var fields: [(name: String, value: String)]
 
-  public init(
-    merchantID: String = "",
-    merchantTradeNo: String = "",
-    storeID: String = "",
-    tradeNo: String = "",
-    tradeAmt: String = "",
-    paymentDate: String = "",
-    paymentType: String = "",
-    handlingCharge: String = "",
-    paymentTypeChargeFee: String = "",
-    tradeDate: String = "",
-    tradeStatus: String = "",
-    customField1: String = "",
-    customField2: String = "",
-    customField3: String = "",
-    customField4: String = "",
-    fields: [(name: String, value: String)] = []
+  // Internal, and with no default: a member the decoder leaves out does not compile.
+  init(
+    merchantID: String,
+    merchantTradeNo: String,
+    storeID: String,
+    tradeNo: String,
+    tradeAmt: String,
+    paymentDate: String,
+    paymentType: String,
+    handlingCharge: String,
+    paymentTypeChargeFee: String,
+    tradeDate: String,
+    tradeStatus: String,
+    customField1: String,
+    customField2: String,
+    customField3: String,
+    customField4: String,
+    fields: [(name: String, value: String)]
   ) {
     self.merchantID = merchantID
     self.merchantTradeNo = merchantTradeNo

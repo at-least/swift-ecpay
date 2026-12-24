@@ -69,11 +69,22 @@ import Testing
     }
   }
 
-  private let nothingFound = EcpayLookUpInvoiceOutput(rtnCode: 2, rtnMsg: "查無發票資料，請重新確認")
-  private let foundFirst = EcpayLookUpInvoiceOutput(
-    rtnCode: 1, iisNumber: "AB12345678", iisCreateDate: "2026-12-24 07:30:00")
-  private let foundSecond = EcpayLookUpInvoiceOutput(
-    rtnCode: 1, iisNumber: "AB12345679", iisCreateDate: "2026-12-24 07:31:00")
+  /// What `GetIssue` answers with `json` as its `Data`.
+  private static func answer(_ json: String) throws -> EcpayLookUpInvoiceOutput {
+    try decodeLookUpInvoiceOutput(parseJSON(json.utf8))
+  }
+
+  private let nothingFound: EcpayLookUpInvoiceOutput
+  private let foundFirst: EcpayLookUpInvoiceOutput
+  private let foundSecond: EcpayLookUpInvoiceOutput
+
+  init() throws {
+    nothingFound = try Self.answer(#"{"RtnCode":2,"RtnMsg":"查無發票資料，請重新確認"}"#)
+    foundFirst = try Self.answer(
+      #"{"RtnCode":1,"IIS_Number":"AB12345678","IIS_Create_Date":"2026-12-24 07:30:00"}"#)
+    foundSecond = try Self.answer(
+      #"{"RtnCode":1,"IIS_Number":"AB12345679","IIS_Create_Date":"2026-12-24 07:31:00"}"#)
+  }
 
   /// Failures of `Issue` after which ECPay may have issued: no answer, one that broke off, a gateway's, a status 500 with
   /// another TransCode than the two stage gives before it reads the request, one that says nothing.
@@ -197,9 +208,9 @@ import Testing
         """)
   }
 
-  @Test func anInvoiceWhoseAnswerLeavesItsNumberOutIsToBeLookedUpByHand() async {
-    let end = await outcome(
-      of: .bodyReadFailed("it broke off"), found: EcpayLookUpInvoiceOutput(rtnCode: 1),
+  @Test func anInvoiceWhoseAnswerLeavesItsNumberOutIsToBeLookedUpByHand() async throws {
+    let end = try await outcome(
+      of: .bodyReadFailed("it broke off"), found: Self.answer(#"{"RtnCode":1}"#),
       voidThrows: voidFailure)
     #expect(
       (end.error as? StageInvoiceMayStand)?.description.contains(
@@ -208,14 +219,14 @@ import Testing
         == true, "\(String(describing: end.error))")
   }
 
-  @Test func aLookUpThatFailsOrIsRefusedTellsWhyBesideWhatIssueFailedWith() async {
+  @Test func aLookUpThatFailsOrIsRefusedTellsWhyBesideWhatIssueFailedWith() async throws {
     let unreachable = await outcome(of: .bodyReadFailed("it broke off"), found: nil)
     let first = unreachable.error as? StageInvoiceMayStand
     #expect(first?.cleanUp is StageUnreachable)
     #expect(first?.failure as? EcpayError == .bodyReadFailed("it broke off"))
-    let refused = await outcome(
+    let refused = try await outcome(
       of: .bodyReadFailed("it broke off"),
-      found: EcpayLookUpInvoiceOutput(rtnCode: 9, rtnMsg: "why"))
+      found: Self.answer(#"{"RtnCode":9,"RtnMsg":"why"}"#))
     let second = refused.error as? StageInvoiceMayStand
     #expect(second?.cleanUp as? EcpayError == .api(code: 9, message: "why"))
   }

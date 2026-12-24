@@ -58,11 +58,11 @@ let lookUpInvoiceCiphertext =
         == shapedIssueCiphertext)
 
     #expect(
-      text(try EcpayIssueInvoiceInput().wireJSON(merchantID: ""))
-        == #"{"MerchantID":"","RelateNumber":"","ChannelPartner":"","CustomerID":"","ProductServiceID":"","CustomerIdentifier":"","CustomerName":"","CustomerAddr":"","CustomerPhone":"","CustomerEmail":"","ClearanceMark":"","Print":"","Donation":"","LoveCode":"","CarrierType":"","CarrierNum":"","CarrierNum2":"","TaxType":"","ZeroTaxRateReason":"","SpecialTaxType":0,"SalesAmount":0,"InvoiceRemark":"","Items":null,"InvType":"","vat":""}"#
+      text(try blankIssueInput().wireJSON(merchantID: ""))
+        == #"{"MerchantID":"","RelateNumber":"","ChannelPartner":"","CustomerID":"","ProductServiceID":"","CustomerIdentifier":"","CustomerName":"","CustomerAddr":"","CustomerPhone":"","CustomerEmail":"","ClearanceMark":"","Print":"","Donation":"","LoveCode":"","CarrierType":"","CarrierNum":"","CarrierNum2":"","TaxType":"","ZeroTaxRateReason":"","SpecialTaxType":0,"SalesAmount":0,"InvoiceRemark":"","Items":[],"InvType":"","vat":""}"#
     )
     #expect(
-      text(try EcpayIssueInvoiceInput(taxAmount: 0, items: []).wireJSON(merchantID: ""))
+      text(try blankIssueInput { $0.taxAmount = 0 }.wireJSON(merchantID: ""))
         == #"{"MerchantID":"","RelateNumber":"","ChannelPartner":"","CustomerID":"","ProductServiceID":"","CustomerIdentifier":"","CustomerName":"","CustomerAddr":"","CustomerPhone":"","CustomerEmail":"","ClearanceMark":"","Print":"","Donation":"","LoveCode":"","CarrierType":"","CarrierNum":"","CarrierNum2":"","TaxType":"","ZeroTaxRateReason":"","SpecialTaxType":0,"SalesAmount":0,"TaxAmount":0,"InvoiceRemark":"","Items":[],"InvType":"","vat":""}"#
     )
   }
@@ -129,13 +129,17 @@ let lookUpInvoiceCiphertext =
         == #"{"ItemSeq":1,"ItemName":"x","ItemCount":1.0,"ItemWord":"個","ItemPrice":100.0,"ItemTaxType":"1","ItemAmount":100.0,"ItemRemark":""}"#
     )
     #expect(
-      text(try EcpayInvoiceItem(itemCount: 2.5, itemPrice: 0.1).jsonValue())
+      text(
+        try blankItem {
+          $0.itemCount = 2.5
+          $0.itemPrice = 0.1
+        }.jsonValue())
         == #"{"ItemSeq":0,"ItemName":"","ItemCount":2.5,"ItemWord":"","ItemPrice":0.1,"ItemTaxType":"","ItemAmount":0.0,"ItemRemark":""}"#
     )
     #expect(
       throws: EcpayError.invalidWireFloat("non-finite float nan cannot be serialized to JSON")
     ) {
-      try EcpayInvoiceItem(itemPrice: .nan).jsonValue()
+      try blankItem { $0.itemPrice = .nan }.jsonValue()
     }
   }
 
@@ -159,18 +163,27 @@ let lookUpInvoiceCiphertext =
     #expect(EcpayInvType.special.rawValue == "08")
     #expect(EcpayVat.taxExcluded.rawValue == "0")
     #expect(EcpayVat.taxIncluded.rawValue == "1")
-    #expect(EcpayTaxType.unset.rawValue.isEmpty)
+    #expect(EcpayItemTaxType.dutiable.rawValue == "1")
+    #expect(EcpayItemTaxType.zeroRate.rawValue == "2")
+    #expect(EcpayItemTaxType.free.rawValue == "3")
+    #expect(EcpayItemTaxType.unset.rawValue.isEmpty)
+    #expect(EcpayCarrierType.unset.rawValue.isEmpty)
+    #expect(EcpayVat.unset.rawValue.isEmpty)
     #expect(EcpayClearanceMark.unset.rawValue.isEmpty)
     #expect(EcpayTaxType(rawValue: "9") == .mixed)
   }
 
   @Test func aFlagIsWrittenIntoThePayloadAsItIsEvenWhenECPayDoesNotDocumentIt() throws {
-    let input = EcpayIssueInvoiceInput(
-      clearanceMark: .viaCustoms, print: EcpayPrintMark(rawValue: "x\"1"),
-      donation: EcpayDonation(rawValue: "2"), carrierType: EcpayCarrierType(rawValue: "9"),
-      taxType: .zeroRate,
-      items: [EcpayInvoiceItem(itemTaxType: EcpayTaxType(rawValue: "7"))],
-      invType: EcpayInvType(rawValue: "0 8"), vat: .taxExcluded)
+    let input = blankIssueInput {
+      $0.clearanceMark = .viaCustoms
+      $0.print = EcpayPrintMark(rawValue: "x\"1")
+      $0.donation = EcpayDonation(rawValue: "2")
+      $0.carrierType = EcpayCarrierType(rawValue: "9")
+      $0.taxType = .zeroRate
+      $0.items = [blankItem { $0.itemTaxType = EcpayItemTaxType(rawValue: "7") }]
+      $0.invType = EcpayInvType(rawValue: "0 8")
+      $0.vat = .taxExcluded
+    }
     let json = text(try input.wireJSON(merchantID: "2000132"))
     for member in [
       #""ClearanceMark":"2""#, #""Print":"x\"1""#, #""Donation":"2""#, #""CarrierType":"9""#,

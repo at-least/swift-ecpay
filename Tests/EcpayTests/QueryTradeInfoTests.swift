@@ -275,8 +275,12 @@ import Testing
     #expect(other != out)
     #expect(
       out
-        == EcpayQueryTradeInfoOutput(
-          merchantID: stageMerchantID, tradeStatus: "1", customField1: "a~b", fields: fields))
+        == blankTradeOutput {
+          $0.merchantID = stageMerchantID
+          $0.tradeStatus = "1"
+          $0.customField1 = "a~b"
+          $0.fields = fields
+        })
   }
 
   @Test func queryTradeInfoNamesThePlatformOnlyWhenTheClientHasOne() async throws {

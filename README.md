@@ -25,7 +25,8 @@ B2C e-invoice (B2C 電子發票, revision 3.0.0), `EcpayInvoiceClient` with `Ecp
 encrypted as ECPay specifies:
 
 - `EcpayInvoiceClient.issueInvoice(_:now:)`: `Issue` (開立發票). Its flags (`TaxType`, `Print`, `Donation`, `CarrierType`,
-  `ClearanceMark`, `InvType`, `vat`) are each a type with ECPay's documented values named.
+  `ClearanceMark`, `InvType`, `vat`, an item's `ItemTaxType`) are each a type with ECPay's documented values named. What
+  ECPay requires of every invoice has no default.
 - `EcpayInvoiceClient.voidInvoice(_:now:)`: `Invalid` (作廢發票).
 - `EcpayInvoiceClient.lookUpInvoice(_:now:)`: `GetIssue` (查詢發票), by `RelateNumber` or by the invoice's number and date.
 
