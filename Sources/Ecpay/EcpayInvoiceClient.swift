@@ -32,45 +32,45 @@ public struct EcpayInvoiceClient: Sendable, CustomStringConvertible, CustomDebug
 
   public var debugDescription: String { description }
 
-  /// Issues a B2C invoice (開立發票), sending `now` as the request's `Timestamp`. A `RtnCode` other than 1 throws
+  /// Issues a B2C invoice by ECPay's `Issue` (開立發票), sending `now` as the request's `Timestamp`. A `RtnCode` other than 1 throws
   /// `.api`.
-  public func issue(
-    _ input: IssueInvoiceInput, now: Date
-  ) async throws(EcpayError) -> IssueInvoiceOutput {
+  public func issueInvoice(
+    _ input: EcpayIssueInvoiceInput, now: Date
+  ) async throws(EcpayError) -> EcpayIssueInvoiceOutput {
     guard input.salesAmount >= 0 else {
       throw .validation("SalesAmount cannot be negative.")
     }
     let payload = try input.wireJSON(merchantID: merchantID)
     let reply = try await callInvoiceAPI(action: "Issue", payload: payload, now: now)
-    let output = try decodeIssueOutput(reply)
+    let output = try decodeIssueInvoiceOutput(reply)
     guard output.rtnCode == 1 else {
       throw .api(code: output.rtnCode, message: output.rtnMsg)
     }
     return output
   }
 
-  /// Voids a B2C invoice (作廢發票). A `RtnCode` other than 1 throws `.api`.
+  /// Voids a B2C invoice by ECPay's `Invalid` (作廢發票), sending `now` as the request's `Timestamp`. A `RtnCode` other than 1 throws `.api`.
   @discardableResult
-  public func invalid(
-    _ input: InvalidInvoiceInput, now: Date
-  ) async throws(EcpayError) -> InvalidInvoiceOutput {
+  public func voidInvoice(
+    _ input: EcpayVoidInvoiceInput, now: Date
+  ) async throws(EcpayError) -> EcpayVoidInvoiceOutput {
     let payload = input.wireJSON(merchantID: merchantID)
     let reply = try await callInvoiceAPI(action: "Invalid", payload: payload, now: now)
-    let output = try decodeInvalidOutput(reply)
+    let output = try decodeVoidInvoiceOutput(reply)
     guard output.rtnCode == 1 else {
       throw .api(code: output.rtnCode, message: output.rtnMsg)
     }
     return output
   }
 
-  /// Looks a B2C invoice up (查詢發票). The reply's `RtnCode` is returned, not checked: "no such invoice" (2) is
+  /// Looks a B2C invoice up by ECPay's `GetIssue` (查詢發票), sending `now` as the request's `Timestamp`. The reply's `RtnCode` is returned, not checked: "no such invoice" (2) is
   /// an answer, not a failure.
-  public func getIssue(
-    _ query: GetIssueQuery, now: Date
-  ) async throws(EcpayError) -> GetIssueInvoiceOutput {
-    let payload = getIssueWireJSON(merchantID: merchantID, query: query)
+  public func lookUpInvoice(
+    _ query: EcpayLookUpInvoiceQuery, now: Date
+  ) async throws(EcpayError) -> EcpayLookUpInvoiceOutput {
+    let payload = lookUpInvoiceWireJSON(merchantID: merchantID, query: query)
     let reply = try await callInvoiceAPI(action: "GetIssue", payload: payload, now: now)
-    return try decodeGetIssueOutput(reply)
+    return try decodeLookUpInvoiceOutput(reply)
   }
 
   private func callInvoiceAPI(

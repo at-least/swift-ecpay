@@ -67,7 +67,7 @@ public struct EcpayPaymentClient: Sendable, CustomStringConvertible, CustomDebug
   /// reply that names another `MerchantTradeNo` throws `.replyForAnotherTrade`; one that names none is returned.
   public func queryTradeInfo(
     merchantTradeNo: String, now: Date
-  ) async throws(EcpayError) -> QueryTradeInfoOutput {
+  ) async throws(EcpayError) -> EcpayQueryTradeInfoOutput {
     guard !merchantTradeNo.isEmpty else {
       throw .validation("MerchantTradeNo content is required.")
     }
@@ -95,7 +95,7 @@ public struct EcpayPaymentClient: Sendable, CustomStringConvertible, CustomDebug
 /// What `text`, which QueryTradeInfo answered about `merchantTradeNo`, says once `keys`, the payment ones, verify it.
 func tradeInfo(
   ofReply text: String, askedFor merchantTradeNo: String, keys: EcpayPaymentKeys
-) throws(EcpayError) -> QueryTradeInfoOutput {
+) throws(EcpayError) -> EcpayQueryTradeInfoOutput {
   let reply = parseEcpayForm(text)
   guard let got = lastParamValue("CheckMacValue", in: reply),
     verifyMac(got: got, params: reply, hashKey: keys.key, hashIV: keys.iv)
@@ -107,7 +107,7 @@ func tradeInfo(
   guard answered.isEmpty || sameBytes(answered, merchantTradeNo) else {
     throw .replyForAnotherTrade(asked: merchantTradeNo, answered: answered)
   }
-  return QueryTradeInfoOutput(
+  return EcpayQueryTradeInfoOutput(
     merchantID: field("MerchantID"),
     merchantTradeNo: answered,
     storeID: field("StoreID"),
@@ -127,7 +127,7 @@ func tradeInfo(
 }
 
 /// A QueryTradeInfo reply whose `CheckMacValue` verified.
-public struct QueryTradeInfoOutput: Equatable, Sendable {
+public struct EcpayQueryTradeInfoOutput: Equatable, Sendable {
   public var merchantID: String
   public var merchantTradeNo: String
   public var storeID: String

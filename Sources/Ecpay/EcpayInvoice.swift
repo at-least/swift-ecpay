@@ -142,9 +142,9 @@ public struct EcpayInvoiceItem: Equatable, Sendable {
   }
 }
 
-/// What `issue` sends. A nil `taxAmount` leaves `TaxAmount` out so ECPay computes the tax (a 0 would declare
+/// What `issueInvoice` sends to ECPay's `Issue` (開立發票). A nil `taxAmount` leaves `TaxAmount` out so ECPay computes the tax (a 0 would declare
 /// it); a nil `items` is sent as `"Items":null` and an empty one as `"Items":[]`.
-public struct IssueInvoiceInput: Equatable, Sendable {
+public struct EcpayIssueInvoiceInput: Equatable, Sendable {
   public var relateNumber: String
   public var channelPartner: String
   public var customerID: String
@@ -287,7 +287,8 @@ public struct IssueInvoiceInput: Equatable, Sendable {
   }
 }
 
-public struct IssueInvoiceOutput: Equatable, Sendable {
+/// What ECPay's `Issue` answers `issueInvoice` with.
+public struct EcpayIssueInvoiceOutput: Equatable, Sendable {
   public var rtnCode: Int64
   public var rtnMsg: String
   public var invoiceNo: String
@@ -318,7 +319,8 @@ public struct IssueInvoiceOutput: Equatable, Sendable {
   }
 }
 
-public struct InvalidInvoiceInput: Equatable, Sendable {
+/// What `voidInvoice` sends to ECPay's `Invalid` (作廢發票).
+public struct EcpayVoidInvoiceInput: Equatable, Sendable {
   public var invoiceNo: String
   /// `yyyy-MM-dd`
   public var invoiceDate: String
@@ -349,7 +351,8 @@ public struct InvalidInvoiceInput: Equatable, Sendable {
   }
 }
 
-public struct InvalidInvoiceOutput: Equatable, Sendable {
+/// What ECPay's `Invalid` answers `voidInvoice` with.
+public struct EcpayVoidInvoiceOutput: Equatable, Sendable {
   public var rtnCode: Int64
   public var rtnMsg: String
   public var invoiceNo: String
@@ -387,8 +390,8 @@ public struct EcpayLooseValue: Equatable, Sendable {
   }
 }
 
-/// What `getIssue` answers. `rtnCode` is ECPay's own: 1 when the invoice was found.
-public struct GetIssueInvoiceOutput: Equatable, Sendable {
+/// What ECPay's `GetIssue` answers `lookUpInvoice` with. `rtnCode` is ECPay's own: 1 when the invoice was found.
+public struct EcpayLookUpInvoiceOutput: Equatable, Sendable {
   public var rtnCode: Int64
   public var rtnMsg: String
   public var iisMerID: EcpayLooseValue?
@@ -542,9 +545,9 @@ public struct GetIssueInvoiceOutput: Equatable, Sendable {
   }
 }
 
-/// How `GetIssue` finds its invoice. ECPay chooses the mode by which members the payload has, and answers
+/// How `lookUpInvoice`, ECPay's `GetIssue`, finds its invoice. ECPay chooses the mode by which members the payload has, and answers
 /// "no such invoice" when a member of the other mode rides along, even empty: each case sends only its own.
-public enum GetIssueQuery: Equatable, Sendable {
+public enum EcpayLookUpInvoiceQuery: Equatable, Sendable {
   /// By the `RelateNumber` it was issued with.
   case relateNumber(String)
   /// By its number and the day it was issued, `yyyy-MM-dd`: the first ten characters of `Issue`'s `InvoiceDate`.
@@ -560,7 +563,7 @@ public enum GetIssueQuery: Equatable, Sendable {
   }
 }
 
-func getIssueWireJSON(merchantID: String, query: GetIssueQuery) -> JSONValue {
+func lookUpInvoiceWireJSON(merchantID: String, query: EcpayLookUpInvoiceQuery) -> JSONValue {
   var members: [JSONValue.Member] = [.init("MerchantID", .string(merchantID))]
   switch query {
   case .relateNumber(let relateNumber):
@@ -589,11 +592,11 @@ private func wireFloatValue(_ value: Double) throws(EcpayError) -> JSONValue {
   }
 }
 
-func decodeIssueOutput(_ value: JSONValue) throws(EcpayError) -> IssueInvoiceOutput {
+func decodeIssueInvoiceOutput(_ value: JSONValue) throws(EcpayError) -> EcpayIssueInvoiceOutput {
   guard case .object = value else {
     throw .invalidJSON("expected JSON object for IssueOutput")
   }
-  return IssueInvoiceOutput(
+  return EcpayIssueInvoiceOutput(
     rtnCode: try decodeInt64Field("RtnCode", in: value),
     rtnMsg: try decodeStringField("RtnMsg", in: value),
     invoiceNo: try decodeStringField("InvoiceNo", in: value),
@@ -601,17 +604,17 @@ func decodeIssueOutput(_ value: JSONValue) throws(EcpayError) -> IssueInvoiceOut
     randomNumber: try decodeStringField("RandomNumber", in: value))
 }
 
-func decodeInvalidOutput(_ value: JSONValue) throws(EcpayError) -> InvalidInvoiceOutput {
+func decodeVoidInvoiceOutput(_ value: JSONValue) throws(EcpayError) -> EcpayVoidInvoiceOutput {
   guard case .object = value else {
     throw .invalidJSON("expected JSON object for InvalidOutput")
   }
-  return InvalidInvoiceOutput(
+  return EcpayVoidInvoiceOutput(
     rtnCode: try decodeInt64Field("RtnCode", in: value),
     rtnMsg: try decodeStringField("RtnMsg", in: value),
     invoiceNo: try decodeStringField("InvoiceNo", in: value))
 }
 
-func decodeGetIssueOutput(_ value: JSONValue) throws(EcpayError) -> GetIssueInvoiceOutput {
+func decodeLookUpInvoiceOutput(_ value: JSONValue) throws(EcpayError) -> EcpayLookUpInvoiceOutput {
   guard case .object = value else {
     throw .invalidJSON("expected JSON object for GetIssueOutput")
   }
@@ -629,7 +632,7 @@ func decodeGetIssueOutput(_ value: JSONValue) throws(EcpayError) -> GetIssueInvo
   default:
     throw .invalidJSON("Items must be an array or null")
   }
-  return GetIssueInvoiceOutput(
+  return EcpayLookUpInvoiceOutput(
     rtnCode: try decodeInt64Field("RtnCode", in: value),
     rtnMsg: try decodeStringField("RtnMsg", in: value),
     iisMerID: decodeAnyField("IIS_Mer_ID", in: value),

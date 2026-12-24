@@ -152,8 +152,10 @@ struct StageInvoiceMayStand: Error, CustomStringConvertible {
   var description: String {
     let other = known.map { ", unless it is invoice \($0.no), which its own test voids" } ?? ""
     let byHand =
-      invoice.flatMap { $0.no.isEmpty ? nil : "void invoice \($0.no) of \($0.day) with invalid" }
-      ?? "look it up with getIssue(.relateNumber(\"\(relateNumber)\")) and void what that finds with invalid\(other)"
+      invoice.flatMap {
+        $0.no.isEmpty ? nil : "void invoice \($0.no) of \($0.day) with voidInvoice"
+      }
+      ?? "look it up with lookUpInvoice(.relateNumber(\"\(relateNumber)\")) and void what that finds with voidInvoice\(other)"
     let before =
       failure.map { "Before the clean-up the test had thrown: \($0)" }
       ?? "Nothing was thrown before the clean-up; an expectation that failed is reported on its own."
@@ -204,15 +206,15 @@ func afterCleanUp<Value>(
 
 /// Issues `input` on stage, as `issuedOrVoided` says. `known` is an invoice that `input`'s RelateNumber has already.
 func issueOnStage(
-  _ input: IssueInvoiceInput, besides known: StageInvoice?
-) async throws -> StageAnswer<IssueInvoiceOutput> {
+  _ input: EcpayIssueInvoiceInput, besides known: StageInvoice?
+) async throws -> StageAnswer<EcpayIssueInvoiceOutput> {
   let client = try stageInvoiceClient.get()
   return try await issuedOrVoided(relateNumber: input.relateNumber, besides: known) {
     () async throws(EcpayError) in
-    try await client.issue(input, now: Date())
+    try await client.issueInvoice(input, now: Date())
   } lookUp: {
     try await stage { () async throws(EcpayError) in
-      try await client.getIssue(.relateNumber(input.relateNumber), now: Date())
+      try await client.lookUpInvoice(.relateNumber(input.relateNumber), now: Date())
     }
   } void: { invoice in
     try await voidStageInvoice(invoice)
@@ -234,15 +236,15 @@ private func cannotHaveIssued(_ failure: any Error) -> Bool {
   }
 }
 
-/// What `issue` answers. Where it throws what `cannotHaveIssued` knows, that error goes on and nothing is looked up.
+/// What `issueInvoice` answers. Where it throws what `cannotHaveIssued` knows, that error goes on and nothing is looked up.
 /// Whatever else it throws but ECPay's refusal, a RtnCode ECPay sent, ECPay may have issued the invoice: `lookUp` then
 /// looks for it by its RelateNumber, `void` voids the one it finds, and the error goes on. Where that voids nothing, or
 /// finds `known` alone, which is not what this call issued, `StageInvoiceMayStand` is thrown.
 func issuedOrVoided(
   relateNumber: String, besides known: StageInvoice?,
-  issue: () async throws(EcpayError) -> IssueInvoiceOutput,
-  lookUp: () async throws -> GetIssueInvoiceOutput, void: (StageInvoice) async throws -> Void
-) async throws -> StageAnswer<IssueInvoiceOutput> {
+  issue: () async throws(EcpayError) -> EcpayIssueInvoiceOutput,
+  lookUp: () async throws -> EcpayLookUpInvoiceOutput, void: (StageInvoice) async throws -> Void
+) async throws -> StageAnswer<EcpayIssueInvoiceOutput> {
   do {
     let answer = try await stageAnswer(issue)
     // the package reads an answer without a RtnCode as RtnCode 0, which refuses nothing
@@ -274,10 +276,10 @@ func issuedOrVoided(
 /// invoice standing. Returns the invoice, voided.
 @discardableResult
 func withStageInvoice(
-  _ input: IssueInvoiceInput, _ body: (IssueInvoiceOutput) async throws -> Void
-) async throws -> IssueInvoiceOutput {
+  _ input: EcpayIssueInvoiceInput, _ body: (EcpayIssueInvoiceOutput) async throws -> Void
+) async throws -> EcpayIssueInvoiceOutput {
   let issued = try await issueOnStage(input, besides: nil).accepted()
-  let result: Result<IssueInvoiceOutput, any Error>
+  let result: Result<EcpayIssueInvoiceOutput, any Error>
   do {
     try await body(issued)
     result = .success(issued)
@@ -299,8 +301,8 @@ let voidedAlready: Int64 = 5_070_453
 private func voidStageInvoice(_ invoice: StageInvoice) async throws {
   let client = try stageInvoiceClient.get()
   let answer = try await stageAnswer { () async throws(EcpayError) in
-    try await client.invalid(
-      InvalidInvoiceInput(invoiceNo: invoice.no, invoiceDate: invoice.day, reason: "stage test"),
+    try await client.voidInvoice(
+      EcpayVoidInvoiceInput(invoiceNo: invoice.no, invoiceDate: invoice.day, reason: "stage test"),
       now: Date())
   }
   if case .refused(voidedAlready, _) = answer { return }
@@ -309,7 +311,7 @@ private func voidStageInvoice(_ invoice: StageInvoice) async throws {
 
 /// Voids an invoice that stage issued for `input` where it was to refuse it.
 func voidWhatStageShouldHaveRefused(
-  _ issued: IssueInvoiceOutput, input: IssueInvoiceInput
+  _ issued: EcpayIssueInvoiceOutput, input: EcpayIssueInvoiceInput
 ) async throws {
   let invoice = StageInvoice(no: issued.invoiceNo, issuedAt: issued.invoiceDate)
   try await afterCleanUp(.success(()), relateNumber: input.relateNumber, invoice: invoice) {

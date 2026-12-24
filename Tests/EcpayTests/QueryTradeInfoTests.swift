@@ -25,7 +25,7 @@ import Testing
       let out = try await client.queryTradeInfo(merchantTradeNo: "order_abc", now: fixedNow)
       #expect(
         out
-          == QueryTradeInfoOutput(
+          == EcpayQueryTradeInfoOutput(
             merchantID: stageMerchantID, merchantTradeNo: "order_abc", storeID: "s", tradeNo: "TN1",
             tradeAmt: "300", paymentDate: "2024/01/02 03:04:05", paymentType: "Credit_CreditCard",
             handlingCharge: "5", paymentTypeChargeFee: "6", tradeDate: "2024/01/02 03:00:00",
@@ -127,7 +127,7 @@ import Testing
   /// What the reply `body` says to one who asked about `tradeNo`.
   private func answered(
     _ body: String, askedFor tradeNo: String = "order_abc"
-  ) throws -> QueryTradeInfoOutput {
+  ) throws -> EcpayQueryTradeInfoOutput {
     try tradeInfo(
       ofReply: body, askedFor: tradeNo, keys: stagePaymentKeys())
   }
@@ -275,7 +275,7 @@ import Testing
     #expect(other != out)
     #expect(
       out
-        == QueryTradeInfoOutput(
+        == EcpayQueryTradeInfoOutput(
           merchantID: stageMerchantID, tradeStatus: "1", customField1: "a~b", fields: fields))
   }
 

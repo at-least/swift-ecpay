@@ -7,8 +7,8 @@ import Testing
 /// both quotes, a space, and text beyond ASCII.
 private let trickyText = "全部!混~合*(字).-_%+&=/:'\"測試ABC123 空格"
 
-private func issueInput(_ relateNumber: String) -> IssueInvoiceInput {
-  IssueInvoiceInput(
+private func issueInput(_ relateNumber: String) -> EcpayIssueInvoiceInput {
+  EcpayIssueInvoiceInput(
     relateNumber: relateNumber,
     customerPhone: "0912345678",
     customerEmail: "sandbox@example.com",
@@ -51,7 +51,7 @@ private let relateNumberUsed: Int64 = 5_070_357
       #expect(issued.randomNumber.count == 4)
 
       let read = try await stage { () async throws(EcpayError) in
-        try await client.getIssue(.relateNumber(relateNumber), now: Date())
+        try await client.lookUpInvoice(.relateNumber(relateNumber), now: Date())
       }
       #expect(read.rtnCode == 1)
       #expect(read.iisNumber == issued.invoiceNo)
@@ -69,7 +69,7 @@ private let relateNumberUsed: Int64 = 5_070_357
       #expect(read.items?.map(\.itemAmount) == [75, 25])
 
       let byNumber = try await stage { () async throws(EcpayError) in
-        try await client.getIssue(.invoice(no: issued.invoiceNo, date: day), now: Date())
+        try await client.lookUpInvoice(.invoice(no: issued.invoiceNo, date: day), now: Date())
       }
       #expect(byNumber.rtnCode == 1)
       #expect(byNumber.iisRelateNumber == relateNumber)
@@ -90,8 +90,8 @@ private let relateNumberUsed: Int64 = 5_070_357
       }
 
       let longReason = try await stageAnswer { () async throws(EcpayError) in
-        try await client.invalid(
-          InvalidInvoiceInput(
+        try await client.voidInvoice(
+          EcpayVoidInvoiceInput(
             invoiceNo: issued.invoiceNo, invoiceDate: day, reason: "a reason of 21 chars."),
           now: Date())
       }
@@ -109,7 +109,7 @@ private let relateNumberUsed: Int64 = 5_070_357
     // ECPay's document of GetIssue has IIS_Invalid_Status tell a voided invoice, 1 for one that is, beside the RtnCode 1
     // of every invoice that is found. README's example relies on it.
     let voided = try await stage { () async throws(EcpayError) in
-      try await client.getIssue(.relateNumber(relateNumber), now: Date())
+      try await client.lookUpInvoice(.relateNumber(relateNumber), now: Date())
     }
     #expect(voided.rtnCode == 1)
     #expect(voided.iisNumber == issued.invoiceNo)
@@ -131,8 +131,8 @@ private let relateNumberUsed: Int64 = 5_070_357
     }
 
     let again = try await stageAnswer { () async throws(EcpayError) in
-      try await client.invalid(
-        InvalidInvoiceInput(
+      try await client.voidInvoice(
+        EcpayVoidInvoiceInput(
           invoiceNo: issued.invoiceNo, invoiceDate: String(issued.invoiceDate.prefix(10)),
           reason: "stage test"),
         now: Date())
@@ -166,7 +166,7 @@ private let relateNumberUsed: Int64 = 5_070_357
     }
     try await withStageInvoice(input) { issued in
       let read = try await stage { () async throws(EcpayError) in
-        try await client.getIssue(.relateNumber(relateNumber), now: Date())
+        try await client.lookUpInvoice(.relateNumber(relateNumber), now: Date())
       }
       #expect(read.iisNumber == issued.invoiceNo)
       switch kind {
@@ -247,7 +247,7 @@ private let relateNumberUsed: Int64 = 5_070_357
     let client = try stageInvoiceClient.get()
     let relateNumber = uniqueNumber("SU")
     let unknown = try await stage { () async throws(EcpayError) in
-      try await client.getIssue(.relateNumber(relateNumber), now: Date())
+      try await client.lookUpInvoice(.relateNumber(relateNumber), now: Date())
     }
     #expect(unknown.rtnCode == 2)
     #expect(unknown.rtnMsg == "查無發票資料，請重新確認")
@@ -275,7 +275,7 @@ private let relateNumberUsed: Int64 = 5_070_357
   @Test func stageRefusesDataEncryptedWithOtherKeysBeforeItReadsIt() async throws {
     let client = try stageInvoiceClientWithOtherKeys.get()
     do {
-      let answer = try await client.getIssue(.relateNumber(uniqueNumber("SK")), now: Date())
+      let answer = try await client.lookUpInvoice(.relateNumber(uniqueNumber("SK")), now: Date())
       Issue.record("stage read Data it could not decrypt: \(answer.rtnCode) \(answer.rtnMsg)")
     } catch {
       switch error {
@@ -297,7 +297,7 @@ private let relateNumberUsed: Int64 = 5_070_357
     let client = try stageInvoiceClient.get()
     let longPast = Date(timeIntervalSince1970: 1_600_000_000)
     do {
-      let answer = try await client.getIssue(.relateNumber(uniqueNumber("ST")), now: longPast)
+      let answer = try await client.lookUpInvoice(.relateNumber(uniqueNumber("ST")), now: longPast)
       Issue.record("stage answered a Timestamp of 2020: \(answer.rtnCode) \(answer.rtnMsg)")
     } catch {
       switch error {

@@ -19,21 +19,21 @@ struct TextComparison: Sendable, CustomTestStringConvertible {
 
 @Suite struct EqualityTests {
   @Test(arguments: [
-    TextComparison("QueryTradeInfoOutput") {
-      QueryTradeInfoOutput(tradeNo: $0) != QueryTradeInfoOutput(tradeNo: "1")
+    TextComparison("EcpayQueryTradeInfoOutput") {
+      EcpayQueryTradeInfoOutput(tradeNo: $0) != EcpayQueryTradeInfoOutput(tradeNo: "1")
     },
-    TextComparison("QueryTradeInfoOutput.fields") {
-      QueryTradeInfoOutput(fields: [(name: $0, value: "")])
-        != QueryTradeInfoOutput(fields: [(name: "1", value: "")])
+    TextComparison("EcpayQueryTradeInfoOutput.fields") {
+      EcpayQueryTradeInfoOutput(fields: [(name: $0, value: "")])
+        != EcpayQueryTradeInfoOutput(fields: [(name: "1", value: "")])
     },
-    TextComparison("IssueInvoiceOutput") {
-      IssueInvoiceOutput(rtnMsg: $0) != IssueInvoiceOutput(rtnMsg: "1")
+    TextComparison("EcpayIssueInvoiceOutput") {
+      EcpayIssueInvoiceOutput(rtnMsg: $0) != EcpayIssueInvoiceOutput(rtnMsg: "1")
     },
-    TextComparison("InvalidInvoiceOutput") {
-      InvalidInvoiceOutput(rtnMsg: $0) != InvalidInvoiceOutput(rtnMsg: "1")
+    TextComparison("EcpayVoidInvoiceOutput") {
+      EcpayVoidInvoiceOutput(rtnMsg: $0) != EcpayVoidInvoiceOutput(rtnMsg: "1")
     },
-    TextComparison("GetIssueInvoiceOutput") {
-      GetIssueInvoiceOutput(rtnMsg: $0) != GetIssueInvoiceOutput(rtnMsg: "1")
+    TextComparison("EcpayLookUpInvoiceOutput") {
+      EcpayLookUpInvoiceOutput(rtnMsg: $0) != EcpayLookUpInvoiceOutput(rtnMsg: "1")
     },
     TextComparison("EcpayLooseValue") {
       EcpayLooseValue(value: .string($0)) != EcpayLooseValue(value: .string("1"))
@@ -49,14 +49,14 @@ struct TextComparison: Sendable, CustomTestStringConvertible {
     TextComparison("EcpayError") {
       EcpayError.api(code: 0, message: $0) != EcpayError.api(code: 0, message: "1")
     },
-    TextComparison("IssueInvoiceInput") {
-      IssueInvoiceInput(customerName: $0) != IssueInvoiceInput(customerName: "1")
+    TextComparison("EcpayIssueInvoiceInput") {
+      EcpayIssueInvoiceInput(customerName: $0) != EcpayIssueInvoiceInput(customerName: "1")
     },
-    TextComparison("InvalidInvoiceInput") {
-      InvalidInvoiceInput(reason: $0) != InvalidInvoiceInput(reason: "1")
+    TextComparison("EcpayVoidInvoiceInput") {
+      EcpayVoidInvoiceInput(reason: $0) != EcpayVoidInvoiceInput(reason: "1")
     },
-    TextComparison("GetIssueQuery") {
-      GetIssueQuery.relateNumber($0) != GetIssueQuery.relateNumber("1")
+    TextComparison("EcpayLookUpInvoiceQuery") {
+      EcpayLookUpInvoiceQuery.relateNumber($0) != EcpayLookUpInvoiceQuery.relateNumber("1")
     },
   ])
   func aTextOf1MiBIsComparedWithoutTakingItAsAString(comparison: TextComparison) async {
@@ -120,7 +120,7 @@ struct TextComparison: Sendable, CustomTestStringConvertible {
   @Test func theOutputsAreEqualOnlyWhereEachFieldIsTheSameBytes() {
     #expect(
       faultsOfEquality(
-        of: QueryTradeInfoOutput(fields: [(name: composed, value: composed)]),
+        of: EcpayQueryTradeInfoOutput(fields: [(name: composed, value: composed)]),
         texts: [
           \.merchantID, \.merchantTradeNo, \.storeID, \.tradeNo, \.tradeAmt, \.paymentDate,
           \.paymentType,
@@ -130,21 +130,22 @@ struct TextComparison: Sendable, CustomTestStringConvertible {
         ],
         others: [{ $0.fields[0].name = decomposed }]) == [])
     #expect(
-      QueryTradeInfoOutput(fields: [(name: "a", value: composed)])
-        != QueryTradeInfoOutput(fields: [(name: "a", value: decomposed)]))
+      EcpayQueryTradeInfoOutput(fields: [(name: "a", value: composed)])
+        != EcpayQueryTradeInfoOutput(fields: [(name: "a", value: decomposed)]))
     #expect(
       faultsOfEquality(
-        of: IssueInvoiceOutput(), texts: [\.rtnMsg, \.invoiceNo, \.invoiceDate, \.randomNumber],
+        of: EcpayIssueInvoiceOutput(),
+        texts: [\.rtnMsg, \.invoiceNo, \.invoiceDate, \.randomNumber],
         others: [{ $0.rtnCode = 1 }]) == [])
     #expect(
       faultsOfEquality(
-        of: InvalidInvoiceOutput(), texts: [\.rtnMsg, \.invoiceNo], others: [{ $0.rtnCode = 1 }])
+        of: EcpayVoidInvoiceOutput(), texts: [\.rtnMsg, \.invoiceNo], others: [{ $0.rtnCode = 1 }])
         == [])
     let loose = EcpayLooseValue(value: .string(composed))
     #expect(loose != EcpayLooseValue(value: .string(decomposed)))
     #expect(
       faultsOfEquality(
-        of: GetIssueInvoiceOutput(items: [EcpayInvoiceItem(itemName: composed)]),
+        of: EcpayLookUpInvoiceOutput(items: [EcpayInvoiceItem(itemName: composed)]),
         texts: [
           \.rtnMsg, \.channelPartner, \.iisNumber, \.iisRelateNumber, \.iisCustomerID,
           \.iisIdentifier, \.iisCustomerName, \.iisCustomerAddr, \.iisCustomerPhone,
@@ -172,7 +173,7 @@ struct TextComparison: Sendable, CustomTestStringConvertible {
         ]) == [])
     #expect(
       faultsOfEquality(
-        of: IssueInvoiceInput(items: [EcpayInvoiceItem(itemName: composed)]),
+        of: EcpayIssueInvoiceInput(items: [EcpayInvoiceItem(itemName: composed)]),
         texts: [
           \.relateNumber, \.channelPartner, \.customerID, \.productServiceID, \.customerIdentifier,
           \.customerName, \.customerAddr, \.customerPhone, \.customerEmail, \.loveCode,
@@ -188,10 +189,10 @@ struct TextComparison: Sendable, CustomTestStringConvertible {
         ]) == [])
     #expect(
       faultsOfEquality(
-        of: InvalidInvoiceInput(), texts: [\.invoiceNo, \.invoiceDate, \.reason]) == [])
+        of: EcpayVoidInvoiceInput(), texts: [\.invoiceNo, \.invoiceDate, \.reason]) == [])
     #expect(
       wronglyCompared([
-        GetIssueQuery.relateNumber(composed), .relateNumber(decomposed),
+        EcpayLookUpInvoiceQuery.relateNumber(composed), .relateNumber(decomposed),
         .invoice(no: composed, date: composed), .invoice(no: decomposed, date: composed),
         .invoice(no: composed, date: decomposed),
       ]) == [])

@@ -2,8 +2,8 @@ import Testing
 
 @testable import Ecpay
 
-func shapedIssueInput() -> IssueInvoiceInput {
-  IssueInvoiceInput(
+func shapedIssueInput() -> EcpayIssueInvoiceInput {
+  EcpayIssueInvoiceInput(
     relateNumber: "ord_~!*()'",
     customerIdentifier: "12345678",
     customerName: "手機殼專賣 A&B <Co> \"q\"\n\u{2028}",
@@ -39,7 +39,7 @@ let invalidCiphertext =
   "XeEOdHpTRvxKEqs/JD9RSd16s7VtpyWVCN6AV44pKTUBUbt3mZEoyD3XQjjBRhcwgIoBmposlBeqKqWsP9uJ8SHq3Ze/EtmP0RKAaGQrWIveqkGPSQ8/2wsv8DoeCZqmG/cM9iStPRGltlZqx93lgzP+B01rh5vnhXDyBSxPpzeVfemBC3sB+2HwKqkuNrTiE68ZjtmljYm+VjnC1EckFAj8LCZMMqguZ/fo+0NyFlY="
 
 /// `{"MerchantID":"2000132","RelateNumber":"o1"}`
-let getIssueCiphertext =
+let lookUpInvoiceCiphertext =
   "XeEOdHpTRvxKEqs/JD9RSd16s7VtpyWVCN6AV44pKTV7XoPByaStato0iqOI39rIf2W46/7hrN2e1OGlJfloiLXjZSjiRWWHxx5p1MCgCHU="
 
 @Suite struct InvoiceWireTests {
@@ -58,11 +58,11 @@ let getIssueCiphertext =
         == shapedIssueCiphertext)
 
     #expect(
-      text(try IssueInvoiceInput().wireJSON(merchantID: ""))
+      text(try EcpayIssueInvoiceInput().wireJSON(merchantID: ""))
         == #"{"MerchantID":"","RelateNumber":"","ChannelPartner":"","CustomerID":"","ProductServiceID":"","CustomerIdentifier":"","CustomerName":"","CustomerAddr":"","CustomerPhone":"","CustomerEmail":"","ClearanceMark":"","Print":"","Donation":"","LoveCode":"","CarrierType":"","CarrierNum":"","CarrierNum2":"","TaxType":"","ZeroTaxRateReason":"","SpecialTaxType":0,"SalesAmount":0,"InvoiceRemark":"","Items":null,"InvType":"","vat":""}"#
     )
     #expect(
-      text(try IssueInvoiceInput(taxAmount: 0, items: []).wireJSON(merchantID: ""))
+      text(try EcpayIssueInvoiceInput(taxAmount: 0, items: []).wireJSON(merchantID: ""))
         == #"{"MerchantID":"","RelateNumber":"","ChannelPartner":"","CustomerID":"","ProductServiceID":"","CustomerIdentifier":"","CustomerName":"","CustomerAddr":"","CustomerPhone":"","CustomerEmail":"","ClearanceMark":"","Print":"","Donation":"","LoveCode":"","CarrierType":"","CarrierNum":"","CarrierNum2":"","TaxType":"","ZeroTaxRateReason":"","SpecialTaxType":0,"SalesAmount":0,"TaxAmount":0,"InvoiceRemark":"","Items":[],"InvType":"","vat":""}"#
     )
   }
@@ -72,19 +72,19 @@ let getIssueCiphertext =
   @Test func anInvalidPayloadAndAGetIssuePayloadKeepTheirExactBytes() {
     #expect(
       text(
-        InvalidInvoiceInput(invoiceNo: "AB12345678", invoiceDate: "2024-01-02", reason: "註銷訂單")
+        EcpayVoidInvoiceInput(invoiceNo: "AB12345678", invoiceDate: "2024-01-02", reason: "註銷訂單")
           .wireJSON(merchantID: "2000132"))
         == #"{"MerchantID":"2000132","InvoiceNo":"AB12345678","InvoiceDate":"2024-01-02","Reason":"註銷訂單"}"#
     )
     #expect(
-      text(getIssueWireJSON(merchantID: "2000132", query: .relateNumber("o1")))
+      text(lookUpInvoiceWireJSON(merchantID: "2000132", query: .relateNumber("o1")))
         == #"{"MerchantID":"2000132","RelateNumber":"o1"}"#)
     #expect(
-      text(getIssueWireJSON(merchantID: "2000132", query: .relateNumber("")))
+      text(lookUpInvoiceWireJSON(merchantID: "2000132", query: .relateNumber("")))
         == #"{"MerchantID":"2000132"}"#)
     #expect(
       text(
-        getIssueWireJSON(
+        lookUpInvoiceWireJSON(
           merchantID: "2000132", query: .invoice(no: "AB12345678", date: "2024-01-02")))
         == #"{"MerchantID":"2000132","InvoiceNo":"AB12345678","InvoiceDate":"2024-01-02"}"#)
   }
@@ -165,7 +165,7 @@ let getIssueCiphertext =
   }
 
   @Test func aFlagIsWrittenIntoThePayloadAsItIsEvenWhenECPayDoesNotDocumentIt() throws {
-    let input = IssueInvoiceInput(
+    let input = EcpayIssueInvoiceInput(
       clearanceMark: .viaCustoms, print: EcpayPrintMark(rawValue: "x\"1"),
       donation: EcpayDonation(rawValue: "2"), carrierType: EcpayCarrierType(rawValue: "9"),
       taxType: .zeroRate,

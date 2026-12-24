@@ -26,7 +26,7 @@ import Testing
     #expect(
       error?.description == """
         the invoice with RelateNumber SE1 may stand at ECPay's stage and is to be voided by hand: void invoice \
-        AB12345678 of 2026-12-24 with invalid. The clean-up failed: ecpay: RtnCode=5070999, \
+        AB12345678 of 2026-12-24 with voidInvoice. The clean-up failed: ecpay: RtnCode=5070999, \
         RtnMsg="what the void failed with"
         Before the clean-up the test had thrown: ecpay: what the test failed with
         """)
@@ -39,7 +39,7 @@ import Testing
     #expect(
       error?.description == """
         the invoice with RelateNumber SE1 may stand at ECPay's stage and is to be voided by hand: void invoice \
-        AB12345678 of 2026-12-24 with invalid. The clean-up failed: ecpay: RtnCode=5070999, \
+        AB12345678 of 2026-12-24 with voidInvoice. The clean-up failed: ecpay: RtnCode=5070999, \
         RtnMsg="what the void failed with"
         Nothing was thrown before the clean-up; an expectation that failed is reported on its own.
         """)
@@ -48,7 +48,7 @@ import Testing
   /// What `issuedOrVoided` throws, nil for nothing, and the numbers of the invoices it voided, where `Issue` throws
   /// `failure` and the look-up answers `found`, or throws where that is nil.
   private func outcome(
-    of failure: EcpayError, besides known: StageInvoice? = nil, found: GetIssueInvoiceOutput?,
+    of failure: EcpayError, besides known: StageInvoice? = nil, found: EcpayLookUpInvoiceOutput?,
     voidThrows: EcpayError? = nil
   ) async -> (error: (any Error)?, voided: [String]) {
     var voided: [String] = []
@@ -69,10 +69,10 @@ import Testing
     }
   }
 
-  private let nothingFound = GetIssueInvoiceOutput(rtnCode: 2, rtnMsg: "查無發票資料，請重新確認")
-  private let foundFirst = GetIssueInvoiceOutput(
+  private let nothingFound = EcpayLookUpInvoiceOutput(rtnCode: 2, rtnMsg: "查無發票資料，請重新確認")
+  private let foundFirst = EcpayLookUpInvoiceOutput(
     rtnCode: 1, iisNumber: "AB12345678", iisCreateDate: "2026-12-24 07:30:00")
-  private let foundSecond = GetIssueInvoiceOutput(
+  private let foundSecond = EcpayLookUpInvoiceOutput(
     rtnCode: 1, iisNumber: "AB12345679", iisCreateDate: "2026-12-24 07:31:00")
 
   /// Failures of `Issue` after which ECPay may have issued: no answer, one that broke off, a gateway's, a status 500 with
@@ -95,7 +95,8 @@ import Testing
     #expect(error?.relateNumber == "SE1")
     #expect(
       error?.description.contains(
-        #"look it up with getIssue(.relateNumber("SE1")) and void what that finds with invalid."#)
+        #"look it up with lookUpInvoice(.relateNumber("SE1")) and void what that finds with voidInvoice."#
+      )
         == true)
   }
 
@@ -173,7 +174,7 @@ import Testing
     #expect(error?.cleanUp is StageInvoiceNotFoundYet, "\(String(describing: end.error))")
     #expect(
       error?.description.contains(
-        "void what that finds with invalid, unless it is invoice AB12345678, which its own test voids."
+        "void what that finds with voidInvoice, unless it is invoice AB12345678, which its own test voids."
       ) == true)
   }
 
@@ -190,7 +191,7 @@ import Testing
     #expect(
       (end.error as? StageInvoiceMayStand)?.description == """
         the invoice with RelateNumber SE1 may stand at ECPay's stage and is to be voided by hand: void invoice \
-        AB12345679 of 2026-12-24 with invalid. The clean-up failed: ecpay: RtnCode=5070999, \
+        AB12345679 of 2026-12-24 with voidInvoice. The clean-up failed: ecpay: RtnCode=5070999, \
         RtnMsg="what the void failed with"
         Before the clean-up the test had thrown: it broke off
         """)
@@ -198,11 +199,12 @@ import Testing
 
   @Test func anInvoiceWhoseAnswerLeavesItsNumberOutIsToBeLookedUpByHand() async {
     let end = await outcome(
-      of: .bodyReadFailed("it broke off"), found: GetIssueInvoiceOutput(rtnCode: 1),
+      of: .bodyReadFailed("it broke off"), found: EcpayLookUpInvoiceOutput(rtnCode: 1),
       voidThrows: voidFailure)
     #expect(
       (end.error as? StageInvoiceMayStand)?.description.contains(
-        #"look it up with getIssue(.relateNumber("SE1")) and void what that finds with invalid."#)
+        #"look it up with lookUpInvoice(.relateNumber("SE1")) and void what that finds with voidInvoice."#
+      )
         == true, "\(String(describing: end.error))")
   }
 
@@ -212,7 +214,8 @@ import Testing
     #expect(first?.cleanUp is StageUnreachable)
     #expect(first?.failure as? EcpayError == .bodyReadFailed("it broke off"))
     let refused = await outcome(
-      of: .bodyReadFailed("it broke off"), found: GetIssueInvoiceOutput(rtnCode: 9, rtnMsg: "why"))
+      of: .bodyReadFailed("it broke off"),
+      found: EcpayLookUpInvoiceOutput(rtnCode: 9, rtnMsg: "why"))
     let second = refused.error as? StageInvoiceMayStand
     #expect(second?.cleanUp as? EcpayError == .api(code: 9, message: "why"))
   }

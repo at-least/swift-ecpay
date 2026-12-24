@@ -77,6 +77,7 @@ form body's order. `EcpayError`'s descriptions are read by the programs that log
 ## Public names
 
 A caller passes and receives Swift's own types (`String`, `Date`, arrays of `(name:value:)`) and the package's public
-ones, each named with `Ecpay` or for the ECPay call it belongs to (`IssueInvoiceInput`, `QueryTradeInfoOutput`), so that
-a caller's own names stay free. The JSON value, the form encoding and the proxy settings are internal, as their names are
-ones a caller may have.
+ones, each with the prefix `Ecpay`, so that a caller's own names stay free. A call that ECPay names badly in English has a
+name that says what it does (`issueInvoice`, `voidInvoice`, `lookUpInvoice`), and its documentation has ECPay's own
+(`Issue`, `Invalid`, `GetIssue`), where a search finds it. The JSON value, the form encoding and the proxy settings are
+internal, as their names are ones a caller may have.

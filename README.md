@@ -24,10 +24,10 @@ All-in-One payment (全方位金流), `EcpayPaymentClient` with `EcpayPaymentKey
 B2C e-invoice (B2C 電子發票, revision 3.0.0), `EcpayInvoiceClient` with `EcpayInvoiceKeys`, each request and reply AES-CBC
 encrypted as ECPay specifies:
 
-- `EcpayInvoiceClient.issue(_:now:)`: `Issue` (開立發票). Its flags (`TaxType`, `Print`, `Donation`, `CarrierType`,
+- `EcpayInvoiceClient.issueInvoice(_:now:)`: `Issue` (開立發票). Its flags (`TaxType`, `Print`, `Donation`, `CarrierType`,
   `ClearanceMark`, `InvType`, `vat`) are each a type with ECPay's documented values named.
-- `EcpayInvoiceClient.invalid(_:now:)`: `Invalid` (作廢發票).
-- `EcpayInvoiceClient.getIssue(_:now:)`: `GetIssue` (查詢發票), by `RelateNumber` or by the invoice's number and date.
+- `EcpayInvoiceClient.voidInvoice(_:now:)`: `Invalid` (作廢發票).
+- `EcpayInvoiceClient.lookUpInvoice(_:now:)`: `GetIssue` (查詢發票), by `RelateNumber` or by the invoice's number and date.
 
 Each client takes a `platformID`: the platform (特約合作平台商) a merchant's requests are made through, or nil.
 
@@ -177,7 +177,7 @@ func invoicePaidTrade(clients: EcpayClients, tradeNo: String) async throws -> St
   guard let amount = Int64(trade.tradeAmt) else {
     throw InvoicingError.amountIsNoNumber(tradeNo: tradeNo, amount: trade.tradeAmt)
   }
-  let existing = try await clients.invoice.getIssue(.relateNumber(tradeNo), now: Date())
+  let existing = try await clients.invoice.lookUpInvoice(.relateNumber(tradeNo), now: Date())
   if existing.rtnCode == 1 {
     // That an invoice was found does not say that it stands: a voided one has `iisInvalidStatus` 1.
     guard existing.iisIssueStatus?.text == "1", existing.iisInvalidStatus?.text == "0" else {
@@ -188,8 +188,8 @@ func invoicePaidTrade(clients: EcpayClients, tradeNo: String) async throws -> St
     }
     return existing.iisNumber
   }
-  let issued = try await clients.invoice.issue(
-    IssueInvoiceInput(
+  let issued = try await clients.invoice.issueInvoice(
+    EcpayIssueInvoiceInput(
       relateNumber: tradeNo,
       customerEmail: "buyer@example.com",
       print: .no,

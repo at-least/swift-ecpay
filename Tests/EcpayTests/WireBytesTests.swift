@@ -27,15 +27,15 @@ private let invalidData =
   "XeEOdHpTRvxKEqs/JD9RSd16s7VtpyWVCN6AV44pKTUBUbt3mZEoyD3XQjjBRhcwgIoBmposlBeqKqWsP9uJ8SHq3Ze/EtmP0RKAaGQrWIveqkGPSQ8/2wsv8DoeCZqmG/cM9iStPRGltlZqx93lgzP+B01rh5vnhXDyBSxPpzcPOKB9ddZXteQBFHX4tZcSurg4G9egycK/1q/vpYFN0gIZ/Ybt0ZTU7zyKNuC53As="
 
 /// `{"MerchantID":"2000132","RelateNumber":"Order_0001"}`
-private let getIssueByRelateNumberData =
+private let lookUpInvoiceByRelateNumberData =
   "XeEOdHpTRvxKEqs/JD9RSd16s7VtpyWVCN6AV44pKTV7XoPByaStato0iqOI39rI4HHqEEuVIen42R3yBBJ7UtccA/oIQ7qH60LkPKfGhm4="
 
 /// `{"MerchantID":"2000132","InvoiceNo":"AB12345678","InvoiceDate":"2024-01-02"}`
-private let getIssueByInvoiceData =
+private let lookUpInvoiceByInvoiceData =
   "XeEOdHpTRvxKEqs/JD9RSd16s7VtpyWVCN6AV44pKTUBUbt3mZEoyD3XQjjBRhcwgIoBmposlBeqKqWsP9uJ8SHq3Ze/EtmP0RKAaGQrWIveqkGPSQ8/2wsv8DoeCZqmG/cM9iStPRGltlZqx93lgxo4b4S2kyhDc1sYNlCvoJY="
 
-private func leastIssueInput() -> IssueInvoiceInput {
-  IssueInvoiceInput(
+private func leastIssueInput() -> EcpayIssueInvoiceInput {
+  EcpayIssueInvoiceInput(
     relateNumber: "order0001",
     print: .no,
     donation: .no,
@@ -49,8 +49,8 @@ private func leastIssueInput() -> IssueInvoiceInput {
     invType: .general)
 }
 
-private func fullIssueInput() -> IssueInvoiceInput {
-  IssueInvoiceInput(
+private func fullIssueInput() -> EcpayIssueInvoiceInput {
+  EcpayIssueInvoiceInput(
     relateNumber: "Order_0001",
     channelPartner: "1",
     customerID: "customer_7",
@@ -112,12 +112,12 @@ private func fullIssueInput() -> IssueInvoiceInput {
 
   @Test func issueSendsTheBytesOf013ForTheLeastAndForAFullInput() async throws {
     let least = try await sentByInvoiceClient {
-      _ = try await $0.issue(leastIssueInput(), now: fixedNow)
+      _ = try await $0.issueInvoice(leastIssueInput(), now: fixedNow)
     }
     #expect(least.path == "/Issue")
     #expect(least.body == envelope(data: leastIssueData))
     let full = try await sentByInvoiceClient(platformID: platform) {
-      _ = try await $0.issue(fullIssueInput(), now: fixedNow)
+      _ = try await $0.issueInvoice(fullIssueInput(), now: fixedNow)
     }
     #expect(full.path == "/Issue")
     #expect(full.body == envelope(platformID: platform, data: fullIssueData))
@@ -125,29 +125,29 @@ private func fullIssueInput() -> IssueInvoiceInput {
 
   // ECPay requires every member of this call, so that its least input and its full one differ by the platform alone.
   @Test func invalidSendsTheBytesOf013WithAndWithoutAPlatform() async throws {
-    let input = InvalidInvoiceInput(
+    let input = EcpayVoidInvoiceInput(
       invoiceNo: "AB12345678", invoiceDate: "2024-01-02", reason: "a~b c+d 作廢")
     for platformID in [nil, platform] {
       let invalid = try await sentByInvoiceClient(platformID: platformID) {
-        _ = try await $0.invalid(input, now: fixedNow)
+        _ = try await $0.voidInvoice(input, now: fixedNow)
       }
       #expect(invalid.path == "/Invalid")
       #expect(invalid.body == envelope(platformID: platformID, data: invalidData))
     }
   }
 
-  @Test func getIssueSendsTheBytesOf013InEachModeWithAndWithoutAPlatform() async throws {
-    let queries: [(query: GetIssueQuery, data: String)] = [
-      (.relateNumber("Order_0001"), getIssueByRelateNumberData),
-      (.invoice(no: "AB12345678", date: "2024-01-02"), getIssueByInvoiceData),
+  @Test func lookUpInvoiceSendsTheBytesOf013InEachModeWithAndWithoutAPlatform() async throws {
+    let queries: [(query: EcpayLookUpInvoiceQuery, data: String)] = [
+      (.relateNumber("Order_0001"), lookUpInvoiceByRelateNumberData),
+      (.invoice(no: "AB12345678", date: "2024-01-02"), lookUpInvoiceByInvoiceData),
     ]
     for (query, data) in queries {
       for platformID in [nil, platform] {
-        let getIssue = try await sentByInvoiceClient(platformID: platformID) {
-          _ = try await $0.getIssue(query, now: fixedNow)
+        let lookUpInvoice = try await sentByInvoiceClient(platformID: platformID) {
+          _ = try await $0.lookUpInvoice(query, now: fixedNow)
         }
-        #expect(getIssue.path == "/GetIssue")
-        #expect(getIssue.body == envelope(platformID: platformID, data: data))
+        #expect(lookUpInvoice.path == "/GetIssue")
+        #expect(lookUpInvoice.body == envelope(platformID: platformID, data: data))
       }
     }
   }

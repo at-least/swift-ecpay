@@ -124,7 +124,7 @@ func invoicePaidTrade(clients: EcpayClients, tradeNo: String) async throws -> St
   guard let amount = Int64(trade.tradeAmt) else {
     throw InvoicingError.amountIsNoNumber(tradeNo: tradeNo, amount: trade.tradeAmt)
   }
-  let existing = try await clients.invoice.getIssue(.relateNumber(tradeNo), now: Date())
+  let existing = try await clients.invoice.lookUpInvoice(.relateNumber(tradeNo), now: Date())
   if existing.rtnCode == 1 {
     // That an invoice was found does not say that it stands: a voided one has `iisInvalidStatus` 1.
     guard existing.iisIssueStatus?.text == "1", existing.iisInvalidStatus?.text == "0" else {
@@ -135,8 +135,8 @@ func invoicePaidTrade(clients: EcpayClients, tradeNo: String) async throws -> St
     }
     return existing.iisNumber
   }
-  let issued = try await clients.invoice.issue(
-    IssueInvoiceInput(
+  let issued = try await clients.invoice.issueInvoice(
+    EcpayIssueInvoiceInput(
       relateNumber: tradeNo,
       customerEmail: "buyer@example.com",
       print: .no,
