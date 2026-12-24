@@ -235,9 +235,13 @@ Every failure is an `EcpayError`. A program tells one from another by its case, 
 `requestOutcome` says what is known of the request:
 
 - `.notSent`: ECPay got nothing. What the error names is mended, and the call is made again.
-- `.refused`: ECPay said no, and its code and message say why.
-- `.unknown`: ECPay may have issued (or voided) the invoice, as when no answer came. Look it up with
-  `lookUpInvoice(.relateNumber(_:))` before you send again.
+- `.refused`: ECPay said no, and its code and message say why. A RelateNumber that ECPay has already taken is refused too,
+  though its invoice may stand: look it up with `lookUpInvoice(.relateNumber(_:))` before you tell a buyer that there is
+  none.
+- `.unknown`: no answer came, or one that does not say what ECPay did; an answer with status 500 is one of these, but for
+  the two named below. After `issueInvoice` and `voidInvoice` ECPay may have issued or voided the invoice: look it up with
+  `lookUpInvoice` before you send again. `queryTradeInfo` and `lookUpInvoice` change nothing at ECPay, and can be made
+  again.
 
 An error's `description` names ECPay's call, what was found, what was wanted and the fix. It never holds a key, and text
 ECPay answered with has its control characters escaped and is cut at 512 characters, so one error stays one bounded log

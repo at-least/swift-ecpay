@@ -26,9 +26,14 @@ public enum EcpayCall: String, Equatable, Sendable {
 public enum EcpayRequestOutcome: Equatable, Sendable {
   /// ECPay got nothing: the call failed before a request went out, or it is one that sends none.
   case notSent
-  /// ECPay got the request and did not do what it asks.
+  /// ECPay got the request and did not do what it asks. `issueInvoice` with a `RelateNumber` that ECPay took before is
+  /// refused too, and the invoice that took it may stand: look it up with `lookUpInvoice(.relateNumber(_:))` before you
+  /// tell a buyer that there is none.
   case refused
-  /// ECPay may have done what the request asks, and its answer does not say: ask it before the same is sent again.
+  /// ECPay may have done what the request asks: no answer came, or one that cannot be read whole or is about something else,
+  /// or one with status 500 or another that is not 2xx (`.transCode` is `.refused` with any status). After `issueInvoice` and `voidInvoice` the invoice may be issued or
+  /// voided: look it up before you send the same again. `queryTradeInfo` and `lookUpInvoice` change nothing at ECPay, and
+  /// can be made again.
   case unknown
 }
 
@@ -116,7 +121,8 @@ public enum EcpayError: Error, Equatable, Sendable, CustomStringConvertible {
   /// before the request was given to the HTTP client; where it is true the request may have gone out.
   case cancelled(call: EcpayCall, requestHandedOver: Bool)
 
-  /// What is known of the request once a call has failed. Only `.unknown` asks for something before the call is made again.
+  /// What is known of the request once a call has failed. Each case of `EcpayRequestOutcome` says what it asks for before the
+  /// call is made again.
   public var requestOutcome: EcpayRequestOutcome {
     switch self {
     case .validation, .notSent, .cancelled(_, requestHandedOver: false), .cryptoFailure,

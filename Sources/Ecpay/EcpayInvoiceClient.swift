@@ -36,8 +36,9 @@ public struct EcpayInvoiceClient: Sendable, CustomStringConvertible, CustomDebug
   /// throws `.api`.
   ///
   /// After an error whose `requestOutcome` is `.unknown`, as when no answer came, ECPay may have issued the invoice:
-  /// look it up with `lookUpInvoice(.relateNumber(_:))` before you send again. ECPay takes a `RelateNumber` once, so
-  /// that the same one sent again never makes a second invoice.
+  /// look it up with `lookUpInvoice(.relateNumber(_:))` before you send again. ECPay takes a `RelateNumber` once, letter
+  /// case aside, so that the same one sent again never makes a second invoice. It is refused, by `.api`, though the first
+  /// invoice may stand: after a refusal too, look the `RelateNumber` up before you tell a buyer that there is no invoice.
   public func issueInvoice(
     _ input: EcpayIssueInvoiceInput, now: Date
   ) async throws(EcpayError) -> EcpayIssueInvoiceOutput {
