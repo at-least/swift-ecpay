@@ -15,8 +15,8 @@ All-in-One payment (全方位金流):
 - `EcpayClient.verifyCheckMacValue(_:)`: whether a payment callback (`ReturnURL`, `OrderResultURL`) is signed by
   ECPay, always with SHA-256.
 - `EcpayClient.queryTradeInfo(merchantTradeNo:now:)`: `QueryTradeInfo/V5`. The reply's `CheckMacValue` is verified
-  and a reply that names another trade is refused; every field of it is returned, the documented fifteen by name
-  and all of them, such as `SimulatePaid`, in `fields`.
+  and a reply that names another trade is refused; every other field of it is returned in `fields`,
+  and most have a property of their own too: `ItemName` is one that `fields` alone has.
 
 B2C e-invoice (B2C 電子發票, revision 3.0.0), each request and reply AES-CBC encrypted as ECPay specifies:
 

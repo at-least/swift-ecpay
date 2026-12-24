@@ -255,7 +255,7 @@ import Testing
 
   @Test func everyFieldOfAVerifiedReplyIsReturnedInTheOrderECPaySentIt() throws {
     let fields: [(name: String, value: String)] = [
-      (name: "TradeStatus", value: "1"), (name: "SimulatePaid", value: "1"),
+      (name: "TradeStatus", value: "1"), (name: "ItemName", value: "手機殼"),
       (name: "MerchantID", value: stageMerchantID), (name: "card4no", value: "2222"),
       (name: "ATMAccBank", value: "測 試"), (name: "CustomField1", value: "a~b"),
     ]
@@ -263,10 +263,10 @@ import Testing
     let out = try answered(body(fields, mac: mac))
     #expect(out.fields.map(\.name) == fields.map(\.name))
     #expect(out.fields.map(\.value) == fields.map(\.value))
-    #expect(out.field("SimulatePaid") == "1")
+    #expect(out.field("ItemName") == "手機殼")
     #expect(out.field("ATMAccBank") == "測 試")
     #expect(out.field("CheckMacValue") == nil)
-    #expect(out.field("simulatepaid") == nil)
+    #expect(out.field("itemname") == nil)
     #expect(out.tradeStatus == "1")
     #expect(out.customField1 == "a~b")
     var other = out

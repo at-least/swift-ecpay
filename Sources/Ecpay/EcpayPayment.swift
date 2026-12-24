@@ -14,7 +14,8 @@ public struct QueryTradeInfoOutput: Equatable, Sendable {
   public var paymentTypeChargeFee: String
   /// `yyyy/MM/dd HH:mm:ss` in Taipei.
   public var tradeDate: String
-  /// `"0"` not paid yet, `"1"` paid, and ECPay's document adds `"10200095"` for a payment that failed. For a
+  /// `"0"` not paid, or the bank has not answered ECPay yet, or a BNPL application is not decided; `"1"` paid; and
+  /// ECPay's document adds `"10200095"` for a payment that failed and `"10200163"` for a refused BNPL application. For a
   /// `MerchantTradeNo` ECPay does not know, stage answers `"10200047"` with the request's own `MerchantID` and
   /// `MerchantTradeNo`, amounts of `0`, every date and `TradeNo` empty, and no `StoreID` or `CustomField` at all.
   public var tradeStatus: String
@@ -22,9 +23,9 @@ public struct QueryTradeInfoOutput: Equatable, Sendable {
   public var customField2: String
   public var customField3: String
   public var customField4: String
-  /// Every field of the reply but its `CheckMacValue`, decoded, in the order ECPay sent them: the fifteen above
-  /// and whatever else the payment method adds (`SimulatePaid`, a card's or a store code's own fields). Of a
-  /// repeated name only its last value is here, the one that was verified.
+  /// Every field of the reply but its `CheckMacValue`, decoded, in the order ECPay sent them: those above and
+  /// whatever else the reply has (`ItemName`, a card's or a store code's own fields). Of a repeated name only its last
+  /// value is here, the one that was verified.
   public var fields: [(name: String, value: String)]
 
   public init(
