@@ -115,7 +115,10 @@ public enum EcpayError: Error, Equatable, Sendable, CustomStringConvertible {
   case bodyReadFailed(call: EcpayCall, String)
   /// Not one byte of the request went out: the proxy of the environment cannot be used, or no connection was made.
   case notSent(call: EcpayCall, String)
-  /// The request may have gone out, and no answer came: the connection broke, or the time for a request passed.
+  /// The request may have gone out, and no answer came: the connection broke, or the time for a request passed. A
+  /// connection refused where the base URL's host is an address in numbers, as `http://127.0.0.1:8080`, is this too: the
+  /// system may give the same error for a connection that broke. One refused by a host with a name, or by the proxy, is
+  /// `.notSent`.
   case noAnswer(call: EcpayCall, String)
   /// The task that made the call was cancelled, which is no failure of ECPay's. `requestHandedOver` is false where that was
   /// before the request was given to the HTTP client; where it is true the request may have gone out.

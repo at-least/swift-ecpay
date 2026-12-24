@@ -130,12 +130,23 @@ import Testing
 
   // It holds the sockets `makeClient` in Transport.swift chooses, and says why: with macOS's others it ends as "did not
   // answer within 5.0 seconds". On Linux it cannot fail that way.
+  //
+  // A host with a name that refuses, or the proxy, is known to have got nothing. A URL's address in numbers that refuses is
+  // not: its error is the one that the system may also give for a connection that stood.
   @Test func aClosedPortRefusesAtOnceDirectlyAndAsTheProxyWhichItNames() async throws {
-    let direct = try paymentClient("http://127.0.0.1:1")
-    let proxied = try paymentClient(unroutableURLs.payment)
-    let requests = [
-      (client: direct, url: "http://127.0.0.1:1/QueryTradeInfo/V5"),
-      (client: proxied, url: "https://payment.ecpay.invalid/Cashier/QueryTradeInfo/V5"),
+    let requests: [(client: EcpayPaymentClient, start: String, outcome: EcpayRequestOutcome)] = [
+      (
+        try paymentClient("http://localhost:1"),
+        "no request was sent to http://localhost:1/QueryTradeInfo/V5: ", .notSent
+      ),
+      (
+        try paymentClient("http://127.0.0.1:1"),
+        "http://127.0.0.1:1/QueryTradeInfo/V5 did not answer: ", .unknown
+      ),
+      (
+        try paymentClient(unroutableURLs.payment),
+        "no request was sent to https://payment.ecpay.invalid/Cashier/QueryTradeInfo/V5: ", .notSent
+      ),
     ]
     for request in requests {
       var client = request.client
@@ -143,11 +154,9 @@ import Testing
       let error = await #expect(throws: EcpayError.self) {
         try await client.queryTradeInfo(merchantTradeNo: "order_x", now: fixedNow)
       }
-      let isNotSent = if case .notSent? = error { true } else { false }
-      #expect(isNotSent, "\(String(describing: error))")
       let text = error?.description ?? ""
-      #expect(
-        text.hasPrefix("ecpay QueryTradeInfo: no request was sent to \(request.url): "), "\(text)")
+      #expect(text.hasPrefix("ecpay QueryTradeInfo: \(request.start)"), "\(text)")
+      #expect(error?.requestOutcome == request.outcome, "\(text)")
       #expect(text.contains("Connection refused"), "\(text)")
       // the port that refused: a direct request's own URL names it, a proxied one's only the refusal's reason
       #expect(text.contains("127.0.0.1:1"), "\(text)")
@@ -484,8 +493,12 @@ private let unroutableURLs = EcpayURLs(
         == true)
   }
 
-  @Test func aRequestGoesToTheProxyTheEnvironmentNames() async throws {
-    try await withFakeECPay(answering: FakeAnswer(status: 502)) { proxy in
+  // The proxy refuses the tunnel, and the request itself never reaches it. 407 is the answer of one that wants credentials.
+  @Test(arguments: [(502, "invalidProxyResponse"), (407, "proxyAuthenticationRequired")])
+  func aRequestGoesToTheProxyTheEnvironmentNamesAndIsNotSentWhereThatOpensNoTunnel(
+    _ status: Int, _ reason: String
+  ) async throws {
+    try await withFakeECPay(answering: FakeAnswer(status: status)) { proxy in
       for variable in ["HTTPS_PROXY", "https_proxy"] {
         let client = try EcpayPaymentClient(
           merchantID: stageMerchantID, keys: stagePaymentKeys(), urls: unroutableURLs,
@@ -494,6 +507,7 @@ private let unroutableURLs = EcpayURLs(
           try await client.queryTradeInfo(merchantTradeNo: "order_x", now: fixedNow)
         }
         #expect(error?.requestOutcome == .notSent, "\(String(describing: error))")
+        #expect(error?.description.contains(reason) == true, "\(String(describing: error))")
       }
       #expect(proxy.received.map(\.method) == ["CONNECT", "CONNECT"])
       #expect(

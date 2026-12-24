@@ -41,12 +41,13 @@ private func timedOut(_ url: URL, bound: Duration) -> TransportError {
 
 /// Whether `error`, which AsyncHTTPClient ended a request with, says for certain that the request did not go out: each of
 /// these comes while the connection it was to go over is still being made, its tunnel through the proxy and its TLS
-/// handshake too. Any other error, and one of a later version, is taken as one that may have come after.
+/// handshake too. Any other error, and one of a later version, is taken as one that may have come after. So is NIO's
+/// `IOError` of ECONNREFUSED, which it gives where a URL whose host is an address in numbers refuses: NIO gives whatever
+/// error the system holds for a socket, and that of one that stood may be this one too. ECPay's hosts, and any proxy, are
+/// connected to by name, whose refusal is a `NIOConnectionError`.
 private func saysNothingWasSent(_ error: any Error) -> Bool {
   switch error {
   case is NIOConnectionError: true
-  // what NIO gives for a refused address where there was no name to resolve; no socket that is connected has this error
-  case let error as IOError: error.errnoCode == ECONNREFUSED
   case let error as HTTPClientError:
     [
       .connectTimeout, .getConnectionFromPoolTimeout, .httpProxyHandshakeTimeout,
