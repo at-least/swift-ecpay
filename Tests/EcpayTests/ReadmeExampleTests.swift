@@ -131,8 +131,10 @@ func invoicePaidTrade(clients: EcpayClients, tradeNo: String) async throws -> St
   guard let amount = trade.tradeAmt.flatMap({ Int64($0) }) else {
     throw InvoicingError.amountIsNoNumber(tradeNo: tradeNo, amount: trade.tradeAmt)
   }
+  // The look-up returns two answers, 1 for the invoice and 2 for none, and throws any other: an invoice is issued only
+  // where ECPay says that there is none.
   let existing = try await clients.invoice.lookUpInvoice(.relateNumber(tradeNo), now: Date())
-  if existing.rtnCode == 1 {
+  if existing.rtnCode != 2 {
     // That an invoice was found does not say that it stands: a voided one has `iisInvalidStatus` 1.
     guard existing.iisIssueStatus?.text == "1", existing.iisInvalidStatus?.text == "0" else {
       throw InvoicingError.invoiceDoesNotStand(tradeNo: tradeNo, invoiceNo: existing.iisNumber)
@@ -348,6 +350,17 @@ private let serverEnvironment = deadProxyEnvironment.merging([
     )
     #expect(try standing.result.get() == "CD12345678")
     #expect(standing.asked == ["QueryTradeInfo", "GetIssue"])
+  }
+
+  @Test
+  func theExampleIssuesNothingWhereTheLookUpSaysNeitherThatThereIsAnInvoiceNorThatThereIsNone()
+    async throws
+  {
+    let end = try await invoicing(found: #"{"RtnCode":9,"RtnMsg":"why"}"#)
+    #expect(end.asked == ["QueryTradeInfo", "GetIssue"])
+    #expect(throws: EcpayError.api(call: .getIssue, code: 9, message: "why")) {
+      try end.result.get()
+    }
   }
 
   @Test(arguments: ["", "300.5", "NT$300", nil])

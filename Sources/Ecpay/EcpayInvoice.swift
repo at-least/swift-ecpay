@@ -414,7 +414,8 @@ public struct EcpayLooseValue: Equatable, Sendable {
   }
 }
 
-/// What ECPay's `GetIssue` answers `lookUpInvoice` with. `rtnCode` is ECPay's own: 1 when the invoice was found.
+/// What ECPay's `GetIssue` answers `lookUpInvoice` with. `rtnCode` is ECPay's own: 1 where the invoice was found, and 2
+/// where there is none, with every text but `rtnMsg` empty.
 public struct EcpayLookUpInvoiceOutput: Equatable, Sendable {
   public var rtnCode: Int64
   public var rtnMsg: String
@@ -791,13 +792,16 @@ func decodeVoidInvoiceOutput(_ value: JSONValue) throws(EcpayError) -> EcpayVoid
     invoiceNo: members.invoiceNo ?? "")
 }
 
-/// `value`, the `Data` that `GetIssue` answered `query` with. One with an invoice, which is its `RtnCode` 1, is about the
-/// invoice of the query, or it is refused before the rest of it is read.
+/// `value`, the `Data` that `GetIssue` answered `query` with: an invoice (`RtnCode` 1), or that there is none (2). One with
+/// an invoice is about the invoice of the query, or it is refused before the rest of it is read.
 func decodeLookUpInvoiceOutput(
   _ value: JSONValue, askedFor query: EcpayLookUpInvoiceQuery
 ) throws(EcpayError) -> EcpayLookUpInvoiceOutput {
   let members = try ReplyMembers(value, of: .getIssue)
   let rtnCode = try members.rtnCode()
+  guard rtnCode == 1 || rtnCode == 2 else {
+    throw .api(call: .getIssue, code: rtnCode, message: members.rtnMsg())
+  }
   if rtnCode == 1 {
     let (member, asked, answered) =
       switch query {

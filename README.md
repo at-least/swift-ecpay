@@ -34,7 +34,8 @@ encrypted as ECPay specifies:
   ECPay requires of every invoice has no default.
 - `EcpayInvoiceClient.voidInvoice(_:now:)`: `Invalid` (作廢發票).
 - `EcpayInvoiceClient.lookUpInvoice(_:now:)`: `GetIssue` (查詢發票), by `RelateNumber` or by the invoice's number and date.
-  A reply with another invoice than the one asked for is refused.
+  It returns the invoice (`rtnCode` 1) or that there is none (2); any other `RtnCode` is an error, and so is a reply with
+  another invoice than the one asked for.
 
 Each client takes a `platformID`: the platform (特約合作平台商) a merchant's requests are made through, or nil.
 
@@ -193,8 +194,10 @@ func invoicePaidTrade(clients: EcpayClients, tradeNo: String) async throws -> St
   guard let amount = trade.tradeAmt.flatMap({ Int64($0) }) else {
     throw InvoicingError.amountIsNoNumber(tradeNo: tradeNo, amount: trade.tradeAmt)
   }
+  // The look-up returns two answers, 1 for the invoice and 2 for none, and throws any other: an invoice is issued only
+  // where ECPay says that there is none.
   let existing = try await clients.invoice.lookUpInvoice(.relateNumber(tradeNo), now: Date())
-  if existing.rtnCode == 1 {
+  if existing.rtnCode != 2 {
     // That an invoice was found does not say that it stands: a voided one has `iisInvalidStatus` 1.
     guard existing.iisIssueStatus?.text == "1", existing.iisInvalidStatus?.text == "0" else {
       throw InvoicingError.invoiceDoesNotStand(tradeNo: tradeNo, invoiceNo: existing.iisNumber)

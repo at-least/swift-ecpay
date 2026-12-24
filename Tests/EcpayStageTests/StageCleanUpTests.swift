@@ -217,15 +217,10 @@ import Testing
         == true, "\(String(describing: end.error))")
   }
 
-  @Test func aLookUpThatFailsOrIsRefusedTellsWhyBesideWhatIssueFailedWith() async throws {
-    let unreachable = await outcome(of: .bodyReadFailed(call: .issue, "it broke off"), found: nil)
-    let first = unreachable.error as? StageInvoiceMayStand
-    #expect(first?.cleanUp is StageUnreachable)
-    #expect(first?.failure as? EcpayError == .bodyReadFailed(call: .issue, "it broke off"))
-    let refused = try await outcome(
-      of: .bodyReadFailed(call: .issue, "it broke off"),
-      found: Self.answer(#"{"RtnCode":9,"RtnMsg":"why"}"#))
-    let second = refused.error as? StageInvoiceMayStand
-    #expect(second?.cleanUp as? EcpayError == .api(call: .getIssue, code: 9, message: "why"))
+  @Test func aLookUpThatFailsTellsWhyBesideWhatIssueFailedWith() async throws {
+    let end = await outcome(of: .bodyReadFailed(call: .issue, "it broke off"), found: nil)
+    let error = end.error as? StageInvoiceMayStand
+    #expect(error?.cleanUp is StageUnreachable)
+    #expect(error?.failure as? EcpayError == .bodyReadFailed(call: .issue, "it broke off"))
   }
 }

@@ -248,14 +248,12 @@ func issuedOrVoided(
     var found: StageInvoice?
     do {
       let answer = try await lookUp()
-      switch answer.rtnCode {
-      case 1 where answer.iisNumber != known?.no:
-        let invoice = StageInvoice(no: answer.iisNumber, issuedAt: answer.iisCreateDate)
-        found = invoice
-        try await void(invoice)
-      case 1, noSuchInvoice: throw StageInvoiceNotFoundYet()
-      default: throw EcpayError.api(call: .getIssue, code: answer.rtnCode, message: answer.rtnMsg)
+      guard answer.rtnCode != noSuchInvoice, answer.iisNumber != known?.no else {
+        throw StageInvoiceNotFoundYet()
       }
+      let invoice = StageInvoice(no: answer.iisNumber, issuedAt: answer.iisCreateDate)
+      found = invoice
+      try await void(invoice)
     } catch {
       throw StageInvoiceMayStand(
         relateNumber: relateNumber, invoice: found, known: known, failure: failure, cleanUp: error)

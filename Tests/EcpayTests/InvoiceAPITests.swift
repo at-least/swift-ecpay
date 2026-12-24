@@ -1,3 +1,4 @@
+import Foundation
 import Testing
 
 @testable import Ecpay
@@ -224,7 +225,7 @@ import Testing
   // ecpay-rs tests/invoice_apis.rs: commands_raise_api_errors_and_hit_their_action_names,
   // queries_return_rtn_code_verbatim_and_hit_their_action_names,
   // issue_surfaces_api_and_transcode_failures_as_errors.
-  @Test func issueAndInvalidThrowARtnCodeOtherThan1AndGetIssueReturnsIt() async throws {
+  @Test func issueAndInvalidThrowARtnCodeOtherThan1AndGetIssueReturns2() async throws {
     let rejected = try encryptedEnvelope(
       .object([.init("RtnCode", .int(2)), .init("RtnMsg", .string("mock rejection"))]))
     try await withFakeECPay(answering: FakeAnswer(body: rejected)) { fake in
@@ -606,6 +607,21 @@ import Testing
       #expect(
         try stageInvoiceKeys().decryptData(data)
           == #"{"MerchantID":"2000132","InvoiceNo":"AB12345678","InvoiceDate":"2024-01-02"}"#)
+    }
+  }
+
+  @Test func aLookUpAnsweredWithARtnCodeThatSaysNeitherFoundNorNoneIsAnError() async throws {
+    // with an invoice's members beside it too: a program takes no invoice, and no lack of one, from it
+    for json in [
+      #"{"RtnCode":CODE,"RtnMsg":"why"}"#,
+      #"{"RtnCode":CODE,"RtnMsg":"why","IIS_Relate_Number":"o1","IIS_Number":"AB12345678"}"#,
+    ] {
+      for code in [0, 3, 9, -1, 5_070_350] as [Int64] {
+        let ended = try await errors(
+          answering: encryptedEnvelope(
+            json: json.replacingOccurrences(of: "CODE", with: String(code))))
+        #expect(ended.last == .api(call: .getIssue, code: code, message: "why"))
+      }
     }
   }
 
