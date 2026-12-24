@@ -153,10 +153,10 @@ import Testing
     ]
   }
 
-  @Test func aURLWithAUserPartIsRefusedByAnErrorThatDoesNotRepeatIt() {
-    let userPart = EcpayError.validation(
+  @Test func aURLWithAnAtSignAnywhereIsRefusedByAnErrorThatDoesNotRepeatIt() {
+    let atSign = EcpayError.validation(
       call: nil,
-      "the base URL has a user part, which is not repeated here as it may hold a password: write it as https://host/path"
+      "the base URL has an @ in it, and is not repeated here as what stands before that may be a password: write it as https://host/path"
     )
     for refused in [
       "https://user@payment.ecpay.com.tw/Cashier/", "https://user:hunter2@payment.ecpay.com.tw/",
@@ -167,14 +167,13 @@ import Testing
       // an `@` with a combining scalar after it is one Character that is not "@"
       "http://localhost:80@\u{FE0F}evil.com/", "http://127.0.0.1@\u{301}evil.com/",
       "https://user:hunter2@\u{301}payment.ecpay.com.tw/",
+      // with a slash, a ? or a # in the password the host is read as `user`, and without a scheme there is none
+      "https://user:12/ss@payment.ecpay.com.tw/", "https://user:12?ss@payment.ecpay.com.tw/",
+      "https://user:12#ss@payment.ecpay.com.tw/", "http://localhost:12/ss@payment.ecpay.com.tw/",
+      "http://user:hunter2/x@127.0.0.1/", "user:hunter2@payment.ecpay.com.tw/",
+      "https://payment.ecpay.com.tw/Cashier/@", "https://payment.ecpay.com.tw/?x=a@b",
     ] {
-      #expect(refusals(of: refused) == [userPart, userPart, userPart], "\(refused)")
-    }
-    // without a scheme, or with a slash in the password, no user part is read, and what may be one is not quoted either
-    for refused in ["user:hunter2@payment.ecpay.com.tw/", "http://user:hunter2/x@127.0.0.1/"] {
-      let want = notHTTPS(
-        "(not repeated here, as it holds an @ and what stands before that may be a password)")
-      #expect(refusals(of: refused) == [want, want, want], "\(refused)")
+      #expect(refusals(of: refused) == [atSign, atSign, atSign], "\(refused)")
     }
   }
 

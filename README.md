@@ -266,7 +266,7 @@ be with status 200. Every other answer with a status that is not 2xx is `EcpayEr
 | `EcpayURLs.production` | `https://payment.ecpay.com.tw/Cashier/` | `https://einvoice.ecpay.com.tw/B2CInvoice/` |
 
 `EcpayURLs.custom(origin:)` points a client at a server of your own that stands in for ECPay. A client sends only
-to `https://`, or to `http://` on a loopback host, and refuses a URL with a user part, a query or a fragment.
+to `https://`, or to `http://` on a loopback host, and refuses a URL with an `@`, a query or a fragment.
 
 The package never reads the process's environment: the client is given it. Requests go through the proxy that
 `HTTPS_PROXY` names there, unless `NO_PROXY` names the host; a proxy set in macOS's own network settings is not
