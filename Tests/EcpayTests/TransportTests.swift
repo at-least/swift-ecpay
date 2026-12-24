@@ -321,6 +321,9 @@ import Testing
       let error = try #require(await call.value)
       #expect(error.isTransportUnreachable, "\(error)")
       #expect(error.description.hasPrefix("\(fake.origin)/GetIssue did not answer: "), "\(error)")
+      // a refused connection begins the same way
+      let namesTheCancellation = error.description.lowercased().contains("cancel")
+      #expect(namesTheCancellation, "\(error)")
     }
   }
 

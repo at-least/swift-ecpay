@@ -214,7 +214,8 @@ The stage tests (`Tests/EcpayStageTests`) do call ECPay, and only its stage host
 they issue, read back and void an invoice, have ECPay refuse what it should, query an unknown trade and check the
 signature of ECPay's reply, and POST a signed checkout form to see ECPay's payment page, and the same form with one
 character of its `CheckMacValue` changed to see ECPay refuse it. A run sends about forty requests and voids each
-invoice it issued; one it could not void is named by the error that says so.
+invoice it issued; an error names one it could not void by its number, or by its RelateNumber where no answer told the
+number.
 
 ## Development
 

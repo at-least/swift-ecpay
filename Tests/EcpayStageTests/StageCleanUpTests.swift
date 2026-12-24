@@ -75,10 +75,12 @@ import Testing
   private let foundSecond = GetIssueInvoiceOutput(
     rtnCode: 1, iisNumber: "AB12345679", iisCreateDate: "2026-12-24 07:31:00")
 
-  /// Failures of `Issue` after which ECPay may have issued: no answer, one that broke off, a gateway's, one that says nothing.
+  /// Failures of `Issue` after which ECPay may have issued: no answer, one that broke off, a gateway's, a status 500 with
+  /// another TransCode than the two stage gives before it reads the request, one that says nothing.
   private static let maybeIssued: [EcpayError] = [
     .transportUnreachable("no answer"), .bodyReadFailed("it broke off"),
     .httpStatus(service: .invoice, status: 502, body: "Bad Gateway"),
+    .httpStatus(service: .invoice, status: 500, body: ""), refusedBeforeReading(transCode: 999),
     .httpStatusBodyReadFailed(service: .invoice, status: 504, reason: "it broke off"),
     .responseTooLarge(declaredLength: nil), .notAnEnvelope(body: "<html>"), .invalidPKCS7Padding,
     // an answer that has no RtnCode
@@ -106,6 +108,45 @@ import Testing
     } else {
       #expect(end.error as? EcpayError == failure)
     }
+  }
+
+  /// What stage answers with status 500 before it reads `Data`, as it sent it on 2026-12-12 for a Timestamp of 2020; the
+  /// TransCode 110 is the one of `Data` it cannot decrypt.
+  private static func refusedBeforeReading(transCode: Int64) -> EcpayError {
+    .httpStatus(
+      service: .invoice, status: 500,
+      body:
+        #"{"PlatformID":0,"MerchantID":2000132,"RpHeader":{"Timestamp":1797017475,"RqID":null,"Revision":"3.0.0"},"TransCode":\#(transCode),"TransMsg":"m","Data":null}"#
+    )
+  }
+
+  /// What `issuedOrVoided` throws where `Issue` throws `failure`, which cannot have issued an invoice: a look-up would find
+  /// one here, and voiding it ends the test.
+  private func errorWithNoLookUp(after failure: EcpayError) async throws -> EcpayError? {
+    let end = await outcome(of: failure, found: foundFirst)
+    try #require(end.voided == [], "an invoice was looked up and voided after \(failure)")
+    return end.error as? EcpayError
+  }
+
+  @Test func anIssueThatWasNeverSentGoesOnAsItIsAndNothingIsLookedUp() async throws {
+    for unsent in [
+      EcpayError.validation("SalesAmount cannot be negative."), .invalidWireFloat("ItemPrice"),
+    ] {
+      #expect(try await errorWithNoLookUp(after: unsent) == unsent)
+    }
+  }
+
+  @Test func aTransCodeOtherThan1GoesOnAsItIsAndNothingIsLookedUp() async throws {
+    let refused = EcpayError.transCode(code: 104, message: "m")
+    #expect(try await errorWithNoLookUp(after: refused) == refused)
+  }
+
+  @Test(arguments: [104, 110] as [Int64])
+  func aStatus500WithTheTransCodeOfARequestStageDidNotReadGoesOnAsItIsAndNothingIsLookedUp(
+    _ transCode: Int64
+  ) async throws {
+    let refused = Self.refusedBeforeReading(transCode: transCode)
+    #expect(try await errorWithNoLookUp(after: refused) == refused)
   }
 
   @Test func aRefusalOfECPaysOwnIsAnAnswerAndNothingIsLookedUpOrVoided() async throws {

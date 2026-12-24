@@ -206,9 +206,25 @@ func issueOnStage(
   }
 }
 
-/// What `issue` answers. Whatever it throws but ECPay's refusal, a RtnCode ECPay sent, ECPay may have issued the invoice: `lookUp` then looks
-/// for it by its RelateNumber, `void` voids the one it finds, and the error goes on. Where that voids nothing, or finds
-/// `known` alone, which is not what this call issued, `StageInvoiceMayStand` is thrown.
+/// Whether no invoice can stand after `Issue` failed with `failure`: it was thrown before anything was sent, or ECPay
+/// refused the request before it read its `Data`, by a TransCode that is not 1, in an answer of its own or in the one that
+/// stage sends with status 500 (104 for a `Timestamp` more than ten minutes off, 110 for `Data` it cannot decrypt).
+private func cannotHaveIssued(_ failure: any Error) -> Bool {
+  switch failure as? EcpayError {
+  case .validation, .invalidWireFloat, .transCode: return true
+  case .httpStatus(.invoice, 500, let body):
+    guard let envelope = try? parseJSON(body.utf8),
+      case .number(let code)? = envelope.member("TransCode")
+    else { return false }
+    return [104, 110].contains(code.int64)
+  default: return false
+  }
+}
+
+/// What `issue` answers. Where it throws what `cannotHaveIssued` knows, that error goes on and nothing is looked up.
+/// Whatever else it throws but ECPay's refusal, a RtnCode ECPay sent, ECPay may have issued the invoice: `lookUp` then
+/// looks for it by its RelateNumber, `void` voids the one it finds, and the error goes on. Where that voids nothing, or
+/// finds `known` alone, which is not what this call issued, `StageInvoiceMayStand` is thrown.
 func issuedOrVoided(
   relateNumber: String, besides known: StageInvoice?,
   issue: () async throws(EcpayError) -> IssueInvoiceOutput,
@@ -221,6 +237,7 @@ func issuedOrVoided(
     return answer
   } catch {
     let failure = error
+    if cannotHaveIssued(failure) { throw failure }
     var found: StageInvoice?
     do {
       let answer = try await lookUp()
