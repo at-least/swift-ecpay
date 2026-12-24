@@ -17,9 +17,7 @@ import Testing
       (name: "CustomField2", value: "b"), (name: "CustomField3", value: "c"),
       (name: "CustomField4", value: "測"),
     ]
-    // the fake's reply has its names in the order of their bytes, as formEncoded writes them
-    let reply = signedFormReply(fields)
-    let inReplyOrder = fields.sorted { $0.name.utf8.lexicographicallyPrecedes($1.name.utf8) }
+    let reply = signedTradeInfoReply(fields)
     try await withFakeECPay(answering: FakeAnswer(body: reply)) { fake in
       let client = try paymentClient(fake.origin)
       let out = try await client.queryTradeInfo(merchantTradeNo: "order_abc", now: fixedNow)
@@ -30,7 +28,7 @@ import Testing
             tradeAmt: "300", paymentDate: "2024/01/02 03:04:05", paymentType: "Credit_CreditCard",
             handlingCharge: "5", paymentTypeChargeFee: "6", tradeDate: "2024/01/02 03:00:00",
             tradeStatus: "1", customField1: " x ", customField2: "b", customField3: "c",
-            customField4: "測", fields: inReplyOrder))
+            customField4: "測", fields: fields))
 
       let request = try #require(fake.received.first)
       #expect(fake.received.count == 1)
@@ -117,7 +115,7 @@ import Testing
   }
 
   @Test func aSignedReplyThatSpellsTheAccentOfItsTradeAnotherWayIsAboutAnotherTrade() throws {
-    let body = signedFormReply([(name: "MerchantTradeNo", value: "\u{E9}")])
+    let body = signedTradeInfoReply([(name: "MerchantTradeNo", value: "\u{E9}")])
     #expect(try answered(body, askedFor: "\u{E9}").fields.count == 1)
     #expect(throws: EcpayError.replyForAnotherTrade(asked: "e\u{301}", answered: "\u{E9}")) {
       try answered(body, askedFor: "e\u{301}")
@@ -132,10 +130,102 @@ import Testing
       ofReply: body, askedFor: tradeNo, keys: EcpayKeys(key: stagePaymentKey, iv: stagePaymentIV))
   }
 
-  /// A reply with its fields in the order given, each value escaped as ECPay escapes it.
-  private func body(_ fields: [(name: String, value: String)], mac: String) -> String {
-    (fields + [(name: "CheckMacValue", value: mac)])
-      .map { "\($0.name)=\(dotNetURLEncode($0.value))" }.joined(separator: "&")
+  /// What the reply `body`, signed by the published merchant 3002607, says about `tradeNo`.
+  private func answeredBy3002607(
+    _ body: String, askedFor tradeNo: String
+  ) throws -> QueryTradeInfoOutput {
+    try tradeInfo(
+      ofReply: body, askedFor: tradeNo, keys: EcpayKeys(key: samplePaymentKey, iv: samplePaymentIV))
+  }
+
+  // Each reply is one that this package's own stage test was given by ECPay's stage on 2026-12-24, about a trade nobody
+  // has paid. The checkout form of the first had the ItemName "A%41 B+C 50% x1 B&C=2 玫瑰".
+  @Test(arguments: [
+    (
+      "SP17980829244001002", "A%41 B+C 50% x1 B C 2 玫瑰",
+      "CustomField1=&CustomField2=&CustomField3=&CustomField4=&HandlingCharge=0&ItemName=A%41 B+C 50% x1 B C 2 玫瑰&MerchantID=3002607&MerchantTradeNo=SP17980829244001002&PaymentDate=&PaymentType=&PaymentTypeChargeFee=0&StoreID=&TradeAmt=100&TradeDate=2026/12/24 11:28:44&TradeNo=2612241128444792&TradeStatus=0&CheckMacValue=943C6D2CAE6349CB9CD45EDADE5E94D6568E5A26EDAFEBC84CF3A8055783D4B9"
+    ),
+    (
+      "SP17980829261691003", "A%2BB 玫瑰",
+      "CustomField1=&CustomField2=&CustomField3=&CustomField4=&HandlingCharge=0&ItemName=A%2BB 玫瑰&MerchantID=3002607&MerchantTradeNo=SP17980829261691003&PaymentDate=&PaymentType=&PaymentTypeChargeFee=0&StoreID=&TradeAmt=100&TradeDate=2026/12/24 11:28:46&TradeNo=2612241128464793&TradeStatus=0&CheckMacValue=B50EBCE1AACD176FC30AC3DF860D0C6B403FD880884084B76192E4442D658489"
+    ),
+    (
+      "SP17980829280201004", "Phone case",
+      "CustomField1=&CustomField2=&CustomField3=&CustomField4=&HandlingCharge=0&ItemName=Phone case&MerchantID=3002607&MerchantTradeNo=SP17980829280201004&PaymentDate=&PaymentType=&PaymentTypeChargeFee=0&StoreID=&TradeAmt=100&TradeDate=2026/12/24 11:28:48&TradeNo=2612241128484794&TradeStatus=0&CheckMacValue=B18D18B981EE7C86C5072F35E7B71B94E5A847129803BB7DC53FD431577D7E2C"
+    ),
+  ])
+  func aReplyRecordedFromStageVerifiesAndGivesItsItemNameAsItCame(
+    _ tradeNo: String, _ itemName: String, _ reply: String
+  ) throws {
+    let out = try answeredBy3002607(reply, askedFor: tradeNo)
+    #expect(out.field("ItemName") == itemName)
+    #expect(out.merchantTradeNo == tradeNo)
+    #expect(out.tradeStatus == "0")
+    #expect(out.tradeAmt == "100")
+    #expect(out.fields.count == 16)
+  }
+
+  // ECPay's stage gives a paid trade's reply in this form: the same fields in this order, and nothing escaped. The values
+  // are made up, and the CheckMacValue is Python's hashlib.sha256 over the documented preimage, under 3002607's payment
+  // keys.
+  @Test func aPaidTradeWhoseItemNameHasAPlusAndAPercentIsReadAsPaid() async throws {
+    let reply =
+      "CustomField1=&CustomField2=&CustomField3=&CustomField4=&HandlingCharge=3&ItemName=A%41 B+C 50% x1#玫瑰&MerchantID=3002607&MerchantTradeNo=paid0001&PaymentDate=2024/01/02 03:04:05&PaymentType=Credit_CreditCard&PaymentTypeChargeFee=4&StoreID=&TradeAmt=100&TradeDate=2024/01/02 03:00:00&TradeNo=2401020300000001&TradeStatus=1&CheckMacValue=263E0151AF415B645CC4D08D8842DED3D36A6C0916AAA14AB2002E8B44DB8CCF"
+    try await withFakeECPay(answering: FakeAnswer(body: reply)) { fake in
+      let client = try testClient(
+        merchantID: sampleMerchantID, urls: EcpayURLs(payment: fake.origin)
+      ).withPaymentKeys(EcpayKeys(key: samplePaymentKey, iv: samplePaymentIV))
+      let out = try await client.queryTradeInfo(merchantTradeNo: "paid0001", now: fixedNow)
+      #expect(out.tradeStatus == "1")
+      #expect(out.paymentDate == "2024/01/02 03:04:05")
+      #expect(out.field("ItemName") == "A%41 B+C 50% x1#玫瑰")
+    }
+  }
+
+  // Recorded from ECPay's stage on 2026-12-24. The checkout form's CustomField1 was "a+b%41&c=d 測 %2B". The CheckMacValue
+  // is that of the reply's text as it stands, the `&` inside CustomField1 too: Python's hashlib.sha256 gives it.
+  @Test func aReplyWithAnAmpersandInACustomFieldIsRefusedAsItCannotBeToldFromTwoFields() {
+    #expect(throws: EcpayError.checkMacValueMismatch) {
+      try answeredBy3002607(
+        "CustomField1=a bA&c=d 測 +&CustomField2=&CustomField3=&CustomField4=&HandlingCharge=0&ItemName=plain&MerchantID=3002607&MerchantTradeNo=SP17980829354881008&PaymentDate=&PaymentType=&PaymentTypeChargeFee=0&StoreID=&TradeAmt=100&TradeDate=2026/12/24 11:28:55&TradeNo=2612241128554798&TradeStatus=0&CheckMacValue=BA3F793ED8B53C7DD539BF3CECC3583FA86C56344B8C5097C4A94C999974AA4B",
+        askedFor: "SP17980829354881008")
+    }
+  }
+
+  // The CheckMacValue is Python's hashlib.sha256 over the text as ECPay signs it, under 3002607's payment keys, for a
+  // CustomField1 of "x&CustomField1a=y".
+  @Test func anAmpersandInACustomFieldWithAFieldInItsPlaceAfterItCutsTheCustomField() throws {
+    let out = try answeredBy3002607(
+      "CustomField1=x&CustomField1a=y&MerchantID=3002607&MerchantTradeNo=order0001&TradeStatus=1&CheckMacValue=72A8F57006C871FA62C1AE851C02628C9841846CD075096726578B812017DBF7",
+      askedFor: "order0001")
+    #expect(out.customField1 == "x")
+    #expect(out.field("CustomField1a") == "y")
+    #expect(out.tradeStatus == "1")
+  }
+
+  @Test func aReplyIsSplitAtEachAmpersandAndAtTheFirstEqualsAndNothingInItIsDecoded() {
+    func fields(_ reply: String) -> [String] {
+      queryTradeInfoReplyFields(reply).map { "\($0.name)|\($0.value)" }
+    }
+    #expect(fields("k&blank=&dup=1&dup=2") == ["k|", "blank|", "dup|2"])
+    #expect(fields("a=1&&b=x=y&=v&%41=%41+%zz%") == ["a|1", "b|x=y", "|v", "%41|%41+%zz%"])
+    #expect(fields("") == [])
+    // U+00E9, and "e" with U+0301 after it: Swift compares the two as equal, and they are two names.
+    #expect(
+      fields("\u{E9}=1&e\u{301}=2&\u{E9}=3").map { Array($0.utf8) }
+        == [Array("\u{E9}|3".utf8), Array("e\u{301}|2".utf8)])
+  }
+
+  @Test func aReplyOf200000FieldsIsReadWithoutLookingForEachNameAmongAllBeforeIt() async {
+    let reply = (0..<200_000).map { "f\($0)=1" }.joined(separator: "&")
+    let count = await resultWithin(.seconds(30)) { queryTradeInfoReplyFields(reply).count }
+    #expect(
+      count == 200_000,
+      """
+      nil: queryTradeInfoReplyFields had not ended after 30 s on 200,000 fields of different names, which take it about a \
+      second. Its time grows with the square of the number of fields again: look for a loop over all fields inside a loop \
+      over all fields (lastValueOfEachName). A number: fields were lost.
+      """)
   }
 
   // ecpay-rs tests/payment_apis.rs: query_trade_info_verifies_the_response_mac,
@@ -172,8 +262,7 @@ import Testing
     ]
     let mac = checkMacValueFor(params: fields, hashKey: stagePaymentKey, hashIV: stagePaymentIV)
       .lowercased()
-    let reply = formEncoded(fields + [(name: "CheckMacValue", value: mac)])
-    let out = try answered(reply)
+    let out = try answered(tradeInfoReply(fields, mac: mac))
     #expect(out.merchantID == "")
     #expect(out.tradeStatus == "10200047")
   }
@@ -188,10 +277,10 @@ import Testing
       params: fields, hashKey: stagePaymentKey, hashIV: stagePaymentIV, encryptType: .md5)
     #expect(md5.count == 32)
     #expect(throws: EcpayError.checkMacValueMismatch) {
-      try answered(body(fields, mac: md5))
+      try answered(tradeInfoReply(fields, mac: md5))
     }
     let sha = checkMacValueFor(params: fields, hashKey: stagePaymentKey, hashIV: stagePaymentIV)
-    let out = try answered(body(fields, mac: sha))
+    let out = try answered(tradeInfoReply(fields, mac: sha))
     #expect(out.tradeStatus == "1")
     #expect(out.field("EncryptType") == "0")
   }
@@ -201,17 +290,17 @@ import Testing
       (name: "MerchantID", value: stageMerchantID), (name: "TradeStatus", value: "1"),
     ]
     let mac = checkMacValueFor(params: fields, hashKey: stagePaymentKey, hashIV: stagePaymentIV)
-    #expect(try answered(body(fields, mac: mac)).tradeStatus == "1")
+    #expect(try answered(tradeInfoReply(fields, mac: mac)).tradeStatus == "1")
     for position in [0, 31, 63] {
       var digits = Array(mac)
       digits[position] = digits[position] == "0" ? "1" : "0"
       #expect(throws: EcpayError.checkMacValueMismatch, "digit \(position)") {
-        try answered(body(fields, mac: String(digits)))
+        try answered(tradeInfoReply(fields, mac: String(digits)))
       }
     }
     for length in [mac + "0", String(mac.dropLast())] {
       #expect(throws: EcpayError.checkMacValueMismatch) {
-        try answered(body(fields, mac: length))
+        try answered(tradeInfoReply(fields, mac: length))
       }
     }
   }
@@ -230,7 +319,7 @@ import Testing
 
   @Test func aVerifiedReplyAboutAnotherTradeIsRefusedAndOneThatNamesNoTradeIsReturned() throws {
     func signed(tradeNo: String) -> String {
-      signedFormReply([
+      signedTradeInfoReply([
         (name: "MerchantID", value: stageMerchantID), (name: "MerchantTradeNo", value: tradeNo),
         (name: "TradeStatus", value: "1"),
       ])
@@ -260,7 +349,7 @@ import Testing
       (name: "ATMAccBank", value: "測 試"), (name: "CustomField1", value: "a~b"),
     ]
     let mac = checkMacValueFor(params: fields, hashKey: stagePaymentKey, hashIV: stagePaymentIV)
-    let out = try answered(body(fields, mac: mac))
+    let out = try answered(tradeInfoReply(fields, mac: mac))
     #expect(out.fields.map(\.name) == fields.map(\.name))
     #expect(out.fields.map(\.value) == fields.map(\.value))
     #expect(out.field("ItemName") == "手機殼")
@@ -280,7 +369,7 @@ import Testing
   }
 
   @Test func queryTradeInfoNamesThePlatformOnlyWhenTheClientHasOne() async throws {
-    let reply = signedFormReply([(name: "TradeStatus", value: "1")])
+    let reply = signedTradeInfoReply([(name: "TradeStatus", value: "1")])
     try await withFakeECPay(answering: FakeAnswer(body: reply)) { fake in
       let client = try paymentClient(fake.origin)
       #expect(client.platformID.isEmpty)

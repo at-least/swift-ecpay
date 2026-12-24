@@ -149,7 +149,7 @@ func invoicePaidTrade(client: EcpayClient, tradeNo: String) async throws -> Stri
         switch request.path {
         case "/Cashier/QueryTradeInfo/V5":
           return FakeAnswer(
-            body: signedFormReply([
+            body: signedTradeInfoReply([
               (name: "MerchantID", value: stageMerchantID),
               (name: "MerchantTradeNo", value: "order0001"),
               (name: "TradeAmt", value: "300"), (name: "TradeStatus", value: "1"),
@@ -232,7 +232,7 @@ func invoicePaidTrade(client: EcpayClient, tradeNo: String) async throws -> Stri
     issued: String = #"{"RtnCode":1,"InvoiceNo":"AB12345678"}"#
   ) async throws -> (result: Result<String?, any Error>, asked: [String]) {
     let trade = FakeAnswer(
-      body: signedFormReply([
+      body: signedTradeInfoReply([
         (name: "MerchantTradeNo", value: "order0001"), (name: "TradeAmt", value: amount),
         (name: "TradeStatus", value: status),
       ]))

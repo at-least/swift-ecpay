@@ -308,7 +308,7 @@ private func named(_ pairs: [(String, String)]) -> [(name: String, value: String
     let body =
       fields.map { "\($0.name)=\(dotNetURLEncode($0.value))" }.joined(separator: "&")
       + "&CheckMacValue=\(mac)"
-    let parsed = parseEcpayForm(body)
+    let parsed = try callbackFields(ofBody: body)
     #expect(lastParamValue("PaymentDate", in: parsed) == "2025/01/01 12:05:00")
     #expect(lastParamValue("ItemName", in: parsed) == "商品壹#商品貳")
     #expect(client.verifyCheckMacValue(parsed))
@@ -316,6 +316,23 @@ private func named(_ pairs: [(String, String)]) -> [(name: String, value: String
       fields.map { (name: $0.name, value: dotNetURLEncode($0.value)) }
       + named([("CheckMacValue", mac)])
     #expect(!client.verifyCheckMacValue(stillEncoded))
+  }
+
+  // The CheckMacValue is Python's hashlib.sha256 over the documented preimage, under 3002607's payment keys.
+  @Test func aCallbackOfANameWithAPlusSentAs2BVerifiesByItsFieldsDecodedOnceAndNoMore() throws {
+    let client = try sampleClient()
+    let decodedOnce = try callbackFields(
+      ofBody:
+        "CustomField1=A%2BB%252BC+%2541&MerchantID=3002607&MerchantTradeNo=order0001&RtnCode=1&TradeAmt=100&CheckMacValue=4EF59FA8E309F95463BF17D5EF1255531797F1550D407E772B09866D49407957"
+    )
+    #expect(lastParamValue("CustomField1", in: decodedOnce) == "A+B%2BC %41")
+    #expect(client.verifyCheckMacValue(decodedOnce))
+    for decodedTwice in ["A B+C A", "A+B+C A"] {
+      let fields = decodedOnce.map {
+        (name: $0.name, value: $0.name == "CustomField1" ? decodedTwice : $0.value)
+      }
+      #expect(!client.verifyCheckMacValue(fields), "\(decodedTwice)")
+    }
   }
 }
 
@@ -368,43 +385,35 @@ private func named(_ pairs: [(String, String)]) -> [(name: String, value: String
       """)
   }
 
-  @Test func aCallbackBodyThatIsNotWellFormedIsReadWithoutATrapAndVerifiesOnlyAsItWasSigned() throws
-  {
+  @Test func aCallbackWithAnyTextInItIsCheckedWithoutATrapAndVerifiesOnlyAsItWasSigned() throws {
     let client = try testClient(merchantID: sampleMerchantID, urls: EcpayURLs())
       .withPaymentKeys(EcpayKeys(key: samplePaymentKey, iv: samplePaymentIV))
     let signed = named([("MerchantID", sampleMerchantID), ("RtnCode", "1")])
     let mac = checkMacValueFor(params: signed, hashKey: samplePaymentKey, hashIV: samplePaymentIV)
-    #expect(
-      client.verifyCheckMacValue(
-        parseEcpayForm("MerchantID=3002607&RtnCode=1&CheckMacValue=\(mac)")))
-    let malformed: [(raw: String, read: String)] = [
-      ("%", "%"), ("%%", "%%"), ("%A", "%A"), ("%G1", "%G1"), ("%1G", "%1G"), ("a%", "a%"),
-      ("%E6%B8", "\u{FFFD}"), ("%E6", "\u{FFFD}"), ("%AC", "\u{FFFD}"), ("%00", "\0"),
-      ("a%00b", "a\0b"), ("%7F", "\u{7F}"), ("%EF%BB%BF", "\u{FEFF}"), ("\0", "\0"),
-      ("%F0%9F%98", "\u{FFFD}"), ("%C0%80", "\u{FFFD}\u{FFFD}"),
-    ]
-    for (raw, read) in malformed {
-      let parsed = parseEcpayForm("MerchantID=3002607&RtnCode=1&Extra=\(raw)&CheckMacValue=\(mac)")
-      #expect(lastParamValue("Extra", in: parsed) == read, "\(raw.debugDescription)")
-      #expect(!client.verifyCheckMacValue(parsed), "\(raw.debugDescription)")
-      let withIt = checkMacValueFor(
-        params: signed + named([("Extra", read)]), hashKey: samplePaymentKey,
-        hashIV: samplePaymentIV)
+    let withMac = named([("CheckMacValue", mac)])
+    #expect(client.verifyCheckMacValue(signed + withMac))
+    for text in [
+      "", "%", "%%", "%A", "%G1", "%1G", "a%", "&", "=", "+", "\u{FFFD}", "\u{FFFD}\u{FFFD}", "\0",
+      "a\0b",
+      "\u{7F}", "\u{FEFF}",
+    ] {
+      let extra = named([("Extra", text)])
+      #expect(!client.verifyCheckMacValue(signed + extra + withMac), "\(text.debugDescription)")
+      let macWithIt = checkMacValueFor(
+        params: signed + extra, hashKey: samplePaymentKey, hashIV: samplePaymentIV)
       #expect(
-        client.verifyCheckMacValue(
-          parseEcpayForm("MerchantID=3002607&RtnCode=1&Extra=\(raw)&CheckMacValue=\(withIt)")),
-        "\(raw.debugDescription)")
-      // the same bytes as the name of a field, and split over two fields
+        client.verifyCheckMacValue(signed + extra + named([("CheckMacValue", macWithIt)])),
+        "\(text.debugDescription)")
+      // the same text as the name of a field
       #expect(
-        !client.verifyCheckMacValue(
-          parseEcpayForm("MerchantID=3002607&RtnCode=1&\(raw)=1&CheckMacValue=\(mac)")))
+        !client.verifyCheckMacValue(signed + named([(text, "1")]) + withMac),
+        "\(text.debugDescription)")
     }
-    let split = parseEcpayForm("MerchantID=3002607&RtnCode=1&A=%E6%B8&B=%AC&CheckMacValue=\(mac)")
-    #expect(lastParamValue("A", in: split) == "\u{FFFD}")
-    #expect(lastParamValue("B", in: split) == "\u{FFFD}")
-    #expect(!client.verifyCheckMacValue(split))
-    for body in ["%", "=", "&", "&&=&", "CheckMacValue", "CheckMacValue=%", "%=%&%=%"] {
-      #expect(!client.verifyCheckMacValue(parseEcpayForm(body)), "\(body)")
+    for fields in [
+      [], [("", "")], [("%", "")], [("", ""), ("", "")], [("CheckMacValue", "")],
+      [("CheckMacValue", "%")], [("%", "%"), ("%", "%")],
+    ] {
+      #expect(!client.verifyCheckMacValue(named(fields)), "\(fields)")
     }
   }
 }

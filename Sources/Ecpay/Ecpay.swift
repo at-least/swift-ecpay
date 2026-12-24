@@ -241,6 +241,8 @@ public struct EcpayClient: Sendable, CustomStringConvertible, CustomDebugStringC
   /// The `CheckMacValue` of a payment request's `params`, signed as this merchant with the payment keys: a
   /// `MerchantID` among them is replaced by the client's own. `EncryptType` among them chooses the hash: absent
   /// or not a number is SHA-256, `1` SHA-256, `0` MD5, any other number is refused.
+  ///
+  /// Put no `&` in a `CustomField` of a checkout form: `queryTradeInfo` cannot read what ECPay answers about its trade.
   public func checkMacValue(_ params: [(name: String, value: String)]) throws(EcpayError) -> String
   {
     let encryptType = try parseEncryptType(from: params)

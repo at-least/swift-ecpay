@@ -23,9 +23,13 @@ public struct QueryTradeInfoOutput: Equatable, Sendable {
   public var customField2: String
   public var customField3: String
   public var customField4: String
-  /// Every field of the reply but its `CheckMacValue`, decoded, in the order ECPay sent them: those above and
-  /// whatever else the reply has (`ItemName`, a card's or a store code's own fields). Of a repeated name only its last
-  /// value is here, the one that was verified.
+  /// Every field of the reply but its `CheckMacValue`, each as ECPay sent it, in the order it sent them: those above
+  /// and whatever else the reply has (`ItemName`, a card's or a store code's own fields). Of a repeated name only its
+  /// last value is here, the one that was verified.
+  ///
+  /// A text is not always the one of the checkout form: stage answers an `ItemName` with a space for each `&` and `=` it
+  /// had, which its document of QueryTradeInfo does not say, and a `CustomField` decoded once more than the form's body
+  /// was, so that its `+` is a space and its `%41` an `A`.
   public var fields: [(name: String, value: String)]
 
   public init(
@@ -90,6 +94,10 @@ extension EcpayClient {
   /// reply's `CheckMacValue` is verified with SHA-256 over the fields as received, whatever `EncryptType` the
   /// reply names; a reply that fails it throws `.checkMacValueMismatch` and none of it is returned. A verified
   /// reply that names another `MerchantTradeNo` throws `.replyForAnotherTrade`; one that names none is returned.
+  ///
+  /// A trade whose checkout form had an `&` in a `CustomField` cannot be read: stage answers with that `&` as it is, which
+  /// cannot be told from the one between two fields. The call then throws `.checkMacValueMismatch` however often it is
+  /// made, or, where what follows the `&` reads as a field in its place, gives the `CustomField` cut there.
   public func queryTradeInfo(
     merchantTradeNo: String, now: Date
   ) async throws(EcpayError) -> QueryTradeInfoOutput {
@@ -117,11 +125,27 @@ extension EcpayClient {
   }
 }
 
+/// The fields of a QueryTradeInfo reply, in the order their names first appear and of a repeated name with the last
+/// value: `text` split at each `&`, and each part at its first `=`. ECPay's document does not say that nothing in the
+/// reply is escaped, and its stage shows it: an `ItemName` with a `+`, a `%41` or a `%2B` comes back with it, and the
+/// `CheckMacValue` is that of the text as it came. So nothing is decoded here. A callback's body is another thing, a form
+/// whose every value is escaped, which the caller's web framework decodes.
+func queryTradeInfoReplyFields(_ text: String) -> [(name: String, value: String)] {
+  lastValueOfEachName(
+    text.utf8.split(separator: UInt8(ascii: "&")).map { part in
+      let equals = part.firstIndex(of: UInt8(ascii: "=")) ?? part.endIndex
+      return (
+        name: String(decoding: part[..<equals], as: UTF8.self),
+        value: String(decoding: part[equals...].dropFirst(), as: UTF8.self)
+      )
+    })
+}
+
 /// What `text`, which QueryTradeInfo answered about `merchantTradeNo`, says once `keys`, the payment ones, verify it.
 func tradeInfo(
   ofReply text: String, askedFor merchantTradeNo: String, keys: EcpayKeys
 ) throws(EcpayError) -> QueryTradeInfoOutput {
-  let reply = parseEcpayForm(text)
+  let reply = queryTradeInfoReplyFields(text)
   guard let got = lastParamValue("CheckMacValue", in: reply),
     verifyMac(got: got, params: reply, hashKey: keys.key, hashIV: keys.iv)
   else {

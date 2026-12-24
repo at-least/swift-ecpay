@@ -39,6 +39,8 @@ form body's order. `EcpayError`'s descriptions are read by the programs that log
 - A ciphertext ecpay-rs has no vector for is computed with OpenSSL (`openssl enc -aes-128-cbc`) over Python's
   `urllib.parse.quote_plus` with `~` as `%7E`, and such a CheckMacValue with Python's `hashlib` over the documented
   preimage: each the same way that reproduces ECPay's published values.
+- A QueryTradeInfo reply that shows how ECPay writes one is recorded from its stage, with the day it was answered or
+  the public commit it was taken from beside it (`aReplyRecordedFromStageVerifiesAndGivesItsItemNameAsItCame`).
 - The only credentials anywhere are ones ECPay publishes: its stage merchants' (`2000132`, `3002607`), and the key and IV
   of the encryption sample in its document gw_p603 (`A123456789012345`, `B123456789012345`), which are no merchant's.
   Any other key in a test is made up for it and is nobody's.

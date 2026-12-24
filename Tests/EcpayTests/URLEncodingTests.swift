@@ -101,34 +101,4 @@ import Testing
       ]) == "A=1+~&C=x%26y%3Dz&a=%E4%B8%AD&b=2&k+y=v")
     #expect(formEncoded([]) == "")
   }
-
-  // ecpay-rs tests/verify.rs: parse_form_decodes_a_raw_callback_body_for_verification; tests/payment_apis.rs:
-  // credit_do_action_parses_like_python_parse_qsl.
-  @Test func aFormReplyIsReadLenientlyAndARepeatedNameKeepsItsLastValue() {
-    func fields(_ body: String) -> [String] {
-      parseEcpayForm(body).map { "\($0.name)=\($0.value)" }
-    }
-    #expect(fields("k&blank=&dup=1&dup=2") == ["k=", "blank=", "dup=2"])
-    #expect(
-      fields("RtnCode=1&RtnMsg=%zz+ok&Extra=a=b&Flag")
-        == ["RtnCode=1", "RtnMsg=%zz ok", "Extra=a=b", "Flag="])
-    #expect(fields("a=1&&b=%E6%B8%AC&c=%ff&d=%2") == ["a=1", "b=測", "c=\u{FFFD}", "d=%2"])
-    #expect(fields("") == [])
-    // U+00E9, and "e" with U+0301 after it: Swift compares the two as equal, and they are two names.
-    #expect(
-      fields("%C3%A9=1&e%CC%81=2&%C3%A9=3").map { Array($0.utf8) }
-        == [Array("\u{E9}=3".utf8), Array("e\u{301}=2".utf8)])
-  }
-
-  @Test func aFormReplyOf200000FieldsIsReadWithoutLookingForEachNameAmongAllBeforeIt() async {
-    let body = (0..<200_000).map { "f\($0)=1" }.joined(separator: "&")
-    let count = await resultWithin(.seconds(30)) { parseEcpayForm(body).count }
-    #expect(
-      count == 200_000,
-      """
-      nil: parseEcpayForm had not ended after 30 s on 200,000 fields of different names, which take it about a second. \
-      Its time grows with the square of the number of fields again: look for a loop over all fields inside a loop over \
-      all fields (lastValueOfEachName). A number: fields were lost.
-      """)
-  }
 }

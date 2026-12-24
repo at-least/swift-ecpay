@@ -1,4 +1,5 @@
 import Foundation
+import Testing
 
 @testable import Ecpay
 
@@ -37,11 +38,31 @@ func invoiceClient(_ invoiceURL: String) throws -> EcpayClient {
     .withInvoiceKeys(EcpayKeys(key: stageInvoiceKey, iv: stageInvoiceIV))
 }
 
-/// A QueryTradeInfo reply as ECPay signs it: the fields and their CheckMacValue under the stage payment keys.
-func signedFormReply(_ fields: [(name: String, value: String)]) -> String {
-  let mac = checkMacValueFor(
-    params: fields, hashKey: stagePaymentKey, hashIV: stagePaymentIV, encryptType: .sha256)
-  return formEncoded(fields + [(name: "CheckMacValue", value: mac)])
+/// A QueryTradeInfo reply as ECPay writes it: the fields in the order given, nothing escaped, and `mac` last.
+func tradeInfoReply(_ fields: [(name: String, value: String)], mac: String) -> String {
+  (fields + [(name: "CheckMacValue", value: mac)])
+    .map { "\($0.name)=\($0.value)" }.joined(separator: "&")
+}
+
+/// `tradeInfoReply` with the CheckMacValue of its fields under the stage payment keys.
+func signedTradeInfoReply(_ fields: [(name: String, value: String)]) -> String {
+  tradeInfoReply(
+    fields,
+    mac: checkMacValueFor(params: fields, hashKey: stagePaymentKey, hashIV: stagePaymentIV))
+}
+
+/// The fields of a callback's well-formed body, decoded once: what a program that uses this package does itself, as the
+/// package never does.
+func callbackFields(ofBody body: String) throws -> [(name: String, value: String)] {
+  try body.split(separator: "&").map { part in
+    let sides = part.split(separator: "=", maxSplits: 1, omittingEmptySubsequences: false)
+    let decoded = try sides.map {
+      try #require(
+        $0.replacing("+", with: " ").removingPercentEncoding, "\(part) is no part of a form's body")
+    }
+    try #require(decoded.count == 2, "\(part) has no =")
+    return (name: decoded[0], value: decoded[1])
+  }
 }
 
 /// An invoice reply as ECPay sends it: `json` encrypted under the stage invoice keys, in a `TransCode` 1

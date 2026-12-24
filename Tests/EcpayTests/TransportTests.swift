@@ -238,7 +238,7 @@ import Testing
         try await client.queryTradeInfo(merchantTradeNo: "order_x", now: fixedNow)
       }
     }
-    var small = FakeAnswer(body: signedFormReply([(name: "TradeStatus", value: "1")]))
+    var small = FakeAnswer(body: signedTradeInfoReply([(name: "TradeStatus", value: "1")]))
     small.endsBodyByClosing = true
     try await withFakeECPay(answering: small) { fake in
       let out = try await paymentClient(fake.origin).queryTradeInfo(

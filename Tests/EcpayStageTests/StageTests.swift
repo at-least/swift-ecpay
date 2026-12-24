@@ -4,8 +4,8 @@ import Testing
 @testable import Ecpay
 
 /// Characters each encoding on the way treats specially: .NET's and PHP's reserved ones, `~`, `+`, `%`, `&`, `=`,
-/// both quotes, a space, and text beyond ASCII.
-private let trickyText = "全部!混~合*(字).-_%+&=/:'\"測試ABC123 空格"
+/// both quotes, a space, text beyond ASCII, and two texts that read as escapes and are none.
+private let trickyText = "全部!混~合*(字).-_%+&=/:'\"測試ABC123 空格%41%2B"
 
 private func issueInput(_ relateNumber: String) -> IssueInvoiceInput {
   IssueInvoiceInput(
@@ -24,6 +24,26 @@ private func issueInput(_ relateNumber: String) -> IssueInvoiceInput {
     invType: .general,
     vat: .taxIncluded)
 }
+
+/// The fields of a checkout form of a new trade, its CheckMacValue not among them.
+private func checkoutFields(
+  merchantID: String, tradeNo: String, itemName: String, encryptType: String
+) -> [(name: String, value: String)] {
+  [
+    (name: "MerchantID", value: merchantID),
+    (name: "MerchantTradeNo", value: tradeNo),
+    (name: "MerchantTradeDate", value: taipeiNow()),
+    (name: "PaymentType", value: "aio"),
+    (name: "TotalAmount", value: "1000"),
+    (name: "TradeDesc", value: "swift-ecpay stage test (a+b) ~ 50%!"),
+    (name: "ItemName", value: itemName),
+    (name: "ReturnURL", value: "https://example.com/ecpay/return?a=1&b=2"),
+    (name: "ChoosePayment", value: "ALL"),
+    (name: "EncryptType", value: encryptType),
+  ]
+}
+
+private let formContentType = "application/x-www-form-urlencoded"
 
 /// The `RtnCode` of an `Issue` whose RelateNumber an invoice has already.
 private let relateNumberUsed: Int64 = 5_070_357
@@ -319,26 +339,16 @@ private let relateNumberUsed: Int64 = 5_070_357
   ) async throws {
     let client = try stagePaymentClients.get()[merchant]
     let tradeNo = uniqueNumber("SC")
-    let fields: [(name: String, value: String)] = [
-      (name: "MerchantID", value: client.merchantID),
-      (name: "MerchantTradeNo", value: tradeNo),
-      (name: "MerchantTradeDate", value: taipeiNow()),
-      (name: "PaymentType", value: "aio"),
-      (name: "TotalAmount", value: "1000"),
-      (name: "TradeDesc", value: "swift-ecpay stage test (a+b) ~ 50%!"),
-      (name: "ItemName", value: "測試商品 A*1 (紅)~_-.!#第二項 B&C=2 'd'"),
-      (name: "ReturnURL", value: "https://example.com/ecpay/return?a=1&b=2"),
-      (name: "ChoosePayment", value: "ALL"),
-      (name: "EncryptType", value: encryptType),
-    ]
+    let fields = checkoutFields(
+      merchantID: client.merchantID, tradeNo: tradeNo,
+      itemName: "測試商品 A*1 (紅)~_-.!#第二項 B&C=2 'd'", encryptType: encryptType)
     let mac = try client.checkMacValue(fields)
     #expect(mac.count == (encryptType == "0" ? 32 : 64))
-    let form = "application/x-www-form-urlencoded"
     let label = "\(client.merchantID) EncryptType \(encryptType)"
 
     let changed = (mac.hasPrefix("A") ? "B" : "A") + mac.dropFirst()
     let refused = try await stagePost(
-      formEncoded(fields + [(name: "CheckMacValue", value: changed)]), contentType: form,
+      formEncoded(fields + [(name: "CheckMacValue", value: changed)]), contentType: formContentType,
       to: try client.checkoutURL())
     let failure = String(decoding: refused.body, as: UTF8.self)
     #expect(refused.status == 200)
@@ -347,7 +357,7 @@ private let relateNumberUsed: Int64 = 5_070_357
     #expect(!failure.contains(tradeNo))
 
     let accepted = try await stagePost(
-      formEncoded(fields + [(name: "CheckMacValue", value: mac)]), contentType: form,
+      formEncoded(fields + [(name: "CheckMacValue", value: mac)]), contentType: formContentType,
       to: try client.checkoutURL())
     let page = String(decoding: accepted.body, as: UTF8.self)
     #expect(accepted.status == 200)
@@ -357,6 +367,35 @@ private let relateNumberUsed: Int64 = 5_070_357
     #expect(page.contains(tradeNo))
     #expect(page.contains("測試商品 A*1 (紅)~_-.!"))
     #expect(page.contains("第二項 B&amp;C=2 &#39;d&#39;"))
+  }
+
+  @Test(arguments: [
+    ("A%41 B+C 50% x1 B&C=2#玫瑰", "A%41 B+C 50% x1 B C 2#玫瑰"), ("A%2BB 玫瑰", "A%2BB 玫瑰"),
+    ("Phone case", "Phone case"),
+  ])
+  func stageAnswersAboutANewTradeWithNothingInItsItemNameDecodedAndTheReplyVerifies(
+    _ sent: String, _ answered: String
+  ) async throws {
+    let client = try stagePaymentClients.get()[0]
+    let tradeNo = uniqueNumber("SQ")
+    var fields = checkoutFields(
+      merchantID: client.merchantID, tradeNo: tradeNo, itemName: sent, encryptType: "1")
+    fields.append((name: "CustomField1", value: "a+b%41 %2B"))
+    fields.append((name: "CheckMacValue", value: try client.checkMacValue(fields)))
+    let made = try await stagePost(
+      formEncoded(fields), contentType: formContentType, to: try client.checkoutURL())
+    let page = String(decoding: made.body, as: UTF8.self)
+    #expect(made.status == 200)
+    try #require(page.contains(tradeNo), "stage made no trade: \(visibleText(page))")
+
+    let trade = try await stage { () async throws(EcpayError) in
+      try await client.queryTradeInfo(merchantTradeNo: tradeNo, now: Date())
+    }
+    #expect(trade.field("ItemName") == answered)
+    #expect(trade.customField1 == "a bA +")
+    #expect(trade.merchantTradeNo == tradeNo)
+    #expect(trade.tradeAmt == "1000")
+    #expect(trade.tradeStatus == "0")
   }
 }
 
