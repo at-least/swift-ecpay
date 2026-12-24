@@ -67,7 +67,7 @@ import Testing
         try await client.queryTradeInfo(
           merchantTradeNo: String(repeating: "測", count: 21), now: fixedNow)
       }
-      // sent, the signature of each would be one that ECPay never gave: of a callback that says the trade A1 is paid
+      // sent, the first would be signed as a callback is that says that the trade A1 is paid
       for tradeNo in ["A1&RtnCode=1", "A1&", "A1=1"] {
         await #expect(
           throws: EcpayError.validation(

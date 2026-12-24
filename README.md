@@ -15,8 +15,9 @@ All-in-One payment (全方位金流), `EcpayPaymentClient` with `EcpayPaymentKey
 - `EcpayPaymentClient.checkoutURL`: the `AioCheckOut/V5` URL a browser POSTs the checkout form to.
 - `EcpayPaymentClient.checkMacValue(_:)`: the `CheckMacValue` of the form's fields, SHA-256 or MD5 as their `EncryptType`
   says. ECPay's stage cashier accepts both. It signs the fields as they are. A form with no `MerchantID`, or with another
-  merchant's, is refused, and so is one with a `CustomField1` to `CustomField4` for which `verifiedCallback(_:)` would
-  refuse the callback once the buyer had paid.
+  merchant's, is refused. So is one with a text of which ECPay makes no trade, or one that `queryTradeInfo` could not read
+  the answer about once the buyer had paid: an `&` in a `CustomField1` to `CustomField4`, as it is or escaped (`%26`), an
+  escaped `<` (`%3C`) there, and anything but the letters A to Z and a to z, digits and `/` in the `StoreID`.
 - `EcpayPaymentClient.verifiedCallback(_:)`: the fields of a payment callback (`ReturnURL`, `OrderResultURL`), once their
   `CheckMacValue` is right, always with SHA-256, and no name comes twice. What it returns is the only thing to read of a
   callback: the body that was given may hold a field that is not signed. ECPay signs the fields joined with `&` and `=`,
@@ -25,13 +26,15 @@ All-in-One payment (全方位金流), `EcpayPaymentClient` with `EcpayPaymentKey
   callback that may be such a cut is refused: one with `&` or `=` in a name, with a name of ECPay's in other letter case,
   with a value that holds `&`, a name of ECPay's and `=`, as `&TradeAmt=`, with any `&` in a field of ECPay's but
   `CustomField1` to `CustomField4` and `RtnMsg`, or with a `TotalAmount`, which every checkout form has and no callback.
-  A callback whose `CustomField` has such a text by your own form is refused too, which is why `checkMacValue(_:)` signs
-  no such form. A callback that passes is still no proof of a payment: the example below asks ECPay about the trade before
-  it marks the order paid.
+  No form of yours has such a text in a `CustomField`, as `checkMacValue(_:)` signs none with an `&` there. A callback
+  that passes is still no proof of a payment: the example below asks ECPay about the trade before it marks the order
+  paid.
 - `EcpayPaymentClient.queryTradeInfo(merchantTradeNo:now:)`: `QueryTradeInfo/V5`. A trade number with an `&` or an `=` in
   it is refused before anything is sent, as what it signs could be cut into a callback. The reply's `CheckMacValue` is
   verified and a reply that names another trade, or none, is refused; every other field of it is returned in `fields`,
-  and most have a property of their own too: `ItemName` is one that `fields` alone has.
+  and most have a property of their own too: `ItemName` is one that `fields` alone has. Compare neither an `ItemName` nor
+  a `CustomField` with what the checkout form sent: ECPay answers an `ItemName` with a space for each `&` and `=`, and a
+  `CustomField` with a space for its `+` and an `A` for its `%41`.
 
 B2C e-invoice (B2C 電子發票, revision 3.0.0), `EcpayInvoiceClient` with `EcpayInvoiceKeys`, each request and reply AES-CBC
 encrypted as ECPay specifies:
@@ -312,9 +315,10 @@ The unit tests never contact ECPay: their requests go to a server the test start
 The stage tests (`Tests/EcpayStageTests`) do call ECPay, and only its stage hosts, as those published merchants:
 they issue, read back and void an invoice, have ECPay refuse what it should, query an unknown trade and new, unpaid
 ones and check the signature of ECPay's replies, and POST a signed checkout form to see ECPay's payment page, and the
-same form with one character of its `CheckMacValue` changed to see ECPay refuse it. A run sends about forty requests
-and voids each invoice it issued; an error names one it could not void by its number, or by its RelateNumber where no
-answer told the number.
+same form with one character of its `CheckMacValue` changed to see ECPay refuse it. They also POST forms with texts that
+`checkMacValue(_:)` refuses, to see that ECPay makes no trade of them or answers about it unreadably. A run sends about
+fifty requests and voids each invoice it issued; an error names one it could not void by its number, or by its
+RelateNumber where no answer told the number.
 
 ## Development
 

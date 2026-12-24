@@ -233,7 +233,7 @@ public enum EcpayError: Error, Equatable, Sendable, CustomStringConvertible {
     case .callbackNotSigned(let merchantID, let hasCheckMacValue):
       "ecpay callback: \(hasCheckMacValue ? "the CheckMacValue is not the one of its fields under the payment keys" : "there is no CheckMacValue"): record nothing; it is forged, or, if ECPay sent it, check that the payment HashKey and HashIV are those of merchant \(merchantID)"
     case .callbackFieldAmbiguous(let name, let reason):
-      "ecpay callback: the CheckMacValue is right for these fields and for others, by the field \(bodyExcerpt(name)): \(reason). ECPay signs the fields joined with & and = and escapes neither, so that they may have been cut anew: record nothing, ask ECPay about the trade with queryTradeInfo, and give no CustomField such a text"
+      "ecpay callback: the CheckMacValue is right for these fields and for others, by the field \(bodyExcerpt(name)): \(reason). ECPay signs the fields joined with & and = and escapes neither, so that they may have been cut anew: record nothing, ask ECPay about the trade with queryTradeInfo, and sign checkout forms with EcpayPaymentClient.checkMacValue(_:), which lets no CustomField have such a text"
     case .unsupportedEncryptType(let n):
       "ecpay: the EncryptType of the form to sign is \(bodyExcerpt(n)): make it 1 for SHA-256 or 0 for MD5"
     case .dataUnreadable(let call, _):

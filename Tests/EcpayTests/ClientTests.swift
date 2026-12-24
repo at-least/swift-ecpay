@@ -395,7 +395,7 @@ import Testing
     ),
     (
       .callbackFieldAmbiguous(name: "a\n", reason: "r"),
-      #"ecpay callback: the CheckMacValue is right for these fields and for others, by the field "a\n": r. ECPay signs the fields joined with & and = and escapes neither, so that they may have been cut anew: record nothing, ask ECPay about the trade with queryTradeInfo, and give no CustomField such a text"#,
+      #"ecpay callback: the CheckMacValue is right for these fields and for others, by the field "a\n": r. ECPay signs the fields joined with & and = and escapes neither, so that they may have been cut anew: record nothing, ask ECPay about the trade with queryTradeInfo, and sign checkout forms with EcpayPaymentClient.checkMacValue(_:), which lets no CustomField have such a text"#,
       .notSent
     ),
     (

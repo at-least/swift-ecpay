@@ -8,7 +8,7 @@ import Testing
 // and nowhere else. This file holds every client, key and merchant of the target;
 // `theStageTestsReachOnlyTheStageHostsAsThePublishedMerchants`, in the unit tests, holds that.
 
-/// What one request to stage may take: the forty or so of a run then end inside the gate's bound for the step
+/// What one request to stage may take: the fifty or so of a run then end inside the gate's bound for the step
 /// even when every one of them waits it out.
 let stageRequestBound = Duration.seconds(15)
 

@@ -36,6 +36,29 @@ func phpURLEncode(_ text: String) -> String {
   }
 }
 
+/// The first escape in `text` that .NET's `HttpUtility.UrlDecode` reads as one of `characters`: `%XX`, or `%uXXXX` with a
+/// lowercase `u`. nil where there is none.
+func firstDotNetEscape(
+  in text: String, of characters: [Unicode.Scalar]
+) -> (escape: String, character: Unicode.Scalar)? {
+  let bytes = Array(text.utf8)
+  for percent in bytes.indices where bytes[percent] == UInt8(ascii: "%") {
+    let isLong = bytes[(percent + 1)...].first == UInt8(ascii: "u")
+    let digitCount = isLong ? 4 : 2
+    let digits = bytes[(percent + (isLong ? 2 : 1))...].prefix(digitCount)
+    let nibbles = digits.compactMap(unhexNibble)
+    guard nibbles.count == digitCount else { continue }
+    let code = nibbles.reduce(UInt32(0)) { $0 << 4 | UInt32($1) }
+    if let character = characters.first(where: { $0.value == code }) {
+      return (
+        escape: String(decoding: bytes[percent..<digits.endIndex], as: UTF8.self),
+        character: character
+      )
+    }
+  }
+  return nil
+}
+
 enum QueryUnescapeError: Error, Equatable {
   case invalidEscape
   case invalidUTF8
@@ -86,7 +109,7 @@ private func percentEncode(
   return String(decoding: out, as: UTF8.self)
 }
 
-private func isAlphaNum(_ byte: UInt8) -> Bool {
+func isAlphaNum(_ byte: UInt8) -> Bool {
   (byte >= UInt8(ascii: "a") && byte <= UInt8(ascii: "z"))
     || (byte >= UInt8(ascii: "A") && byte <= UInt8(ascii: "Z"))
     || (byte >= UInt8(ascii: "0") && byte <= UInt8(ascii: "9"))

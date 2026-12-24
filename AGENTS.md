@@ -74,7 +74,7 @@ form body's order.
   we encrypted, the code and message it refuses with). A fact stage showed that differs from ECPay's documents is
   written where the code relies on it. `StageCleanUpTests` alone sends nothing: it tests from values what
   becomes of an invoice after a failure.
-- A run sends about forty requests, one after another. Every invoice a test issues it voids, also when the test
+- A run sends about fifty requests, one after another. Every invoice a test issues it voids, also when the test
   fails; a new test keeps both, and issues with `withStageInvoice`, or with `issueOnStage` where ECPay is to refuse:
   `besides` is then the invoice the RelateNumber has already, or nil where it has none. Where an invoice may stand all
   the same, `StageInvoiceMayStand` is thrown: it names the RelateNumber, and the invoice where an answer told its

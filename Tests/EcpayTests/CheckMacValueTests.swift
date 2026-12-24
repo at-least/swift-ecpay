@@ -140,13 +140,15 @@ private let unsigned = EcpayError.callbackNotSigned(
     }
   }
 
-  // ecpay-rs tests/python_conformance.rs: differential_corpus_matches_the_official_sdk.
+  // ecpay-rs tests/python_conformance.rs: differential_corpus_matches_the_official_sdk. The keys sign it and no client, as
+  // its random texts stand in a CustomField and a StoreID too, where a client refuses some of them.
   @Test func checkMacValueMatchesThePythonSDKOn150RandomParameterSetsAndDiffersOnATilde() throws {
-    let client = try sampleClient()
+    let keys = try samplePaymentKeys()
     var plain = 0
     var tilde = 0
     for vector in pythonSDKDifferentialVectors {
-      let got = try client.checkMacValue(asSampleMerchant(vector.params))
+      let params = asSampleMerchant(vector.params)
+      let got = keys.checkMacValue(params, encryptType: try parseEncryptType(from: params))
       if let dotNetEscaped = vector.dotNetEscaped {
         tilde += 1
         #expect(got == dotNetEscaped, "\(vector.name)")
@@ -644,26 +646,62 @@ private let unsigned = EcpayError.callbackNotSigned(
     #expect(try refusalOnceSigned([("ItemName", "a & b")]) == nil)
   }
 
-  @Test func aFormWhoseCustomFieldWouldHaveItsCallbackRefusedIsNotSigned() throws {
+  private let formToSign = [
+    ("MerchantID", "2000132"), ("MerchantTradeNo", "A1"), ("TotalAmount", "300"),
+  ]
+
+  // `stageMakesNoTradeOfAFormThatIsNotSignedOrOneItsAnswerCannotBeReadAbout` holds what ECPay's stage does with such forms.
+  @Test(arguments: ["CustomField1", "CustomField2", "CustomField3", "CustomField4"])
+  func aFormWithACustomFieldThatECPayCouldNotAnswerAboutIsNotSigned(_ name: String) throws {
     let client = try paymentClient("http://127.0.0.1:1")
-    let form = [("MerchantID", "2000132"), ("MerchantTradeNo", "A1"), ("TotalAmount", "300")]
-    for name in ["CustomField1", "CustomField2", "CustomField3", "CustomField4"] {
-      for (value, hidden) in [
-        ("x&TradeAmt=1", "TradeAmt"), ("x&rtncode=1", "RtnCode"), ("&TOTALAMOUNT=", "TotalAmount"),
-      ] {
-        #expect(
-          throws: EcpayError.validation(
-            call: nil,
-            "ECPay sends the \(name) of the form to sign back in its callback, which verifiedCallback(_:) would refuse: its value has &\(hidden)= in it, as the start of another field. Take that out of the \(name), in whatever letter case it stands there"
-          ), "\(value)"
-        ) { try client.checkMacValue(named(form + [(name, value)])) }
-      }
+    for value in ["a & b", "&", "x&TradeAmt=1", "x&CustomField1a=y", "x&amp;y", "%26&"] {
+      #expect(
+        throws: EcpayError.validation(
+          call: nil,
+          "the \(name) of the form to sign has an & in it, so that ECPay's answer about the trade could not be read afterwards: ECPay writes the & there as it is, where it cannot be told from the one between two fields. Take the & out of the \(name)"
+        ), "\(value)"
+      ) { try client.checkMacValue(named(formToSign + [(name, value)])) }
     }
-    // Python's hashlib.sha256 over the documented preimage, under the payment keys of 2000132.
+    for (value, escape, character) in [
+      ("x%26y", "%26", "&"), ("%26", "%26", "&"), ("x%26amp;y", "%26", "&"), ("%%26", "%26", "&"),
+      ("%2%26", "%26", "&"), ("x%u0026", "%u0026", "&"), ("x%3Cy", "%3C", "<"),
+      ("%3c", "%3c", "<"), ("%u003cb", "%u003c", "<"), ("%41%3C%26", "%3C", "<"),
+    ] {
+      #expect(
+        throws: EcpayError.validation(
+          call: nil,
+          "the \(name) of the form to sign has \(escape) in it, which ECPay decodes to \(character): ECPay may make no trade of such a form, or its answer about the trade could not be read afterwards. Take the \(escape) out of the \(name)"
+        ), "\(value)"
+      ) { try client.checkMacValue(named(formToSign + [(name, value)])) }
+    }
+  }
+
+  @Test func aFormWithAStoreIDThatECPayMakesNoTradeOfIsNotSigned() throws {
+    let client = try paymentClient("http://127.0.0.1:1")
+    for value in ["x&y", "x%26y", "x=y", "x+y", "x%", "x-y", "x y", "測", "\u{E9}", "\u{FF11}"] {
+      #expect(
+        throws: EcpayError.validation(
+          call: nil,
+          "the StoreID of the form to sign is \"\(value)\", and ECPay makes no trade of a form whose StoreID has any other character than A to Z, a to z, 0 to 9 and /: write it with letters and digits"
+        ), "\(value)"
+      ) { try client.checkMacValue(named(formToSign + [("StoreID", value)])) }
+    }
+  }
+
+  // Each value is Python's hashlib.sha256 over the documented preimage, under the payment keys of 2000132.
+  @Test func aFormWhoseTextsComeBackAsOtherTextsIsSignedAsItIs() throws {
+    let client = try paymentClient("http://127.0.0.1:1")
     #expect(
       try client.checkMacValue(
-        named(form + [("CustomField1", "a & b"), ("Remark", "x&TradeAmt=1")]))
-        == "BC0A8E3C016B6C269D68C624057EEEE925C537A9D208A8D6E9376B5D2E6E699B")
+        named(
+          formToSign + [
+            ("CustomField1", "x=y+z"), ("CustomField2", "x%2526y%2%36"),
+            ("CustomField3", "<%U0026 %u26 %41"), ("CustomField4", "a%2Bb%"), ("StoreID", "Ab/01"),
+            ("Remark", "x&TradeAmt=1 %26"),
+          ])) == "CFCCAAF583A9E125176D1C6D9D9AF78ED729CD849A772429DC4939E794B6727D")
+    #expect(
+      try client.checkMacValue(named(formToSign + [("CustomField1", ""), ("StoreID", "")]))
+        == "3127318A6A29237B3DE1C7FB4E6ECD83CF8260A8CDEBFE18BE7D6130F96956A7")
   }
 
   // What README's example says of two trade numbers that differ by letter case alone.

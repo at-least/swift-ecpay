@@ -44,10 +44,14 @@ public struct EcpayPaymentClient: Sendable, CustomStringConvertible, CustomDebug
 
   /// The `CheckMacValue` of a payment request's `params`, signed as they are with the payment keys. `EncryptType` among
   /// them chooses the hash: `1`, or none, is SHA-256, `0` MD5, and any other is refused. So is a form whose `MerchantID`
-  /// is missing or is not the client's own: it would be sent with a signature ECPay refuses. And so is a form with a
-  /// `CustomField1` to `CustomField4` for which `verifiedCallback(_:)` would refuse the callback, once the buyer had paid.
+  /// is missing or is not the client's own: it would be sent with a signature ECPay refuses.
   ///
-  /// Put no `&` in a `CustomField` of a checkout form: `queryTradeInfo` cannot read what ECPay answers about its trade.
+  /// And so is a checkout form with one of these texts, of which ECPay makes no trade, or one that `queryTradeInfo` could
+  /// not read the answer about once the buyer had paid: an `&` in one of `CustomField1` to `CustomField4`, as it is or
+  /// escaped (`%26`), an escaped `<` (`%3C`) there, and anything but the letters A to Z and a to z, digits and `/` in the
+  /// `StoreID`. A `CustomField` with any other text is signed, though ECPay may give it back as another (see
+  /// `EcpayQueryTradeInfoOutput.fields`), and makes no trade of a few, as U+0000 and `]]%3E`: the buyer is then shown
+  /// ECPay's error and pays nothing.
   public func checkMacValue(_ params: [(name: String, value: String)]) throws(EcpayError) -> String
   {
     let merchants = params.filter { sameBytes($0.name, "MerchantID") }.map(\.value)
@@ -62,13 +66,8 @@ public struct EcpayPaymentClient: Sendable, CustomStringConvertible, CustomDebug
         "the MerchantID of the form to sign is \(bodyExcerpt(other)): make it the client's own, \(merchantID), or sign with a client of that merchant"
       )
     }
-    for (name, value) in params where customFieldNames.contains(where: { sameBytes($0, name) }) {
-      if let reason = ambiguity(name: name, value: value) {
-        throw .validation(
-          call: nil,
-          "ECPay sends the \(name) of the form to sign back in its callback, which verifiedCallback(_:) would refuse: \(reason). Take that out of the \(name), in whatever letter case it stands there"
-        )
-      }
+    for param in params {
+      try checkCheckoutField(name: param.name, value: param.value)
     }
     return keys.checkMacValue(params, encryptType: try parseEncryptType(from: params))
   }
@@ -88,11 +87,11 @@ public struct EcpayPaymentClient: Sendable, CustomStringConvertible, CustomDebug
   /// each with its `CheckMacValue`: a `RtnCode` of 1 can be cut out of a `Remark`. `.callbackFieldAmbiguous` refuses what
   /// such a cut needs: a name with `&` or `=` in it, a name that is ECPay's but for its letter case, a value with `&`, one
   /// of ECPay's names and `=` in it, and `TotalAmount`, which every checkout form has and no callback, as a name and in a
-  /// value. A `CustomField` that your own form gave such a text is refused with them. Any other `&` passes in the
-  /// `CustomField`s, in `RtnMsg` and in a field whose name is not ECPay's, and is refused in every other: `SimulatePaid`
-  /// is `1`, and never `1&staed=0`. ECPay's names are those of a payment's callback and of the callbacks of its payment
-  /// information. One that is not among them, as those that `NeedExtraPaidInfo` adds, may be missing or made up though the
-  /// callback verifies.
+  /// value. Any other `&` passes in the `CustomField`s, in `RtnMsg` and in a
+  /// field whose name is not ECPay's, and is refused in every other: `SimulatePaid` is `1`, and never `1&staed=0`. A form
+  /// that `checkMacValue(_:)` signed has no `&` in a `CustomField`. ECPay's names are those of a payment's callback and of
+  /// the callbacks of its payment information. One that is not among them, as those that `NeedExtraPaidInfo` adds, may be
+  /// missing or made up though the callback verifies.
   ///
   /// The letter case of a value is not signed: `Order1` may have been sent as `ORDER1`.
   public func verifiedCallback(
@@ -122,10 +121,10 @@ public struct EcpayPaymentClient: Sendable, CustomStringConvertible, CustomDebug
   /// reply that names another `MerchantTradeNo`, or none, throws `.replyForAnotherTrade`. A `merchantTradeNo` that is
   /// empty, longer than 20 characters or has an `&` or an `=` in it is refused before anything is sent.
   ///
-  /// A trade whose checkout form had an `&` in a `CustomField` cannot be read: stage answers with that `&` as it is, which
-  /// cannot be told from the one between two fields. The call then throws `.replyNotSigned` however often it is made, or,
-  /// where what follows the `&` reads as a field in its place, gives the `CustomField` cut there, and what follows is then
-  /// in `fields` as if ECPay had sent it.
+  /// A trade whose checkout form had an `&` in a `CustomField` cannot be read, and `checkMacValue(_:)` signs no such form:
+  /// stage answers with that `&` as it is, which cannot be told from the one between two fields. The call then throws
+  /// `.replyNotSigned` however often it is made, or, where what follows the `&` reads as a field in its place, gives the
+  /// `CustomField` cut there, and what follows is then in `fields` as if ECPay had sent it.
   public func queryTradeInfo(
     merchantTradeNo: String, now: Date
   ) async throws(EcpayError) -> EcpayQueryTradeInfoOutput {
@@ -192,6 +191,42 @@ private let signedFieldNameOfLowercase = Dictionary(
 
 /// The fields of a checkout form that its callback has too, with the text that the shop gave them.
 private let customFieldNames = ["CustomField1", "CustomField2", "CustomField3", "CustomField4"]
+
+/// Refuses the `value` of a checkout form's field `name` that somebody may write by chance, and that ECPay's stage, on
+/// 2026-12-24, made no trade of, or one that its answer to QueryTradeInfo could not be read about.
+///
+/// Stage decodes a `CustomField` once more than the form's body was, as .NET's `HttpUtility.UrlDecode` does, and answers
+/// with nothing in it escaped. Of an `&` that was escaped it makes no trade (10300027), or, where it starts an entity as in
+/// `%26amp;`, answers with an `&` again; of an escaped `<` it makes none. `%26lt;` comes back readable, as `<`, and is
+/// refused all the same, as every escaped `&` is, so that no list of entities is kept here. A `<` as it is, an `=`, a `+`
+/// and a `%` before anything else are read. Stage makes no trade either of U+0000, U+0001, U+FFFE, `%uFFFE`, `%uFFFF` and
+/// `]]%3E`, which are signed all the same: the buyer is shown ECPay's error and pays nothing.
+///
+/// Of a `StoreID`, which ECPay's document gives letters and digits, stage takes a `/` too, and makes no trade with any other
+/// character (10100401).
+private func checkCheckoutField(name: String, value: String) throws(EcpayError) {
+  if sameBytes(name, "StoreID") {
+    guard value.utf8.allSatisfy({ isAlphaNum($0) || $0 == UInt8(ascii: "/") }) else {
+      throw .validation(
+        call: nil,
+        "the StoreID of the form to sign is \(bodyExcerpt(value)), and ECPay makes no trade of a form whose StoreID has any other character than A to Z, a to z, 0 to 9 and /: write it with letters and digits"
+      )
+    }
+  }
+  guard customFieldNames.contains(where: { sameBytes($0, name) }) else { return }
+  if value.utf8.contains(UInt8(ascii: "&")) {
+    throw .validation(
+      call: nil,
+      "the \(name) of the form to sign has an & in it, so that ECPay's answer about the trade could not be read afterwards: ECPay writes the & there as it is, where it cannot be told from the one between two fields. Take the & out of the \(name)"
+    )
+  }
+  if let (escape, character) = firstDotNetEscape(in: value, of: ["&", "<"]) {
+    throw .validation(
+      call: nil,
+      "the \(name) of the form to sign has \(escape) in it, which ECPay decodes to \(character): ECPay may make no trade of such a form, or its answer about the trade could not be read afterwards. Take the \(escape) out of the \(name)"
+    )
+  }
+}
 
 /// The fields of a callback whose value is free text: the shop's own, and ECPay's message. No other of
 /// `callbackFieldNames` has a value with an & in it.

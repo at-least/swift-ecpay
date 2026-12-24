@@ -48,7 +48,7 @@ private let formContentType = "application/x-www-form-urlencoded"
 /// The `RtnCode` of an `Issue` whose RelateNumber an invoice has already.
 private let relateNumberUsed: Int64 = 5_070_357
 
-/// About forty requests a run, one after another, with those of StageCertificateTests.
+/// About fifty requests a run, one after another, with those of StageCertificateTests.
 @Suite(.serialized) struct StageTests {
   @Test func stageIssuesAnInvoiceReturnsItsTextAndNumbersUnchangedAndVoidsItOnce() async throws {
     let client = try stageInvoiceClient.get()
@@ -392,6 +392,87 @@ private let relateNumberUsed: Int64 = 5_070_357
     #expect(trade.merchantTradeNo == tradeNo)
     #expect(trade.tradeAmt == "1000")
     #expect(trade.tradeStatus == "0")
+  }
+
+  /// Texts that `checkMacValue(_:)` signs, each with what stage answers of it.
+  private static let signed: [(name: String, sent: String, answered: String)] = [
+    ("CustomField1", "x=y+z%", "x=y z%"), ("CustomField2", "x%2526y", "x%26y"),
+    ("CustomField3", "x<y", "x<y"), ("CustomField4", "x%2By%41", "x+yA"),
+    ("StoreID", "Ab/01", "Ab/01"),
+  ]
+
+  /// A checkout form with the texts of `signed`, but `changed` in the place of its own, and no CheckMacValue.
+  private func formOfSignedTexts(
+    client: EcpayPaymentClient, tradeNo: String, changed: (name: String, value: String)?
+  ) -> [(name: String, value: String)] {
+    checkoutFields(
+      merchantID: client.merchantID, tradeNo: tradeNo, itemName: "Phone case", encryptType: "1")
+      + Self.signed.map { own in
+        if let changed, changed.name == own.name {
+          changed
+        } else {
+          (name: own.name, value: own.sent)
+        }
+      }
+  }
+
+  /// The page that stage answers `form` with, signed by the keys, which refuse no form as `checkMacValue(_:)` does.
+  private func checkoutPage(
+    client: EcpayPaymentClient, form: [(name: String, value: String)]
+  ) async throws -> String {
+    let mac = client.keys.checkMacValue(form, encryptType: .sha256)
+    let answer = try await stagePost(
+      formEncoded(form + [(name: "CheckMacValue", value: mac)]), contentType: formContentType,
+      to: client.checkoutURL)
+    let page = String(decoding: answer.body, as: UTF8.self)
+    try #require(answer.status == 200, "\(visibleText(page))")
+    return page
+  }
+
+  @Test func stageAnswersReadablyAboutATradeWithEachKindOfTextThatIsSigned() async throws {
+    let client = try stagePaymentClients.get()[0]
+    let tradeNo = uniqueNumber("SF")
+    let form = formOfSignedTexts(client: client, tradeNo: tradeNo, changed: nil)
+    _ = try client.checkMacValue(form)
+    let page = try await checkoutPage(client: client, form: form)
+    try #require(page.contains(tradeNo), "stage made no trade: \(visibleText(page))")
+    let trade = try await stage { () async throws(EcpayError) in
+      try await client.queryTradeInfo(merchantTradeNo: tradeNo, now: Date())
+    }
+    for (name, _, answered) in Self.signed {
+      #expect(trade.field(name) == answered, "\(name)")
+    }
+  }
+
+  // Each form differs in one field from the one of the test above. `code` is that of the page that says that no trade was
+  // made, nil where one is made and the answer about it is not read.
+  @Test(arguments: [
+    ("CustomField1", "x&y", nil), ("CustomField2", "x%26y", "10300027"),
+    ("CustomField3", "x%3Cy", "10300027"), ("CustomField4", "x%26amp;y", nil),
+    ("StoreID", "Ab&01", "10100401"), ("StoreID", "Ab-01", "10100401"),
+  ])
+  func stageMakesNoTradeOfAFormThatIsNotSignedOrOneItsAnswerCannotBeReadAbout(
+    _ name: String, _ value: String, _ code: String?
+  ) async throws {
+    let client = try stagePaymentClients.get()[0]
+    let tradeNo = uniqueNumber("SF")
+    let form = formOfSignedTexts(
+      client: client, tradeNo: tradeNo, changed: (name: name, value: value))
+    #expect(throws: EcpayError.self) { try client.checkMacValue(form) }
+    let page = try await checkoutPage(client: client, form: form)
+    #expect(page.contains(tradeNo) == (code == nil), "\(visibleText(page))")
+    if let code {
+      #expect(page.contains(code), "\(visibleText(page))")
+      return
+    }
+    do {
+      let trade = try await stage { () async throws(EcpayError) in
+        try await client.queryTradeInfo(merchantTradeNo: tradeNo, now: Date())
+      }
+      Issue.record("the answer about \(name) \(value) was read: \(trade.field(name) ?? "none")")
+    } catch let error as EcpayError {
+      #expect(error == .replyNotSigned(merchantID: client.merchantID, hasCheckMacValue: true))
+    }
   }
 }
 
