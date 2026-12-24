@@ -327,14 +327,22 @@ import Testing
       .unknown
     ),
     (
-      .unexpectedReply(call: .getIssue, reason: "Items is a string", invoiceNo: nil),
+      .unexpectedReply(call: .getIssue, reason: "Items is a string", invoice: nil),
       "ecpay GetIssue: in the Data of ECPay's answer Items is a string: ECPay's document says otherwise, so tell https://github.com/at-least/swift-ecpay. The call changes nothing at ECPay, and may be made again",
       .unknown
     ),
     (
       .unexpectedReply(
-        call: .issue, reason: "InvoiceDate is a number", invoiceNo: "AB12345678\n"),
-      #"ecpay Issue: in the Data of ECPay's answer, which names invoice "AB12345678\n", InvoiceDate is a number: ECPay's document says otherwise, so tell https://github.com/at-least/swift-ecpay. ECPay may have issued the invoice: look it up with lookUpInvoice(.relateNumber(_:)) before you send again"#,
+        call: .issue, reason: "InvoiceDate is a number",
+        invoice: .theOneTheCallWasAbout(invoiceNo: "AB12345678\n")),
+      #"ecpay Issue: in the Data of ECPay's answer, which names invoice "AB12345678\n", the one the call was about, InvoiceDate is a number: ECPay's document says otherwise, so tell https://github.com/at-least/swift-ecpay. ECPay may have issued the invoice: look it up with lookUpInvoice(.relateNumber(_:)) before you send again"#,
+      .unknown
+    ),
+    (
+      .unexpectedReply(
+        call: .getIssue, reason: "RtnCode is missing",
+        invoice: .notKnownToBeTheOneTheCallWasAbout(invoiceNo: "AB12345678\n")),
+      #"ecpay GetIssue: in the Data of ECPay's answer, which names invoice "AB12345678\n", not known to be the one the call was about, RtnCode is missing: ECPay's document says otherwise, so tell https://github.com/at-least/swift-ecpay. The call changes nothing at ECPay, and may be made again"#,
       .unknown
     ),
     (

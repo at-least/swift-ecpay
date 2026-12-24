@@ -185,7 +185,8 @@ import Testing
     #expect(nulls.iisNumber == "")
     #expect(nulls.items == nil)
 
-    let refusals: [(json: String, reason: String, invoiceNo: String?)] = [
+    let found = EcpayInvoiceNamedInReply.theOneTheCallWasAbout(invoiceNo: "AB12345678")
+    let refusals: [(json: String, reason: String, invoice: EcpayInvoiceNamedInReply?)] = [
       (#"{"rtncode":1}"#, "RtnCode is missing, where a whole number was wanted", nil),
       (#"{"RtnCode":null}"#, "RtnCode is null, where a whole number was wanted", nil),
       (#"{"RtnCode":"1"}"#, "RtnCode is a string, where a whole number was wanted", nil),
@@ -195,16 +196,16 @@ import Testing
       ),
       (
         #"{"RtnCode":1,"IIS_Relate_Number":"o1","IIS_Number":"AB12345678","Items":"x"}"#,
-        "Items is a string, where an array or null was wanted", "AB12345678"
+        "Items is a string, where an array or null was wanted", found
       ),
       (
         #"{"RtnCode":1,"IIS_Relate_Number":"o1","IIS_Number":"AB12345678","Items":[1]}"#,
-        "item 1 of Items is a number, where an object was wanted", "AB12345678"
+        "item 1 of Items is a number, where an object was wanted", found
       ),
       (
         #"{"RtnCode":1,"IIS_Relate_Number":"o1","IIS_Number":"AB12345678","Items":[{},{"ItemPrice":"5"}]}"#,
         "ItemPrice of item 2 of Items is a string, where a finite number or null was wanted",
-        "AB12345678"
+        found
       ),
       (
         #"{"RtnCode":1,"IIS_Relate_Number":"o1","IIS_Number":5}"#,
@@ -213,9 +214,9 @@ import Testing
       ),
       ("[]", "it is an array, where an object was wanted", nil),
     ]
-    for (json, reason, invoiceNo) in refusals {
+    for (json, reason, invoice) in refusals {
       await #expect(
-        throws: EcpayError.unexpectedReply(call: .getIssue, reason: reason, invoiceNo: invoiceNo)
+        throws: EcpayError.unexpectedReply(call: .getIssue, reason: reason, invoice: invoice)
       ) {
         try await lookUpInvoice(parseJSON(json.utf8))
       }
@@ -549,24 +550,97 @@ import Testing
     #expect(
       try await errors(answering: encryptedEnvelope(json: #"{"RtnMsg":"m"}"#))
         == [EcpayCall.issue, .invalid, .getIssue].map {
-          .unexpectedReply(call: $0, reason: missing, invoiceNo: nil)
-        })
-    #expect(
-      try await errors(
-        answering: encryptedEnvelope(
-          json: #"{"InvoiceNo":"AB12345678","IIS_Number":"AB12345678"}"#))
-        == [EcpayCall.issue, .invalid, .getIssue].map {
-          .unexpectedReply(call: $0, reason: missing, invoiceNo: "AB12345678")
+          .unexpectedReply(call: $0, reason: missing, invoice: nil)
         })
     #expect(
       try await errors(answering: encryptedEnvelope(json: #"{"RtnCode":null,"RtnMsg":"m"}"#))
         == [EcpayCall.issue, .invalid, .getIssue].map {
           .unexpectedReply(
-            call: $0, reason: "RtnCode is null, where a whole number was wanted", invoiceNo: nil)
+            call: $0, reason: "RtnCode is null, where a whole number was wanted", invoice: nil)
         })
   }
 
-  @Test func anIssuedInvoicesNumberIsKeptThoughALaterMemberIsOfAnotherKind() async throws {
+  @Test func anInvoiceIsNotKnownToBeTheOneOfTheCallWhereTheRtnCodeCannotBeRead() async throws {
+    // each answer names the invoice of the call by all that the call named it by, and lacks the RtnCode alone
+    for (member, found) in [
+      ("", "missing"), (#""RtnCode":null,"#, "null"), (#""RtnCode":"1","#, "a string"),
+      (#""RtnCode":1.5,"#, "a number that is no whole one"),
+    ] {
+      let ended = try await errors(
+        answering: encryptedEnvelope(
+          json:
+            #"{\#(member)"InvoiceNo":"AB12345678","IIS_Relate_Number":"o1","IIS_Number":"AB12345678"}"#
+        ))
+      #expect(
+        ended
+          == [EcpayCall.issue, .invalid, .getIssue].map {
+            .unexpectedReply(
+              call: $0, reason: "RtnCode is \(found), where a whole number was wanted",
+              invoice: .notKnownToBeTheOneTheCallWasAbout(invoiceNo: "AB12345678"))
+          })
+      #expect(ended.map { $0?.requestOutcome } == [.unknown, .unknown, .unknown])
+    }
+  }
+
+  @Test func aLookUpsErrorSaysWhetherItsInvoiceIsKnownToBeTheOneAskedAbout() throws {
+    let byRelateNumber = EcpayLookUpInvoiceQuery.relateNumber("o1")
+    let byNumber = EcpayLookUpInvoiceQuery.invoice(no: "AB12345678", date: "2024-01-02")
+    let known = EcpayInvoiceNamedInReply.theOneTheCallWasAbout(invoiceNo: "AB12345678")
+    let notKnown = EcpayInvoiceNamedInReply.notKnownToBeTheOneTheCallWasAbout(
+      invoiceNo: "AB12345678")
+    let relateNumberIsANumber =
+      "IIS_Relate_Number is a number, where a string or null was wanted"
+    let itemsIsAString = "Items is a string, where an array or null was wanted"
+    let priceIsAString =
+      "ItemPrice of item 1 of Items is a string, where a finite number or null was wanted"
+    let cases:
+      [(
+        query: EcpayLookUpInvoiceQuery, json: String, reason: String,
+        invoice: EcpayInvoiceNamedInReply
+      )] = [
+        // 2 says that there is no invoice, whatever stands beside it
+        (
+          byRelateNumber,
+          #"{"RtnCode":2,"IIS_Relate_Number":"o1","IIS_Number":"AB12345678","Items":"x"}"#,
+          itemsIsAString, notKnown
+        ),
+        (
+          byNumber,
+          #"{"RtnCode":2,"IIS_Relate_Number":"o1","IIS_Number":"AB12345678","Items":"x"}"#,
+          itemsIsAString, notKnown
+        ),
+        // the RelateNumber says whose invoice it is where the call named it by that, and is a later member where it did not
+        (
+          byRelateNumber, #"{"RtnCode":1,"IIS_Relate_Number":5,"IIS_Number":"AB12345678"}"#,
+          relateNumberIsANumber, notKnown
+        ),
+        (
+          byNumber, #"{"RtnCode":1,"IIS_Relate_Number":5,"IIS_Number":"AB12345678"}"#,
+          relateNumberIsANumber, known
+        ),
+        (
+          byRelateNumber,
+          #"{"RtnCode":1,"IIS_Relate_Number":"O1","IIS_Number":"AB12345678","Items":"x"}"#,
+          itemsIsAString, known
+        ),
+        (
+          byNumber, #"{"RtnCode":1,"IIS_Number":"AB12345678","Items":"x"}"#, itemsIsAString, known
+        ),
+        (
+          byNumber, #"{"RtnCode":1,"IIS_Number":"AB12345678","Items":[{"ItemPrice":"5"}]}"#,
+          priceIsAString, known
+        ),
+      ]
+    for (query, json, reason, invoice) in cases {
+      let want = EcpayError.unexpectedReply(call: .getIssue, reason: reason, invoice: invoice)
+      #expect(want.requestOutcome == .unknown)
+      #expect(throws: want, "\(query) \(json)") {
+        try decodeLookUpInvoiceOutput(parseJSON(json.utf8), askedFor: query)
+      }
+    }
+  }
+
+  @Test func anIssuedInvoiceIsTheOneOfTheCallThoughALaterMemberIsOfAnotherKind() async throws {
     for (member, reason) in [
       (#""InvoiceDate":5"#, "InvoiceDate is a number, where a string or null was wanted"),
       (#""RandomNumber":6866"#, "RandomNumber is a number, where a string or null was wanted"),
@@ -574,7 +648,10 @@ import Testing
       let ended = try await errors(
         answering: encryptedEnvelope(json: #"{\#(member),"RtnCode":1,"InvoiceNo":"AB12345678"}"#))
       #expect(
-        ended.first == .unexpectedReply(call: .issue, reason: reason, invoiceNo: "AB12345678"))
+        ended.first
+          == .unexpectedReply(
+            call: .issue, reason: reason, invoice: .theOneTheCallWasAbout(invoiceNo: "AB12345678")))
+      #expect(ended.first??.requestOutcome == .unknown)
     }
   }
 
@@ -588,8 +665,8 @@ import Testing
       let reason = "InvoiceNo is \(kind), where a string or null was wanted"
       #expect(
         ended.prefix(2) == [
-          .unexpectedReply(call: .issue, reason: reason, invoiceNo: nil),
-          .unexpectedReply(call: .invalid, reason: reason, invoiceNo: nil),
+          .unexpectedReply(call: .issue, reason: reason, invoice: nil),
+          .unexpectedReply(call: .invalid, reason: reason, invoice: nil),
         ])
     }
   }

@@ -67,7 +67,7 @@ HTTP client is its own, not one the caller passes in.
 
 ```swift
 dependencies: [
-  .package(url: "https://github.com/at-least/swift-ecpay.git", .upToNextMinor(from: "0.2.0"))
+  .package(url: "https://github.com/at-least/swift-ecpay.git", .upToNextMinor(from: "0.3.0"))
 ],
 targets: [
   .target(name: "Shop", dependencies: [.product(name: "Ecpay", package: "swift-ecpay")])
@@ -290,10 +290,22 @@ Every failure is an `EcpayError`. A program tells one from another by its case, 
 - `.refused`: ECPay said no, and its code and message say why. A RelateNumber that ECPay has already taken is refused too,
   though its invoice may stand: look it up with `lookUpInvoice(.relateNumber(_:))` before you tell a buyer that there is
   none.
-- `.unknown`: no answer came, or one that does not say what ECPay did; an answer with status 500 is one of these, but for
-  the two named below. After `issueInvoice` and `voidInvoice` ECPay may have issued or voided the invoice: look it up with
-  `lookUpInvoice` before you send again. `queryTradeInfo` and `lookUpInvoice` change nothing at ECPay, and can be made
-  again.
+- `.unknown`: no answer came, or one that cannot be read whole or does not say what ECPay did; an answer with status 500
+  is one of these, but for the two named below. After `issueInvoice` and `voidInvoice` ECPay may have issued or voided the
+  invoice: look it up with `lookUpInvoice` before you send again. `queryTradeInfo` and `lookUpInvoice` change nothing at
+  ECPay, and can be made again.
+
+`EcpayError.unexpectedReply` is an answer that cannot be read whole. Where it names an invoice, the error has the number,
+and says by a value whether that invoice is the one the call was about:
+
+- `.theOneTheCallWasAbout`: ECPay said that the call was done, and what could not be read is another part of its answer.
+  After `issueInvoice` the number is the one ECPay says it issued. After `lookUpInvoice` it is the invoice that was asked
+  about, which may be voided: the error does not say.
+- `.notKnownToBeTheOneTheCallWasAbout`: ECPay's code could not be read, or says that there is no invoice, or what the
+  look-up named the invoice by could not be read. Take no number from it. After `issueInvoice` or `voidInvoice`, look the
+  invoice up; a look-up may be made again, and where it fails the same way, look in ECPay's merchant console.
+
+`requestOutcome` is `.unknown` for both.
 
 An error's `description` names ECPay's call, what was found, what was wanted and the fix. It never holds a key, and text
 ECPay answered with has its control characters escaped and is cut at 512 characters, so one error stays one bounded log

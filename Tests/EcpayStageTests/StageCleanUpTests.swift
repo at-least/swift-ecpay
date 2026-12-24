@@ -101,7 +101,7 @@ import Testing
     .notAnEnvelope(call: .issue, body: "<html>"),
     .transCode(call: .issue, code: 999, message: "m"),
     .dataUnreadable(call: .issue, EcpayUnreadableData(stepForServerLog: .padding)),
-    .unexpectedReply(call: .issue, reason: "RtnCode is missing", invoiceNo: nil),
+    .unexpectedReply(call: .issue, reason: "RtnCode is missing", invoice: nil),
     .issuedWithoutNumber(relateNumber: "SE1"), .cancelled(call: .issue, requestHandedOver: true),
   ]
 

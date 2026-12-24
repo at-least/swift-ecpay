@@ -51,6 +51,10 @@ struct TextComparison: Sendable, CustomTestStringConvertible {
       EcpayError.api(call: .issue, code: 0, message: $0)
         != EcpayError.api(call: .issue, code: 0, message: "1")
     },
+    TextComparison("EcpayInvoiceNamedInReply") {
+      EcpayInvoiceNamedInReply.theOneTheCallWasAbout(invoiceNo: $0)
+        != EcpayInvoiceNamedInReply.theOneTheCallWasAbout(invoiceNo: "1")
+    },
     TextComparison("EcpayIssueInvoiceInput") { text in
       blankIssueInput { $0.customerName = text } != blankIssueInput { $0.customerName = "1" }
     },
@@ -202,6 +206,16 @@ struct TextComparison: Sendable, CustomTestStringConvertible {
       ]) == [])
   }
 
+  @Test func anInvoiceNamedInAReplyIsEqualOnlyToTheSameCaseWithTheSameBytes() {
+    #expect(
+      wronglyCompared([
+        EcpayInvoiceNamedInReply.theOneTheCallWasAbout(invoiceNo: composed),
+        .theOneTheCallWasAbout(invoiceNo: decomposed),
+        .notKnownToBeTheOneTheCallWasAbout(invoiceNo: composed),
+        .notKnownToBeTheOneTheCallWasAbout(invoiceNo: decomposed),
+      ]) == [])
+  }
+
   // Each `!=` is written at the type itself: the standard library also has one for every RawRepresentable type, which
   // compares the raw values as Strings, and only a call as a program writes it shows which of the two is taken.
   @Test func aFlagIsEqualOnlyToTheSameBytes() {
@@ -244,8 +258,15 @@ struct TextComparison: Sendable, CustomTestStringConvertible {
       { .callbackNotSigned(merchantID: $0, hasCheckMacValue: true) },
       { .callbackFieldAmbiguous(name: $0, reason: "") },
       { .callbackFieldAmbiguous(name: "", reason: $0) },
-      { .unexpectedReply(call: .issue, reason: $0, invoiceNo: "") },
-      { .unexpectedReply(call: .issue, reason: "", invoiceNo: $0) },
+      { .unexpectedReply(call: .issue, reason: $0, invoice: nil) },
+      {
+        .unexpectedReply(
+          call: .issue, reason: "", invoice: .theOneTheCallWasAbout(invoiceNo: $0))
+      },
+      {
+        .unexpectedReply(
+          call: .issue, reason: "", invoice: .notKnownToBeTheOneTheCallWasAbout(invoiceNo: $0))
+      },
       { .issuedWithoutNumber(relateNumber: $0) },
       { .cryptoFailure($0) }, { .bodyReadFailed(call: .issue, $0) },
       { .notSent(call: .issue, $0) }, { .noAnswer(call: .issue, $0) },
@@ -271,8 +292,12 @@ struct TextComparison: Sendable, CustomTestStringConvertible {
           .responseTooLarge(call: .invalid, declaredLength: nil),
           .replyNotSigned(merchantID: composed, hasCheckMacValue: false),
           .notAnEnvelope(call: .invalid, body: composed),
-          .unexpectedReply(call: .invalid, reason: composed, invoiceNo: ""),
-          .unexpectedReply(call: .issue, reason: composed, invoiceNo: nil),
+          .unexpectedReply(call: .invalid, reason: composed, invoice: nil),
+          .unexpectedReply(
+            call: .issue, reason: composed, invoice: .theOneTheCallWasAbout(invoiceNo: "")),
+          .unexpectedReply(
+            call: .issue, reason: composed,
+            invoice: .notKnownToBeTheOneTheCallWasAbout(invoiceNo: "")),
           .bodyReadFailed(call: .invalid, composed),
           .notSent(call: .invalid, composed),
           .noAnswer(call: .invalid, composed),

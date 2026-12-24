@@ -37,6 +37,36 @@ public enum EcpayRequestOutcome: Equatable, Sendable {
   case unknown
 }
 
+/// The invoice whose number stands in an answer that cannot be read whole, by whether the answer is known to be about the
+/// invoice of the call. The number is ECPay's text as it came, and never empty.
+public enum EcpayInvoiceNamedInReply: Equatable, Sendable {
+  /// The number is ECPay's word on the invoice of the call: the `RtnCode` was read as 1 and, for a look-up, the
+  /// `RelateNumber` or the number that the call named the invoice by was read too, and is the same, letter case aside. What
+  /// could not be read is another member, wherever it stands in the answer.
+  ///
+  /// Of `issueInvoice` it is the invoice that ECPay says it issued. Its answer names no `RelateNumber`, so that the
+  /// `RtnCode` of 1 and the number are all there is to know it by.
+  ///
+  /// Of `lookUpInvoice` it is the invoice that was found, which may be voided: a voided one is found as any other, and its
+  /// `iisInvalidStatus` is not in the error.
+  ///
+  /// `voidInvoice` never throws it.
+  case theOneTheCallWasAbout(invoiceNo: String)
+  /// It is not known that the number is of the invoice of the call: the `RtnCode` could not be read, or it is the 2 that a
+  /// look-up is answered with where there is no invoice, or what the look-up named the invoice by could not be read. Take
+  /// no number from it.
+  case notKnownToBeTheOneTheCallWasAbout(invoiceNo: String)
+
+  public static func == (a: Self, b: Self) -> Bool {
+    switch (a, b) {
+    case (.theOneTheCallWasAbout(let a), .theOneTheCallWasAbout(let b)),
+      (.notKnownToBeTheOneTheCallWasAbout(let a), .notKnownToBeTheOneTheCallWasAbout(let b)):
+      sameBytes(a, b)
+    case (.theOneTheCallWasAbout, _), (.notKnownToBeTheOneTheCallWasAbout, _): false
+    }
+  }
+}
+
 /// How invoice `Data` could not be read, of which its text, `dump` and a mirror say nothing: they are the same whichever
 /// step failed, so that a program that hands an error to whoever sent the `Data` tells them nothing by it. The time that
 /// the reading took may still tell them: `EcpayInvoiceKeys.decryptData` says what an endpoint does about that.
@@ -86,9 +116,9 @@ public enum EcpayError: Error, Equatable, Sendable, CustomStringConvertible {
   case transCode(call: EcpayCall, code: Int64, message: String)
   case notAnEnvelope(call: EcpayCall, body: String)
   /// The `Data` of an invoice reply is not what ECPay's document says: `reason` names the member, and never its value.
-  /// `invoiceNo` is the number of the invoice that the reply names, nil where its `InvoiceNo`, or `IIS_Number` in
-  /// the reply to a look-up, is missing, empty or no string.
-  case unexpectedReply(call: EcpayCall, reason: String, invoiceNo: String?)
+  /// `invoice` is the invoice that the reply names, and says whether it is known to be the one the call was about; it is
+  /// nil where the reply's `InvoiceNo`, or `IIS_Number` in the reply to a look-up, is missing, empty or no string.
+  case unexpectedReply(call: EcpayCall, reason: String, invoice: EcpayInvoiceNamedInReply?)
   /// ECPay says that it issued the invoice of `relateNumber`, and names no number.
   case issuedWithoutNumber(relateNumber: String)
   /// A QueryTradeInfo reply whose `CheckMacValue` is missing, or is not the one of its fields under the payment keys of
@@ -164,8 +194,12 @@ public enum EcpayError: Error, Equatable, Sendable, CustomStringConvertible {
     case .responseTooLarge(let call, let declared): (call, [declared], ["responseTooLarge"])
     case .transCode(let call, let code, let message): (call, [code], ["transCode", message])
     case .notAnEnvelope(let call, let body): (call, [], ["notAnEnvelope", body])
-    case .unexpectedReply(let call, let reason, let invoiceNo):
-      (call, [invoiceNo == nil ? 0 : 1], ["unexpectedReply", reason, invoiceNo ?? ""])
+    case .unexpectedReply(let call, let reason, nil):
+      (call, [0], ["unexpectedReply", reason, ""])
+    case .unexpectedReply(let call, let reason, .theOneTheCallWasAbout(let invoiceNo)):
+      (call, [1], ["unexpectedReply", reason, invoiceNo])
+    case .unexpectedReply(let call, let reason, .notKnownToBeTheOneTheCallWasAbout(let invoiceNo)):
+      (call, [2], ["unexpectedReply", reason, invoiceNo])
     case .issuedWithoutNumber(let relateNumber):
       (.issue, [], ["issuedWithoutNumber", relateNumber])
     case .replyNotSigned(let merchantID, let hasCheckMacValue):
@@ -218,8 +252,8 @@ public enum EcpayError: Error, Equatable, Sendable, CustomStringConvertible {
       "ecpay \(call.rawValue): ECPay refused the request before it read its Data, with TransCode \(code), and says \(bodyExcerpt(message)): check the invoice HashKey and HashIV, the MerchantID and this machine's clock"
     case .notAnEnvelope(let call, let body):
       "ecpay \(call.rawValue): the answer is no envelope of ECPay's, which is a JSON object with a TransCode, but \(bodyExcerpt(body)): look to what answers at the base URL and to the proxy"
-    case .unexpectedReply(let call, let reason, let invoiceNo):
-      "ecpay \(call.rawValue): in the Data of ECPay's answer\(invoiceNo.map { ", which names invoice \(bodyExcerpt($0))," } ?? "") \(reason): ECPay's document says otherwise, so tell https://github.com/at-least/swift-ecpay"
+    case .unexpectedReply(let call, let reason, let invoice):
+      "ecpay \(call.rawValue): in the Data of ECPay's answer\(invoice.map { ", which names \(textOfNamedInvoice($0))," } ?? "") \(reason): ECPay's document says otherwise, so tell https://github.com/at-least/swift-ecpay"
     case .issuedWithoutNumber(let relateNumber):
       "ecpay Issue: ECPay says that it issued the invoice of RelateNumber \(bodyExcerpt(relateNumber)) and names no InvoiceNo"
     case .replyNotSigned(let merchantID, let hasCheckMacValue):
@@ -253,6 +287,16 @@ public enum EcpayError: Error, Equatable, Sendable, CustomStringConvertible {
     case .cancelled(let call, let requestHandedOver):
       "ecpay \(call.rawValue): the call was cancelled \(requestHandedOver ? "while its request was under way" : "before its request was sent")"
     }
+  }
+}
+
+/// `invoice` as the text of an error writes it: its number, and whether it is known to be the one the call was about.
+private func textOfNamedInvoice(_ invoice: EcpayInvoiceNamedInReply) -> String {
+  switch invoice {
+  case .theOneTheCallWasAbout(let invoiceNo):
+    "invoice \(bodyExcerpt(invoiceNo)), the one the call was about"
+  case .notKnownToBeTheOneTheCallWasAbout(let invoiceNo):
+    "invoice \(bodyExcerpt(invoiceNo)), not known to be the one the call was about"
   }
 }
 

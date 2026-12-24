@@ -647,9 +647,12 @@ private func wireFloatValue(
 private struct ReplyMembers {
   let call: EcpayCall
   let object: JSONValue
-  /// The number of the invoice the answer is about, nil where it names none: every error of a member carries it, so that an
-  /// answer that cannot be read whole does not lose the number of an invoice that stands.
+  /// The number of the invoice that the answer names, nil where it names none.
   let invoiceNo: String?
+  /// Whether the answer is known to be about the invoice of the call. The decoder of `Issue` sets it once it has read the
+  /// `RtnCode` as 1, and that of `GetIssue` once it has also read that what the call named the invoice by is the same. That
+  /// of `Invalid` never does, and says why.
+  var isAboutTheInvoiceOfTheCall: Bool
   /// What stands before a member's name in an error: nothing, or the item it is a member of.
   let owner: String
 
@@ -657,14 +660,17 @@ private struct ReplyMembers {
     let name = call == .getIssue ? "IIS_Number" : "InvoiceNo"
     var invoiceNo: String?
     if case .string(let number)? = value.member(name), !number.isEmpty { invoiceNo = number }
-    try self.init(value, of: call, invoiceNo: invoiceNo, owner: "")
+    try self.init(
+      value, of: call, invoiceNo: invoiceNo, isAboutTheInvoiceOfTheCall: false, owner: "")
   }
 
   private init(
-    _ value: JSONValue, of call: EcpayCall, invoiceNo: String?, owner: String
+    _ value: JSONValue, of call: EcpayCall, invoiceNo: String?, isAboutTheInvoiceOfTheCall: Bool,
+    owner: String
   ) throws(EcpayError) {
     self.call = call
     self.invoiceNo = invoiceNo
+    self.isAboutTheInvoiceOfTheCall = isAboutTheInvoiceOfTheCall
     self.owner = owner
     object = value
     guard case .object = value else {
@@ -672,12 +678,21 @@ private struct ReplyMembers {
     }
   }
 
+  /// The invoice as every error of a member carries it, by what has been read when the error is thrown, so that an answer
+  /// that cannot be read whole does not lose the number of an invoice that stands.
+  private var namedInvoice: EcpayInvoiceNamedInReply? {
+    guard let invoiceNo else { return nil }
+    return isAboutTheInvoiceOfTheCall
+      ? .theOneTheCallWasAbout(invoiceNo: invoiceNo)
+      : .notKnownToBeTheOneTheCallWasAbout(invoiceNo: invoiceNo)
+  }
+
   /// ECPay's `RtnCode`, which every answer has: 1 for done, and any other for refused.
   func rtnCode() throws(EcpayError) -> Int64 {
     guard let member = object.member("RtnCode") else {
       throw .unexpectedReply(
         call: call, reason: "RtnCode is missing, where a whole number was wanted",
-        invoiceNo: invoiceNo)
+        invoice: namedInvoice)
     }
     guard case .number(let number) = member, let code = number.int64 else {
       throw unexpected("RtnCode", is: member, wanted: "a whole number")
@@ -739,7 +754,8 @@ private struct ReplyMembers {
 
   private func item(_ value: JSONValue, position: Int) throws(EcpayError) -> EcpayInvoiceItem {
     let members = try ReplyMembers(
-      value, of: call, invoiceNo: invoiceNo, owner: "item \(position) of Items")
+      value, of: call, invoiceNo: invoiceNo,
+      isAboutTheInvoiceOfTheCall: isAboutTheInvoiceOfTheCall, owner: "item \(position) of Items")
     return EcpayInvoiceItem(
       itemSeq: try members.int64("ItemSeq"),
       itemName: try members.string("ItemName"),
@@ -763,7 +779,7 @@ private struct ReplyMembers {
       }
     let place = owner.isEmpty || name == owner ? name : "\(name) of \(owner)"
     return .unexpectedReply(
-      call: call, reason: "\(place) is \(kind), where \(wanted) was wanted", invoiceNo: invoiceNo)
+      call: call, reason: "\(place) is \(kind), where \(wanted) was wanted", invoice: namedInvoice)
   }
 }
 
@@ -772,11 +788,12 @@ private struct ReplyMembers {
 func decodeIssueInvoiceOutput(
   _ value: JSONValue, relateNumber: String
 ) throws(EcpayError) -> EcpayIssueInvoiceOutput {
-  let members = try ReplyMembers(value, of: .issue)
+  var members = try ReplyMembers(value, of: .issue)
   let rtnCode = try members.rtnCode()
   guard rtnCode == 1 else {
     throw .api(call: .issue, code: rtnCode, message: members.rtnMsg())
   }
+  members.isAboutTheInvoiceOfTheCall = true
   let invoiceNo = try members.string("InvoiceNo")
   guard !invoiceNo.isEmpty else { throw .issuedWithoutNumber(relateNumber: relateNumber) }
   return EcpayIssueInvoiceOutput(
@@ -799,7 +816,8 @@ private func checkReply(
 }
 
 /// `value`, the `Data` that `Invalid` answered about the invoice `asked`. One that names another invoice is refused; one
-/// that names none is about the invoice asked for, as its `RtnCode` of 1 says that this is voided.
+/// that names none is about the invoice asked for, as its `RtnCode` of 1 says that this is voided. Nothing that may be of
+/// another kind is read after its number, so no error is thrown that could say that the number is the invoice's asked for.
 func decodeVoidInvoiceOutput(
   _ value: JSONValue, askedFor asked: String
 ) throws(EcpayError) -> EcpayVoidInvoiceOutput {
@@ -820,7 +838,7 @@ func decodeVoidInvoiceOutput(
 func decodeLookUpInvoiceOutput(
   _ value: JSONValue, askedFor query: EcpayLookUpInvoiceQuery
 ) throws(EcpayError) -> EcpayLookUpInvoiceOutput {
-  let members = try ReplyMembers(value, of: .getIssue)
+  var members = try ReplyMembers(value, of: .getIssue)
   let rtnCode = try members.rtnCode()
   guard rtnCode == 1 || rtnCode == 2 else {
     throw .api(call: .getIssue, code: rtnCode, message: members.rtnMsg())
@@ -836,6 +854,7 @@ func decodeLookUpInvoiceOutput(
         to: .getIssue, isAbout: asked, member: "InvoiceNo",
         answered: try members.string("IIS_Number"))
     }
+    members.isAboutTheInvoiceOfTheCall = true
   }
   return EcpayLookUpInvoiceOutput(
     rtnCode: rtnCode,
