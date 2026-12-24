@@ -119,11 +119,13 @@ public struct EcpayPaymentClient: Sendable, CustomStringConvertible, CustomDebug
   /// Asks ECPay for the state of the trade `merchantTradeNo`, sending `now` as the request's `TimeStamp`. The
   /// reply's `CheckMacValue` is verified with SHA-256 over the fields as received, whatever `EncryptType` the
   /// reply names; a reply that fails it throws `.replyNotSigned` and none of it is returned. A verified
-  /// reply that names another `MerchantTradeNo`, or none, throws `.replyForAnotherTrade`.
+  /// reply that names another `MerchantTradeNo`, or none, throws `.replyForAnotherTrade`. A `merchantTradeNo` that is
+  /// empty, longer than 20 characters or has an `&` or an `=` in it is refused before anything is sent.
   ///
   /// A trade whose checkout form had an `&` in a `CustomField` cannot be read: stage answers with that `&` as it is, which
   /// cannot be told from the one between two fields. The call then throws `.replyNotSigned` however often it is made, or,
-  /// where what follows the `&` reads as a field in its place, gives the `CustomField` cut there.
+  /// where what follows the `&` reads as a field in its place, gives the `CustomField` cut there, and what follows is then
+  /// in `fields` as if ECPay had sent it.
   public func queryTradeInfo(
     merchantTradeNo: String, now: Date
   ) async throws(EcpayError) -> EcpayQueryTradeInfoOutput {
@@ -136,6 +138,15 @@ public struct EcpayPaymentClient: Sendable, CustomStringConvertible, CustomDebug
       throw .validation(
         call: .queryTradeInfo,
         "the MerchantTradeNo is \(merchantTradeNo.unicodeScalars.count) characters long, and ECPay takes 20 at most: give the one the trade was made with"
+      )
+    }
+    // The request is signed as a callback is, so its text would be one: with the trade number `A1&RtnCode=1`, of the trade A1.
+    guard
+      !merchantTradeNo.utf8.contains(where: { $0 == UInt8(ascii: "&") || $0 == UInt8(ascii: "=") })
+    else {
+      throw .validation(
+        call: .queryTradeInfo,
+        "the MerchantTradeNo is \(bodyExcerpt(merchantTradeNo)), and ECPay takes no & and no = in one: give the one the trade was made with"
       )
     }
     var params: [(name: String, value: String)] = [

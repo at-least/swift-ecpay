@@ -28,8 +28,9 @@ All-in-One payment (全方位金流), `EcpayPaymentClient` with `EcpayPaymentKey
   A callback whose `CustomField` has such a text by your own form is refused too, which is why `checkMacValue(_:)` signs
   no such form. A callback that passes is still no proof of a payment: the example below asks ECPay about the trade before
   it marks the order paid.
-- `EcpayPaymentClient.queryTradeInfo(merchantTradeNo:now:)`: `QueryTradeInfo/V5`. The reply's `CheckMacValue` is verified
-  and a reply that names another trade, or none, is refused; every other field of it is returned in `fields`,
+- `EcpayPaymentClient.queryTradeInfo(merchantTradeNo:now:)`: `QueryTradeInfo/V5`. A trade number with an `&` or an `=` in
+  it is refused before anything is sent, as what it signs could be cut into a callback. The reply's `CheckMacValue` is
+  verified and a reply that names another trade, or none, is refused; every other field of it is returned in `fields`,
   and most have a property of their own too: `ItemName` is one that `fields` alone has.
 
 B2C e-invoice (B2C 電子發票, revision 3.0.0), `EcpayInvoiceClient` with `EcpayInvoiceKeys`, each request and reply AES-CBC

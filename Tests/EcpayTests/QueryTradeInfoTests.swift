@@ -67,6 +67,17 @@ import Testing
         try await client.queryTradeInfo(
           merchantTradeNo: String(repeating: "測", count: 21), now: fixedNow)
       }
+      // sent, the signature of each would be one that ECPay never gave: of a callback that says the trade A1 is paid
+      for tradeNo in ["A1&RtnCode=1", "A1&", "A1=1"] {
+        await #expect(
+          throws: EcpayError.validation(
+            call: .queryTradeInfo,
+            "the MerchantTradeNo is \"\(tradeNo)\", and ECPay takes no & and no = in one: give the one the trade was made with"
+          )
+        ) {
+          try await client.queryTradeInfo(merchantTradeNo: tradeNo, now: fixedNow)
+        }
+      }
       #expect(fake.received.count == 1)
       // twenty characters are sent; the fake's reply is about another trade
       let twenty = String(repeating: "測", count: 20)
@@ -223,6 +234,32 @@ import Testing
     #expect(out.customField1 == "x")
     #expect(out.field("CustomField1a") == "y")
     #expect(out.tradeStatus == "1")
+  }
+
+  // The buyer's text is in CustomField1, and ECPay's own TradeStatus is the 0 after it. The CheckMacValue is that of the
+  // reply's text as it stands, as ECPay signs it: Python's hashlib.sha256 over the documented preimage, under 3002607's
+  // payment keys.
+  @Test func aBuyersTextInACustomFieldCannotMakeATradePaid() {
+    #expect(throws: EcpayError.replyNotSigned(merchantID: "3002607", hasCheckMacValue: true)) {
+      try answeredBy3002607(
+        "CustomField1=x&TradeStatus=1&MerchantID=3002607&MerchantTradeNo=order0001&TradeStatus=0&CheckMacValue=466DBCFEE2F2C6FFB9701C83934F5D74CA54D613ED870031E7DB14719328A872",
+        askedFor: "order0001")
+    }
+  }
+
+  @Test func anHTMLPageWithStatus200IsRefusedAsAReplyThatIsNotSigned() async throws {
+    let page =
+      "<!DOCTYPE html><html><head><title>ECPay</title></head><body><a href=\"/?a=1&TradeStatus=1\">系統維護中</a></body></html>"
+    try await withFakeECPay(answering: FakeAnswer(body: page)) { fake in
+      let client = try paymentClient(
+        fake.origin, merchantID: sampleMerchantID, keys: samplePaymentKeys())
+      await #expect(
+        throws: EcpayError.replyNotSigned(merchantID: "3002607", hasCheckMacValue: false)
+      ) {
+        try await client.queryTradeInfo(merchantTradeNo: "order0001", now: fixedNow)
+      }
+      #expect(fake.received.count == 1)
+    }
   }
 
   @Test func aReplyIsSplitAtEachAmpersandAndAtTheFirstEqualsAndNothingInItIsDecoded() {
