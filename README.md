@@ -14,7 +14,8 @@ All-in-One payment (全方位金流), `EcpayPaymentClient` with `EcpayPaymentKey
 
 - `EcpayPaymentClient.checkoutURL`: the `AioCheckOut/V5` URL a browser POSTs the checkout form to.
 - `EcpayPaymentClient.checkMacValue(_:)`: the `CheckMacValue` of the form's fields, SHA-256 or MD5 as their `EncryptType`
-  says. ECPay's stage cashier accepts both. It signs the fields as they are, and no form of another merchant's.
+  says. ECPay's stage cashier accepts both. It signs the fields as they are. A form with no `MerchantID`, or with another
+  merchant's, is refused.
 - `EcpayPaymentClient.verifiedCallback(_:)`: the fields of a payment callback (`ReturnURL`, `OrderResultURL`), once their
   signature is ECPay's, always with SHA-256, and no name comes twice. What it returns is the only thing to read of a
   callback: the body that was given may hold a field ECPay never signed. ECPay signs the fields joined with `&` and `=`,
@@ -31,7 +32,8 @@ encrypted as ECPay specifies:
 
 - `EcpayInvoiceClient.issueInvoice(_:now:)`: `Issue` (開立發票). Its flags (`TaxType`, `Print`, `Donation`, `CarrierType`,
   `ClearanceMark`, `InvType`, `vat`, an item's `ItemTaxType`) are each a type with ECPay's documented values named. What
-  ECPay requires of every invoice has no default.
+  ECPay requires of every invoice has no default, with one exception: it requires a `customerEmail` or a `customerPhone`,
+  either of the two, so both default to empty, and ECPay refuses an invoice with neither.
 - `EcpayInvoiceClient.voidInvoice(_:now:)`: `Invalid` (作廢發票). A reply that names another invoice than the one to be
   voided is refused.
 - `EcpayInvoiceClient.lookUpInvoice(_:now:)`: `GetIssue` (查詢發票), by `RelateNumber` or by the invoice's number and date.
@@ -56,14 +58,15 @@ HTTP client is its own, not one the caller passes in.
 
 ```swift
 dependencies: [
-  .package(url: "https://github.com/at-least/swift-ecpay.git", from: "0.2.0")
+  .package(url: "https://github.com/at-least/swift-ecpay.git", .upToNextMinor(from: "0.2.0"))
 ],
 targets: [
   .target(name: "Shop", dependencies: [.product(name: "Ecpay", package: "swift-ecpay")])
 ]
 ```
 
-It needs Swift 6.4 and macOS 15 or Linux.
+It needs Swift 6.4 and macOS 15 or Linux. While its version is 0.x, a new minor version may change what your code calls:
+`.upToNextMinor` takes only the patches of the one you name.
 
 ## Using it
 
@@ -184,6 +187,10 @@ enum InvoicingError: Error, Equatable {
 /// for a trade whose status is 0. That is one nobody has paid yet, and also one whose bank has not answered ECPay yet, or
 /// whose BNPL application is not decided. By ECPay's document of QueryTradeInfo, ask again ten minutes later for a card
 /// or TWQR; for ATM, CVS, BARCODE and BNPL, wait for the callback.
+///
+/// The trade's number is the invoice's RelateNumber too, and ECPay takes 123abc456 and 123ABC456 as one RelateNumber: give
+/// each trade a number that differs from every other by more than letter case, or the second of two is given the number of
+/// the first's invoice and has none of its own.
 func invoicePaidTrade(clients: EcpayClients, tradeNo: String) async throws -> String? {
   let trade = try await clients.payment.queryTradeInfo(merchantTradeNo: tradeNo, now: Date())
   switch trade.tradeStatus {

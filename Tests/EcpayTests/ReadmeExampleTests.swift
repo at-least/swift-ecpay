@@ -120,6 +120,10 @@ enum InvoicingError: Error, Equatable {
 /// for a trade whose status is 0. That is one nobody has paid yet, and also one whose bank has not answered ECPay yet, or
 /// whose BNPL application is not decided. By ECPay's document of QueryTradeInfo, ask again ten minutes later for a card
 /// or TWQR; for ATM, CVS, BARCODE and BNPL, wait for the callback.
+///
+/// The trade's number is the invoice's RelateNumber too, and ECPay takes 123abc456 and 123ABC456 as one RelateNumber: give
+/// each trade a number that differs from every other by more than letter case, or the second of two is given the number of
+/// the first's invoice and has none of its own.
 func invoicePaidTrade(clients: EcpayClients, tradeNo: String) async throws -> String? {
   let trade = try await clients.payment.queryTradeInfo(merchantTradeNo: tradeNo, now: Date())
   switch trade.tradeStatus {
