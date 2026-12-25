@@ -228,7 +228,8 @@ import Testing
   private func unreadableLookUp(date: String?) -> EcpayError {
     .unexpectedReply(
       call: .getIssue, reason: "IIS_Invalid_Status is missing",
-      invoice: .theOneTheCallWasAbout(invoiceNo: "AB12345679", invoiceDate: date, standing: nil))
+      invoice: .theOneTheCallWasAbout(
+        EcpayPartlyReadInvoice(invoiceNo: "AB12345679", invoiceDate: date, standing: nil)))
   }
 
   @Test func anInvoiceOfALookUpThatCannotBeReadWholeIsVoidedByItsNumberAndDate() async {

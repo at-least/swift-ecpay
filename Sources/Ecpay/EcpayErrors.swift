@@ -40,32 +40,64 @@ public enum EcpayRequestOutcome: Equatable, Sendable {
   case unknown
 }
 
-/// The invoice whose number stands in an answer that cannot be read whole, by whether the answer is known to be about the
-/// invoice of the call. The number and the date are ECPay's texts as they came, and never empty.
+/// What could be read of the invoice of a call in an answer that cannot be read whole, as one value that a program can hand
+/// on. The number and the date are ECPay's texts as they came, and never empty.
+public struct EcpayPartlyReadInvoice: Equatable, Sendable {
+  public var invoiceNo: String
+  /// When the invoice was issued, `yyyy-MM-dd HH:mm:ss` by ECPay's document: the `InvoiceDate` of an answer to
+  /// `issueInvoice`, and the `IIS_Create_Date` of one to `lookUpInvoice`. Its first ten characters are the date that
+  /// `voidInvoice` and a look-up by number take. It is nil where the answer has none, or an empty one, or one that is no
+  /// string.
+  public var invoiceDate: String?
+  /// What the answer to a look-up says of whether the invoice stands. Nil says only that the answer did not say it, and never
+  /// that there is no invoice: one of its two statuses is missing or is none that ECPay's document names. A program then does
+  /// not rely on the invoice: it looks it up again, and where that fails the same way, somebody looks in ECPay's merchant
+  /// console. After `issueInvoice` it is always nil, as that answer has no status.
+  public var standing: EcpayInvoiceStanding?
+
+  public init(invoiceNo: String, invoiceDate: String?, standing: EcpayInvoiceStanding?) {
+    self.invoiceNo = invoiceNo
+    self.invoiceDate = invoiceDate
+    self.standing = standing
+  }
+
+  public static func == (a: Self, b: Self) -> Bool {
+    sameBytes(a.invoiceNo, b.invoiceNo) && sameDate(a.invoiceDate, b.invoiceDate)
+      && a.standing == b.standing
+  }
+}
+
+private func sameDate(_ a: String?, _ b: String?) -> Bool {
+  (a == nil) == (b == nil) && sameBytes(a ?? "", b ?? "")
+}
+
+/// The invoice that an answer which cannot be read whole tells of, by whether that is known to be the invoice of the call.
 public enum EcpayInvoiceNamedInReply: Equatable, Sendable {
   /// The number is ECPay's word on the invoice of the call: the `RtnCode` was read as 1 and, for a look-up, the
   /// `RelateNumber` or the number that the call named the invoice by was read too, and is the same, letter case aside. What
   /// could not be read is another member, wherever it stands in the answer.
   ///
-  /// `invoiceDate` is when the invoice was issued, `yyyy-MM-dd HH:mm:ss` by ECPay's document: the `InvoiceDate` of an answer
-  /// to `issueInvoice`, and the `IIS_Create_Date` of one to `lookUpInvoice`. Its first ten characters are the date that
-  /// `voidInvoice` and a look-up by number take. It is nil where the answer has none, or an empty one, or one that is no
-  /// string.
-  ///
-  /// `standing` is what the answer to a look-up says of whether the invoice stands. Nil says only that the answer did not
-  /// say it, and never that there is no invoice: one of its two statuses is missing or is none that ECPay's document names.
-  /// After `issueInvoice` it is always nil, as that answer has no status.
-  ///
   /// Of `issueInvoice` it is the invoice that ECPay says it issued. Its answer names no `RelateNumber`, so that the
   /// `RtnCode` of 1 and the number are all there is to know it by.
   ///
-  /// Of `lookUpInvoice` it is the invoice that was found, which may be voided (作廢) or cancelled (註銷), as `standing` says.
-  /// Where that is nil, a program does not rely on the invoice: it looks it up again, and where that fails the same way,
+  /// Of `lookUpInvoice` it is the invoice that was found, which may be voided (作廢) or cancelled (註銷), as its `standing`
+  /// says.
+  ///
+  /// `voidInvoice` never throws it.
+  case theOneTheCallWasAbout(EcpayPartlyReadInvoice)
+  /// ECPay says by its `RtnCode` of 1 that it found the invoice of the look-up, or issued the one it was asked to, and no
+  /// number of it can be read. So there is an invoice, whether it stands or not: issue no other by what this leaves unsaid. A
+  /// look-up by `RelateNumber` has read that too, and it is the same, letter case aside; one by number has nothing but the
+  /// `RtnCode` to know the invoice by.
+  ///
+  /// Of `issueInvoice` it is an answer whose `InvoiceNo` is there and is no string. One with none is `.issuedWithoutNumber`.
+  ///
+  /// `invoiceDate` and `standing` are those of `EcpayPartlyReadInvoice`, each nil where the answer did not give it. Without
+  /// its number the invoice can be neither given to a buyer nor voided: look it up again, and where that fails the same way,
   /// somebody looks in ECPay's merchant console.
   ///
   /// `voidInvoice` never throws it.
-  case theOneTheCallWasAbout(
-    invoiceNo: String, invoiceDate: String?, standing: EcpayInvoiceStanding?)
+  case theOneTheCallWasAboutWithNoNumber(invoiceDate: String?, standing: EcpayInvoiceStanding?)
   /// It is not known that the number is of the invoice of the call: the `RtnCode` could not be read, or what the look-up
   /// named the invoice by could not be read. Take no number from it.
   ///
@@ -75,15 +107,17 @@ public enum EcpayInvoiceNamedInReply: Equatable, Sendable {
 
   public static func == (a: Self, b: Self) -> Bool {
     switch (a, b) {
+    case (.theOneTheCallWasAbout(let a), .theOneTheCallWasAbout(let b)): a == b
     case (
-      .theOneTheCallWasAbout(let noA, let dateA, let standingA),
-      .theOneTheCallWasAbout(let noB, let dateB, let standingB)
+      .theOneTheCallWasAboutWithNoNumber(let dateA, let standingA),
+      .theOneTheCallWasAboutWithNoNumber(let dateB, let standingB)
     ):
-      sameBytes(noA, noB) && (dateA == nil) == (dateB == nil) && sameBytes(dateA ?? "", dateB ?? "")
-        && standingA == standingB
+      sameDate(dateA, dateB) && standingA == standingB
     case (.notKnownToBeTheOneTheCallWasAbout(let a), .notKnownToBeTheOneTheCallWasAbout(let b)):
       sameBytes(a, b)
-    case (.theOneTheCallWasAbout, _), (.notKnownToBeTheOneTheCallWasAbout, _): false
+    case (.theOneTheCallWasAbout, _), (.theOneTheCallWasAboutWithNoNumber, _),
+      (.notKnownToBeTheOneTheCallWasAbout, _):
+      false
     }
   }
 }
@@ -145,10 +179,11 @@ public enum EcpayError: Error, Equatable, Sendable, CustomStringConvertible {
   /// number, or does not say whether it stands: of `IIS_Issue_Status` and `IIS_Invalid_Status` alone `reason` says the value,
   /// where it is a string or a number of at most three characters, all printable ASCII.
   ///
-  /// `invoice` is the invoice that the reply names, and says whether it is known to be the one the call was about, and then
-  /// also its date and whether it stands, each where the reply gave it. It is nil where the reply's `InvoiceNo`, or
-  /// `IIS_Number` in the reply to a look-up, is missing, empty or no string. That says that no number could be read, and not
-  /// that ECPay found or issued no invoice: `lookUpInvoice` throws it so too for an invoice that ECPay found.
+  /// `invoice` is the invoice that the reply tells of, and says whether it is known to be the one the call was about, and then
+  /// also its date and whether it stands, each where the reply gave it. An invoice that ECPay says it found or issued is
+  /// never left out: where its number cannot be read, `invoice` is `.theOneTheCallWasAboutWithNoNumber`. It is nil where the
+  /// reply names no number and was not read as far as that: its `RtnCode`, or the `RelateNumber` of a look-up by that, cannot
+  /// be read, or it is one to `voidInvoice`. Nil does not say that there is no invoice.
   ///
   /// ECPay may have done what the call asked. After `issueInvoice` and `voidInvoice`, look the invoice up with
   /// `lookUpInvoice` before you send anything again. `lookUpInvoice` changes nothing and may be made again, and its error
@@ -165,7 +200,8 @@ public enum EcpayError: Error, Equatable, Sendable, CustomStringConvertible {
   /// A QueryTradeInfo reply ECPay signed, about another trade than the one asked for: `answered`, nil where it names none.
   case replyForAnotherTrade(asked: String, answered: String?)
   /// A reply to `lookUpInvoice` or `voidInvoice` about another invoice than the one asked for: `member` (`RelateNumber` or
-  /// `InvoiceNo`) is what the call named it by, and `answered` the reply's own, nil where that of a look-up has none.
+  /// `InvoiceNo`) is what the call named it by, and `answered` the reply's own, nil where that of a look-up by
+  /// `RelateNumber` has none. A look-up by number whose reply gives no number is `.unexpectedReply`.
   case replyForAnotherInvoice(call: EcpayCall, member: String, asked: String, answered: String?)
   /// A callback with two fields of the name `name`, `CheckMacValue` too: ECPay gives each name once.
   case callbackRepeatsField(name: String)
@@ -292,7 +328,7 @@ public enum EcpayError: Error, Equatable, Sendable, CustomStringConvertible {
     case .notAnEnvelope(let call, let body):
       "ecpay \(call.rawValue): the answer is no envelope of ECPay's, which is a JSON object with a TransCode, but \(bodyExcerpt(body)): look to what answers at the base URL and to the proxy"
     case .unexpectedReply(let call, let reason, let invoice):
-      "ecpay \(call.rawValue): in the Data of ECPay's answer\(invoice.map { ", which names \(textOfNamedInvoice($0))," } ?? "") \(reason): ECPay's document says otherwise, so tell https://github.com/at-least/swift-ecpay"
+      "ecpay \(call.rawValue): in the Data of ECPay's answer\(invoice.map { ", which \(textOfNamedInvoice($0, in: call))," } ?? "") \(reason): ECPay's document says otherwise, so tell https://github.com/at-least/swift-ecpay"
     case .issuedWithoutNumber(let relateNumber):
       "ecpay Issue: ECPay says that it issued the invoice of RelateNumber \(bodyExcerpt(relateNumber)) and names no InvoiceNo"
     case .replyNotSigned(let merchantID):
@@ -331,14 +367,20 @@ public enum EcpayError: Error, Equatable, Sendable, CustomStringConvertible {
   }
 }
 
-/// `invoice` as the text of an error writes it: its number and, where the answer gave them, its date and whether it stands,
-/// and whether it is known to be the one the call was about.
-private func textOfNamedInvoice(_ invoice: EcpayInvoiceNamedInReply) -> String {
-  switch invoice {
-  case .theOneTheCallWasAbout(let invoiceNo, let invoiceDate, let standing):
-    "invoice \(bodyExcerpt(invoiceNo))\(invoiceDate.map { " of \(bodyExcerpt($0))" } ?? ""), the one the call was about\(standing.map { ", and says that it \(textOfStanding($0))" } ?? "")"
+/// What the answer to `call` says of `invoice` as the text of an error writes it, after "which": its number, whether it is
+/// known to be the one the call was about and, where the answer gave them, its date and whether it stands.
+private func textOfNamedInvoice(_ invoice: EcpayInvoiceNamedInReply, in call: EcpayCall) -> String {
+  func text(date: String?) -> String { date.map { " of \(bodyExcerpt($0))" } ?? "" }
+  func text(standing: EcpayInvoiceStanding?) -> String {
+    standing.map { ", and says that it \(textOfStanding($0))" } ?? ""
+  }
+  return switch invoice {
+  case .theOneTheCallWasAbout(let read):
+    "names invoice \(bodyExcerpt(read.invoiceNo))\(text(date: read.invoiceDate)), the one the call was about\(text(standing: read.standing))"
+  case .theOneTheCallWasAboutWithNoNumber(let invoiceDate, let standing):
+    "says that ECPay \(call == .getIssue ? "found the invoice\(text(date: invoiceDate)) that the call asked about" : "issued the invoice\(text(date: invoiceDate))") and does not give its number\(text(standing: standing))"
   case .notKnownToBeTheOneTheCallWasAbout(let invoiceNo):
-    "invoice \(bodyExcerpt(invoiceNo)), not known to be the one the call was about"
+    "names invoice \(bodyExcerpt(invoiceNo)), not known to be the one the call was about"
   }
 }
 

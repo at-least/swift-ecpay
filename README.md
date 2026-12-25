@@ -349,23 +349,26 @@ Every failure is an `EcpayError`. A program tells one from another by its case, 
   what its error leaves unsaid.
 
 `EcpayError.unexpectedReply` is an answer that cannot be read whole, or one with an invoice that does not give its number or
-does not say whether it stands. Where it names an invoice, the error has the number, and says by a value whether that
-invoice is the one the call was about:
+does not say whether it stands. Its `invoice` says by a value what the answer tells of an invoice:
 
-- `.theOneTheCallWasAbout`: ECPay said that the call was done, and what could not be read is another part of its answer.
-  After `issueInvoice` the number is the one ECPay says it issued. After `lookUpInvoice` it is the invoice that was asked
-  about, which may be voided or cancelled. Beside the number it has what else the answer gave, each nil where it did not:
-  `invoiceDate`, whose first ten characters are the date that `voidInvoice` and a look-up by number take, and, after
-  `lookUpInvoice`, `standing`: whether the invoice stands, was voided or was cancelled. A nil `standing` says that the
-  answer did not say it, and never that there is no invoice: a program then does not rely on the invoice and issues no
-  other. It looks it up again, and where that fails the same way, somebody looks in ECPay's merchant console.
+- `.theOneTheCallWasAbout`, with an `EcpayPartlyReadInvoice`: ECPay said that the call was done, and what could not be read is
+  another part of its answer. After `issueInvoice` it is the invoice that ECPay says it issued, and after `lookUpInvoice` the
+  one that was asked about, which may be voided or cancelled. The value has the `invoiceNo`, and what else the answer gave,
+  each nil where it did not: `invoiceDate`, whose first ten characters are the date that `voidInvoice` and a look-up by number
+  take, and, after `lookUpInvoice`, `standing`: whether the invoice stands, was voided or was cancelled. A nil `standing` says
+  that the answer did not say it, and never that there is no invoice: a program then does not rely on the invoice and issues
+  no other. It looks it up again, and where that fails the same way, somebody looks in ECPay's merchant console.
+- `.theOneTheCallWasAboutWithNoNumber`: ECPay said that it found or issued the invoice, and its number could not be read. It
+  has the same `invoiceDate` and `standing`. There is an invoice, so issue no other: look it up again, and where that fails
+  the same way, look in ECPay's merchant console.
 - `.notKnownToBeTheOneTheCallWasAbout`: ECPay's code could not be read, or what the look-up named the invoice by could not
   be read. Take no number from it. After `issueInvoice` or `voidInvoice`, look the invoice up; a look-up may be made again,
   and where it fails the same way, look in ECPay's merchant console.
 
-Where the error names no invoice, no number could be read. It does not say that ECPay found or issued none.
+A nil `invoice` says that the answer named no number and that what it says of an invoice could not be read. It does not say
+that ECPay found or issued none.
 
-`requestOutcome` is `.unknown` for each of the three.
+`requestOutcome` is `.unknown` for each of them.
 
 An error's `description` names ECPay's call, what was found, what was wanted and the fix. It never holds a key, and text
 ECPay answered with has its control characters escaped and is cut at 512 characters, so one error stays one bounded log

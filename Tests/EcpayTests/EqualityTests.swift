@@ -55,12 +55,20 @@ struct TextComparison: Sendable, CustomTestStringConvertible {
         != EcpayError.api(call: .issue, code: 0, message: "1")
     },
     TextComparison("EcpayInvoiceNamedInReply") {
-      EcpayInvoiceNamedInReply.theOneTheCallWasAbout(invoiceNo: $0, invoiceDate: $0, standing: nil)
-        != .theOneTheCallWasAbout(invoiceNo: "1", invoiceDate: "1", standing: nil)
+      EcpayInvoiceNamedInReply.theOneTheCallWasAbout(
+        EcpayPartlyReadInvoice(invoiceNo: $0, invoiceDate: $0, standing: nil))
+        != .theOneTheCallWasAbout(
+          EcpayPartlyReadInvoice(invoiceNo: "1", invoiceDate: "1", standing: nil))
     },
     TextComparison("EcpayInvoiceNamedInReply.invoiceDate") {
-      EcpayInvoiceNamedInReply.theOneTheCallWasAbout(invoiceNo: "", invoiceDate: $0, standing: nil)
-        != .theOneTheCallWasAbout(invoiceNo: "", invoiceDate: "1", standing: nil)
+      EcpayInvoiceNamedInReply.theOneTheCallWasAbout(
+        EcpayPartlyReadInvoice(invoiceNo: "", invoiceDate: $0, standing: nil))
+        != .theOneTheCallWasAbout(
+          EcpayPartlyReadInvoice(invoiceNo: "", invoiceDate: "1", standing: nil))
+    },
+    TextComparison("EcpayInvoiceNamedInReply.invoiceDate, with no number") {
+      EcpayInvoiceNamedInReply.theOneTheCallWasAboutWithNoNumber(invoiceDate: $0, standing: nil)
+        != .theOneTheCallWasAboutWithNoNumber(invoiceDate: "1", standing: nil)
     },
     TextComparison("EcpayIssueInvoiceInput") { text in
       blankIssueInput { $0.customerName = text } != blankIssueInput { $0.customerName = "1" }
@@ -218,18 +226,32 @@ struct TextComparison: Sendable, CustomTestStringConvertible {
     #expect(
       wronglyCompared([
         EcpayInvoiceNamedInReply.theOneTheCallWasAbout(
-          invoiceNo: composed, invoiceDate: composed, standing: .stands),
-        .theOneTheCallWasAbout(invoiceNo: decomposed, invoiceDate: composed, standing: .stands),
-        .theOneTheCallWasAbout(invoiceNo: composed, invoiceDate: decomposed, standing: .stands),
-        .theOneTheCallWasAbout(invoiceNo: composed, invoiceDate: "", standing: .stands),
-        .theOneTheCallWasAbout(invoiceNo: composed, invoiceDate: nil, standing: .stands),
-        .theOneTheCallWasAbout(invoiceNo: composed, invoiceDate: composed, standing: .voided),
-        .theOneTheCallWasAbout(invoiceNo: composed, invoiceDate: composed, standing: .cancelled),
+          EcpayPartlyReadInvoice(invoiceNo: composed, invoiceDate: composed, standing: .stands)),
         .theOneTheCallWasAbout(
-          invoiceNo: composed, invoiceDate: composed, standing: .cancelledAndVoided),
-        .theOneTheCallWasAbout(invoiceNo: composed, invoiceDate: composed, standing: nil),
+          EcpayPartlyReadInvoice(invoiceNo: decomposed, invoiceDate: composed, standing: .stands)),
+        .theOneTheCallWasAbout(
+          EcpayPartlyReadInvoice(invoiceNo: composed, invoiceDate: decomposed, standing: .stands)),
+        .theOneTheCallWasAbout(
+          EcpayPartlyReadInvoice(invoiceNo: composed, invoiceDate: "", standing: .stands)),
+        .theOneTheCallWasAbout(
+          EcpayPartlyReadInvoice(invoiceNo: composed, invoiceDate: nil, standing: .stands)),
+        .theOneTheCallWasAbout(
+          EcpayPartlyReadInvoice(invoiceNo: composed, invoiceDate: composed, standing: .voided)),
+        .theOneTheCallWasAbout(
+          EcpayPartlyReadInvoice(invoiceNo: composed, invoiceDate: composed, standing: .cancelled)),
+        .theOneTheCallWasAbout(
+          EcpayPartlyReadInvoice(
+            invoiceNo: composed, invoiceDate: composed, standing: .cancelledAndVoided)),
+        .theOneTheCallWasAbout(
+          EcpayPartlyReadInvoice(invoiceNo: composed, invoiceDate: composed, standing: nil)),
         .notKnownToBeTheOneTheCallWasAbout(invoiceNo: composed),
         .notKnownToBeTheOneTheCallWasAbout(invoiceNo: decomposed),
+        .theOneTheCallWasAboutWithNoNumber(invoiceDate: composed, standing: .stands),
+        .theOneTheCallWasAboutWithNoNumber(invoiceDate: decomposed, standing: .stands),
+        .theOneTheCallWasAboutWithNoNumber(invoiceDate: "", standing: .stands),
+        .theOneTheCallWasAboutWithNoNumber(invoiceDate: nil, standing: .stands),
+        .theOneTheCallWasAboutWithNoNumber(invoiceDate: composed, standing: .voided),
+        .theOneTheCallWasAboutWithNoNumber(invoiceDate: composed, standing: nil),
       ]) == [])
   }
 
@@ -293,16 +315,23 @@ struct TextComparison: Sendable, CustomTestStringConvertible {
       {
         .unexpectedReply(
           call: .issue, reason: "",
-          invoice: .theOneTheCallWasAbout(invoiceNo: $0, invoiceDate: nil, standing: nil))
+          invoice: .theOneTheCallWasAbout(
+            EcpayPartlyReadInvoice(invoiceNo: $0, invoiceDate: nil, standing: nil)))
       },
       {
         .unexpectedReply(
           call: .issue, reason: "",
-          invoice: .theOneTheCallWasAbout(invoiceNo: "", invoiceDate: $0, standing: nil))
+          invoice: .theOneTheCallWasAbout(
+            EcpayPartlyReadInvoice(invoiceNo: "", invoiceDate: $0, standing: nil)))
       },
       {
         .unexpectedReply(
           call: .issue, reason: "", invoice: .notKnownToBeTheOneTheCallWasAbout(invoiceNo: $0))
+      },
+      {
+        .unexpectedReply(
+          call: .issue, reason: "",
+          invoice: .theOneTheCallWasAboutWithNoNumber(invoiceDate: $0, standing: nil))
       },
       { .issuedWithoutNumber(relateNumber: $0) },
       { .cryptoFailure($0) }, { .bodyReadFailed(call: .issue, $0) },
@@ -331,10 +360,12 @@ struct TextComparison: Sendable, CustomTestStringConvertible {
           .unexpectedReply(call: .invalid, reason: composed, invoice: nil),
           .unexpectedReply(
             call: .issue, reason: composed,
-            invoice: .theOneTheCallWasAbout(invoiceNo: "", invoiceDate: nil, standing: nil)),
+            invoice: .theOneTheCallWasAbout(
+              EcpayPartlyReadInvoice(invoiceNo: "", invoiceDate: nil, standing: nil))),
           .unexpectedReply(
             call: .issue, reason: composed,
-            invoice: .theOneTheCallWasAbout(invoiceNo: "", invoiceDate: nil, standing: .voided)),
+            invoice: .theOneTheCallWasAbout(
+              EcpayPartlyReadInvoice(invoiceNo: "", invoiceDate: nil, standing: .voided))),
           .unexpectedReply(
             call: .issue, reason: composed,
             invoice: .notKnownToBeTheOneTheCallWasAbout(invoiceNo: "")),

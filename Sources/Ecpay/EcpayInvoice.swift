@@ -476,7 +476,8 @@ public struct EcpayFoundInvoice: Equatable, Sendable {
   public var rtnMsg: String
   public var iisMerID: EcpayLooseValue?
   public var channelPartner: String
-  /// The invoice's number, never empty: an answer with an invoice and no number is thrown as `EcpayError.unexpectedReply`.
+  /// The invoice's number, never empty: an answer with an invoice and no number is thrown as `EcpayError.unexpectedReply`,
+  /// whichever way the look-up named the invoice.
   public var iisNumber: String
   public var iisRelateNumber: String
   public var iisCustomerID: String
@@ -705,9 +706,9 @@ private func textThatIsThere(_ name: String, in value: JSONValue) -> String? {
 private struct ReplyMembers {
   let call: EcpayCall
   let object: JSONValue
-  /// The invoice that the answer names, as every error of a member carries it, by what has been read when the error is
+  /// The invoice that the answer tells of, as every error of a member carries it, by what has been read when the error is
   /// thrown: so an answer that cannot be read whole does not lose an invoice that stands. It is nil where no number can be
-  /// read, though ECPay may have found or issued an invoice.
+  /// read, until `takeTheInvoiceForTheOneOfTheCall` has it say that there is an invoice all the same.
   private(set) var namedInvoice: EcpayInvoiceNamedInReply?
   /// What stands before a member's name in an error: nothing, or the item it is a member of.
   let owner: String
@@ -732,16 +733,21 @@ private struct ReplyMembers {
   }
 
   /// Has each error from here on say that the invoice is the one the call was about, with the date and the standing that the
-  /// answer gives of it. The decoder of `Issue` calls it once it has read the `RtnCode` as 1, and that of `GetIssue` once it
+  /// answer gives of it, and also where it gives no number. The decoder of `Issue` calls it once it has read the `RtnCode` as 1, and that of `GetIssue` once it
   /// has also read that what the call named the invoice by is the same: before each member that may be of another kind, so
   /// that the error has the two wherever they stand in the answer.
   mutating func takeTheInvoiceForTheOneOfTheCall() {
-    guard case .notKnownToBeTheOneTheCallWasAbout(let invoiceNo)? = namedInvoice else { return }
-    namedInvoice = .theOneTheCallWasAbout(
-      invoiceNo: invoiceNo,
-      invoiceDate: textThatIsThere(
-        call == .getIssue ? "IIS_Create_Date" : "InvoiceDate", in: object),
-      standing: call == .getIssue ? try? standing() : nil)
+    let invoiceDate = textThatIsThere(
+      call == .getIssue ? "IIS_Create_Date" : "InvoiceDate", in: object)
+    let standing = call == .getIssue ? try? standing() : nil
+    if case .notKnownToBeTheOneTheCallWasAbout(let invoiceNo)? = namedInvoice {
+      namedInvoice = .theOneTheCallWasAbout(
+        EcpayPartlyReadInvoice(
+          invoiceNo: invoiceNo, invoiceDate: invoiceDate, standing: standing))
+    } else {
+      namedInvoice = .theOneTheCallWasAboutWithNoNumber(
+        invoiceDate: invoiceDate, standing: standing)
+    }
   }
 
   /// ECPay's `RtnCode`, which every answer has: 1 for done, and any other for refused.
@@ -961,9 +967,10 @@ func decodeLookUpInvoiceOutput(
       to: .getIssue, isAbout: asked, member: "RelateNumber",
       answered: try members.string("IIS_Relate_Number"))
   case .invoice(let asked, _):
-    try checkReply(
-      to: .getIssue, isAbout: asked, member: "InvoiceNo",
-      answered: try members.string("IIS_Number"))
+    // One with no number is no other invoice's: `foundInvoice` refuses it, by an error with what the answer does say.
+    if let answered = textThatIsThere("IIS_Number", in: value) {
+      try checkReply(to: .getIssue, isAbout: asked, member: "InvoiceNo", answered: answered)
+    }
   }
   members.takeTheInvoiceForTheOneOfTheCall()
   return .invoice(try foundInvoice(members))

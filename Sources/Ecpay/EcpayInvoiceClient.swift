@@ -82,7 +82,8 @@ public struct EcpayInvoiceClient: Sendable, CustomStringConvertible, CustomDebug
   ///
   /// An invoice that was voided or cancelled is found as any other: its `standing` says whether it stands. A reply with an
   /// invoice that does not say so, by an `IIS_Issue_Status` and an `IIS_Invalid_Status` of 1 or 0 each, or that does not give
-  /// the invoice's number, throws `.unexpectedReply`.
+  /// the invoice's number, throws `.unexpectedReply`, for either query: its `invoice` says that ECPay found one, with what the
+  /// reply gave of its number, its date and its standing.
   ///
   /// No error says that there is no invoice, which `.noInvoice` alone does: issue and void nothing by what an error leaves
   /// unsaid.

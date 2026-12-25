@@ -272,13 +272,15 @@ func issuedOrVoided(
         guard case .invoice(let answered) = try await lookUp(), answered.iisNumber != known?.no
         else { throw StageInvoiceNotFoundYet() }
         invoice = StageInvoice(no: answered.iisNumber, issuedAt: answered.iisCreateDate)
-      } catch EcpayError.unexpectedReply(
-        .getIssue, let reason, .theOneTheCallWasAbout(let no, let date?, _)) where no != known?.no
-      {
+      } catch let error as EcpayError {
+        guard
+          case .unexpectedReply(.getIssue, let reason, .theOneTheCallWasAbout(let read)) = error,
+          read.invoiceNo != known?.no, let date = read.invoiceDate
+        else { throw error }
         Issue.record(
-          "the clean-up voids invoice \(no) by a look-up whose answer cannot be read whole: \(reason)",
+          "the clean-up voids invoice \(read.invoiceNo) by a look-up whose answer cannot be read whole: \(reason)",
           severity: .warning)
-        invoice = StageInvoice(no: no, issuedAt: date)
+        invoice = StageInvoice(no: read.invoiceNo, issuedAt: date)
       }
       found = invoice
       try await void(invoice)

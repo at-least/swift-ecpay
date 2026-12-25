@@ -658,7 +658,7 @@ private let serverEnvironment = deadProxyEnvironment.merging([
       throws: EcpayError.unexpectedReply(
         call: .getIssue,
         reason: "IIS_Number is missing, where a string with the invoice's number was wanted",
-        invoice: nil)
+        invoice: .theOneTheCallWasAboutWithNoNumber(invoiceDate: nil, standing: .stands))
     ) {
       try found.result.get()
     }

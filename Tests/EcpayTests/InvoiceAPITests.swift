@@ -196,7 +196,7 @@ import Testing
     #expect(nulls.items == nil)
 
     let found = EcpayInvoiceNamedInReply.theOneTheCallWasAbout(
-      invoiceNo: "AB12345678", invoiceDate: nil, standing: .stands)
+      EcpayPartlyReadInvoice(invoiceNo: "AB12345678", invoiceDate: nil, standing: .stands))
     let refusals: [(json: String, reason: String, invoice: EcpayInvoiceNamedInReply?)] = [
       (#"{"rtncode":1}"#, "RtnCode is missing, where a whole number was wanted", nil),
       (#"{"RtnCode":null}"#, "RtnCode is null, where a whole number was wanted", nil),
@@ -221,7 +221,7 @@ import Testing
       (
         #"{"RtnCode":1,"IIS_Relate_Number":"o1","IIS_Issue_Status":"1","IIS_Invalid_Status":"0","IIS_Number":5}"#,
         "IIS_Number is a number, where a string with the invoice's number was wanted",
-        nil
+        .theOneTheCallWasAboutWithNoNumber(invoiceDate: nil, standing: .stands)
       ),
       ("[]", "it is an array, where an object was wanted", nil),
     ]
@@ -600,7 +600,7 @@ import Testing
     let byRelateNumber = EcpayLookUpInvoiceQuery.relateNumber("o1")
     let byNumber = EcpayLookUpInvoiceQuery.invoice(no: "AB12345678", date: "2024-01-02")
     let known = EcpayInvoiceNamedInReply.theOneTheCallWasAbout(
-      invoiceNo: "AB12345678", invoiceDate: nil, standing: .stands)
+      EcpayPartlyReadInvoice(invoiceNo: "AB12345678", invoiceDate: nil, standing: .stands))
     let notKnown = EcpayInvoiceNamedInReply.notKnownToBeTheOneTheCallWasAbout(
       invoiceNo: "AB12345678")
     let relateNumberIsANumber =
@@ -691,7 +691,8 @@ import Testing
           == .unexpectedReply(
             call: .issue, reason: reason,
             invoice: .theOneTheCallWasAbout(
-              invoiceNo: "AB12345678", invoiceDate: invoiceDate, standing: nil)), "\(member)")
+              EcpayPartlyReadInvoice(
+                invoiceNo: "AB12345678", invoiceDate: invoiceDate, standing: nil))), "\(member)")
       #expect(ended.first??.requestOutcome == .unknown)
     }
   }
@@ -702,11 +703,17 @@ import Testing
       ("{}", "an object"),
     ] {
       let ended = try await errors(
-        answering: encryptedEnvelope(json: #"{"RtnCode":1,"RtnMsg":"m","InvoiceNo":\#(value)}"#))
+        answering: encryptedEnvelope(
+          json:
+            #"{"RtnCode":1,"RtnMsg":"m","InvoiceDate":"2024-01-02 15:04:05","InvoiceNo":\#(value)}"#
+        ))
       let reason = "InvoiceNo is \(kind), where a string or null was wanted"
       #expect(
         ended.prefix(2) == [
-          .unexpectedReply(call: .issue, reason: reason, invoice: nil),
+          .unexpectedReply(
+            call: .issue, reason: reason,
+            invoice: .theOneTheCallWasAboutWithNoNumber(
+              invoiceDate: "2024-01-02 15:04:05", standing: nil)),
           .unexpectedReply(call: .invalid, reason: reason, invoice: nil),
         ])
     }
@@ -869,7 +876,8 @@ import Testing
             throws: EcpayError.unexpectedReply(
               call: .getIssue, reason: reason,
               invoice: .theOneTheCallWasAbout(
-                invoiceNo: "AB12345678", invoiceDate: "2024-01-02 15:04:05", standing: standing)),
+                EcpayPartlyReadInvoice(
+                  invoiceNo: "AB12345678", invoiceDate: "2024-01-02 15:04:05", standing: standing))),
             "\(json)"
           ) {
             try decodeLookUpInvoiceOutput(parseJSON(json.utf8), askedFor: .relateNumber("o1"))
@@ -902,32 +910,46 @@ import Testing
         throws: EcpayError.unexpectedReply(
           call: .getIssue, reason: reason,
           invoice: .theOneTheCallWasAbout(
-            invoiceNo: "AB12345678", invoiceDate: date, standing: standing)), "\(json)"
+            EcpayPartlyReadInvoice(invoiceNo: "AB12345678", invoiceDate: date, standing: standing))),
+        "\(json)"
       ) {
         try decodeLookUpInvoiceOutput(parseJSON(json.utf8), askedFor: .relateNumber("o1"))
       }
     }
   }
 
-  @Test func aLookUpThatFindsAnInvoiceAndDoesNotGiveItsNumberIsAnError() async throws {
-    for (member, found) in [
+  @Test(arguments: [
+    EcpayLookUpInvoiceQuery.relateNumber("o1"), .invoice(no: "AB12345678", date: "2024-01-02"),
+  ])
+  func aLookUpThatFindsAnInvoiceAndDoesNotGiveItsNumberIsAnErrorThatSaysWhatIsKnownOfIt(
+    _ query: EcpayLookUpInvoiceQuery
+  ) throws {
+    let numbers = [
       ("", "missing"), (#""IIS_Number":"","#, "an empty string"), (#""IIS_Number":null,"#, "null"),
       (#""IIS_Number":["AB12345678"],"#, "an array"),
-    ] {
-      let ended =
-        try await errors(
-          answering: encryptedEnvelope(
-            json:
-              #"{\#(member)"RtnCode":1,"IIS_Relate_Number":"o1","IIS_Issue_Status":"1","IIS_Invalid_Status":"0"}"#
-          )
-        ).last ?? nil
-      #expect(
-        ended
-          == .unexpectedReply(
+    ]
+    let known: [(json: String, date: String?, standing: EcpayInvoiceStanding?)] = [
+      (
+        #""IIS_Create_Date":"2024-01-02 15:04:05","IIS_Issue_Status":"1","IIS_Invalid_Status":"0""#,
+        "2024-01-02 15:04:05", .stands
+      ),
+      (#""IIS_Issue_Status":"1","IIS_Invalid_Status":"1""#, nil, .voided),
+      (#""IIS_Create_Date":"d","IIS_Issue_Status":"1""#, "d", nil),
+      (#""RtnMsg":"m""#, nil, nil),
+    ]
+    for (number, found) in numbers {
+      for (json, date, standing) in known {
+        let answer = #"{\#(number)"RtnCode":1,"IIS_Relate_Number":"o1",\#(json)}"#
+        #expect(
+          throws: EcpayError.unexpectedReply(
             call: .getIssue,
             reason: "IIS_Number is \(found), where a string with the invoice's number was wanted",
-            invoice: nil))
-      #expect(ended?.requestOutcome == .unknown)
+            invoice: .theOneTheCallWasAboutWithNoNumber(invoiceDate: date, standing: standing)),
+          "\(answer)"
+        ) {
+          try decodeLookUpInvoiceOutput(parseJSON(answer.utf8), askedFor: query)
+        }
+      }
     }
   }
 
@@ -949,7 +971,8 @@ import Testing
         throws: EcpayError.unexpectedReply(
           call: .getIssue, reason: "Items is a string, where an array or null was wanted",
           invoice: .theOneTheCallWasAbout(
-            invoiceNo: "AB12345678", invoiceDate: nil, standing: standing)), "\(statuses)"
+            EcpayPartlyReadInvoice(invoiceNo: "AB12345678", invoiceDate: nil, standing: standing))),
+        "\(statuses)"
       ) {
         try decodeLookUpInvoiceOutput(
           parseJSON(#"\#(answer),"Items":"x"}"#.utf8), askedFor: .relateNumber("o1"))
@@ -1050,12 +1073,6 @@ import Testing
           call: .getIssue, member: "RelateNumber", asked: "Ord1", answered: nil)
       ) {
         try asked(.relateNumber("Ord1"), answered: unnamed)
-      }
-      #expect(
-        throws: EcpayError.replyForAnotherInvoice(
-          call: .getIssue, member: "InvoiceNo", asked: "AB12345678", answered: nil)
-      ) {
-        try asked(byNumber, answered: unnamed)
       }
     }
     // no such invoice: there is nothing to name
