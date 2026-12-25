@@ -776,9 +776,10 @@ import Testing
     #expect(strings.items?.first?.itemTaxType == EcpayItemTaxType(rawValue: "x9"))
   }
 
-  /// The meanings are those of ECPay's document of GetIssue: IIS_Issue_Status "1:發票開立 0:發票註銷" and
-  /// IIS_Invalid_Status "1:已作廢時 0:未作廢".
   @Test func aLookUpSaysWhetherItsInvoiceStandsByEachPairOfStatusesAsNumbersAndAsStrings() throws {
+    // The meanings are those of ECPay's document of GetIssue (https://developers.ecpay.com.tw/7923/, read 2026-12-25),
+    // and the same in the older gw_i100, V 2.2.1: IIS_Issue_Status "1：發票開立" and "0：發票註銷", IIS_Invalid_Status
+    // "1：已作廢時" and "0：未作廢".
     let pairs: [(issue: String, invalid: String, standing: EcpayInvoiceStanding)] = [
       ("1", "0", .stands), ("1", "1", .voided), ("0", "0", .cancelled),
       ("0", "1", .cancelledAndVoided),

@@ -422,9 +422,11 @@ public struct EcpayLooseValue: Equatable, Sendable {
 }
 
 /// Whether an invoice that `lookUpInvoice` found stands, by the two members in which ECPay says it. ECPay's document of
-/// `GetIssue` (查詢發票明細) says of `IIS_Issue_Status` (發票開立狀態) `1:發票開立 0:發票註銷`, and of `IIS_Invalid_Status`
-/// (發票作廢狀態) `1:已作廢時 0:未作廢`. It says each by itself, and not what the one is where the other says that the invoice
-/// does not stand, nor which of the two counts then: so each pair of them is a case of its own.
+/// `GetIssue` (查詢發票明細, https://developers.ecpay.com.tw/7923/, read 2026-12-25) has `IIS_Issue_Status` (發票開立狀態) as
+/// `1：發票開立` and `0：發票註銷`, and `IIS_Invalid_Status` (發票作廢狀態) as `1：已作廢時` and `0：未作廢`, and so has the older
+/// 電子發票介接技術文件 (gw_i100, V 2.2.1, 2018-09-10). Neither names a third value, says how 註銷 and 作廢 differ, or says what
+/// the one status is beside the other, nor which counts where both say that the invoice does not stand: so each pair of
+/// them is a case of its own.
 public enum EcpayInvoiceStanding: Equatable, Sendable {
   /// Issued, and neither voided nor cancelled: `IIS_Issue_Status` 1 and `IIS_Invalid_Status` 0.
   case stands
