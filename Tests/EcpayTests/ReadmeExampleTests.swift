@@ -331,7 +331,11 @@ private let serverEnvironment = deadProxyEnvironment.merging([
         client: client, body: try signedCallback([]),
         order: { Order(tradeNo: $0, amount: 300, paid: false) },
         markPaid: { tradeNo in marked.withLock { $0.append(tradeNo) } },
-        log: { Issue.record("the example logged: \($0)") })
+        log: {
+          Issue.record(
+            "answerToCallback, given the callback of a payment that QueryTradeInfo confirms, logged \"\($0)\", where it was to log nothing"
+          )
+        })
       #expect(answer == "1|OK")
       #expect(marked.withLock { $0 } == ["order0001"])
       #expect(
@@ -639,10 +643,14 @@ private let serverEnvironment = deadProxyEnvironment.merging([
     #expect(unsaid.asked == ["QueryTradeInfo", "GetIssue"])
     do {
       let given = try unsaid.result.get()
-      Issue.record("the example gave \(given ?? "nil") where it was to throw")
+      Issue.record(
+        "invoicePaidTrade, whose look-up found an invoice with \(statuses), gave \(given ?? "nil"), where .unexpectedReply of GetIssue was to be thrown"
+      )
     } catch {
       guard case EcpayError.unexpectedReply(.getIssue, _, .theOneTheCallWasAbout?) = error else {
-        Issue.record("the example threw \(error)")
+        Issue.record(
+          "invoicePaidTrade, whose look-up found an invoice with \(statuses), threw \(error), where .unexpectedReply of GetIssue with .theOneTheCallWasAbout was wanted"
+        )
         return
       }
     }

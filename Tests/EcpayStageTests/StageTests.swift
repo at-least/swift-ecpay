@@ -271,7 +271,9 @@ private let relateNumberUsed: Int64 = 5_070_357
     guard case .number(let timestamp)? = envelope.member("RpHeader")?.member("Timestamp"),
       case .string(let data)? = envelope.member("Data")
     else {
-      Issue.record("stage's envelope has no RpHeader.Timestamp or no Data: \(raw)")
+      Issue.record(
+        "stage answered GetIssue about RelateNumber \(relateNumber) with \(raw), where an envelope with a number as RpHeader.Timestamp and a string as Data was wanted"
+      )
       return
     }
     #expect(timestamp.int64 != nil)
@@ -288,7 +290,9 @@ private let relateNumberUsed: Int64 = 5_070_357
     do {
       let answer = try await client.lookUpInvoice(
         .invoice(no: "ZZ00000000", date: "20261225"), now: Date())
-      Issue.record("stage took the InvoiceDate 20261225: \(answer)")
+      Issue.record(
+        "stage answered GetIssue with the InvoiceDate 20261225 by \(answer), where it was to refuse it with TransCode 110"
+      )
     } catch {
       switch error {
       case .notSent(_, let reason), .noAnswer(_, let reason):
@@ -307,7 +311,9 @@ private let relateNumberUsed: Int64 = 5_070_357
     let client = try stageInvoiceClientWithOtherKeys.get()
     do {
       let answer = try await client.lookUpInvoice(.relateNumber(uniqueNumber("SK")), now: Date())
-      Issue.record("stage read Data it could not decrypt: \(answer)")
+      Issue.record(
+        "stage answered GetIssue with Data encrypted with other keys by \(answer), where it was to refuse it with TransCode 110"
+      )
     } catch {
       switch error {
       case .notSent(_, let reason), .noAnswer(_, let reason):
@@ -327,7 +333,9 @@ private let relateNumberUsed: Int64 = 5_070_357
     let longPast = Date(timeIntervalSince1970: 1_600_000_000)
     do {
       let answer = try await client.lookUpInvoice(.relateNumber(uniqueNumber("ST")), now: longPast)
-      Issue.record("stage answered a Timestamp of 2020: \(answer)")
+      Issue.record(
+        "stage answered GetIssue with a Timestamp of 2020 by \(answer), where it was to refuse it with TransCode 104"
+      )
     } catch {
       switch error {
       case .notSent(_, let reason), .noAnswer(_, let reason):
@@ -481,7 +489,9 @@ private let relateNumberUsed: Int64 = 5_070_357
       let trade = try await stage { () async throws(EcpayError) in
         try await client.queryTradeInfo(merchantTradeNo: tradeNo, now: Date())
       }
-      Issue.record("the answer about \(name) \(value) was read: \(trade.field(name) ?? "none")")
+      Issue.record(
+        "queryTradeInfo about trade \(tradeNo), whose form had the \(name) \(value), gave an answer with the \(name) \(trade.field(name) ?? "none"), where .replyNotSigned was wanted"
+      )
     } catch let error as EcpayError {
       #expect(error == .replyNotSigned(merchantID: client.merchantID))
     }

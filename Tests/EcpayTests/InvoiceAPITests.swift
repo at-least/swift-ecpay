@@ -133,8 +133,11 @@ import Testing
       "IIS_Random_Number":"6866","InvoiceRemark":"發票備註","PosBarCode":"10810UV111000126866",
       "QRCode_Left":"left","QRCode_Right":"right"}
       """#
-    guard case .object(let members) = try parseJSON(reply.utf8) else {
-      Issue.record("the reply is no object")
+    let parsed = try parseJSON(reply.utf8)
+    guard case .object(let members) = parsed else {
+      Issue.record(
+        "parseJSON read the reply that this test gives as \(text(parsed)), where an object was wanted"
+      )
       return
     }
     let shared = Dictionary(grouping: members) { String(decoding: $0.value.bytes(), as: UTF8.self) }
@@ -871,7 +874,9 @@ import Testing
           #"{"RtnCode":1,"IIS_Relate_Number":"o1","IIS_Number":"AB12345678",\#(other)\#(status)}"#
         let ended = try await errors(answering: encryptedEnvelope(json: json)).last ?? nil
         guard case .unexpectedReply(.getIssue, let found, .theOneTheCallWasAbout?) = ended else {
-          Issue.record("\(json) ended with \(String(describing: ended))")
+          Issue.record(
+            "lookUpInvoice, answered with \(json), threw \(String(describing: ended)), where .unexpectedReply of GetIssue with .theOneTheCallWasAbout was wanted"
+          )
           continue
         }
         #expect(found == "\(member) \(reason), where 1 or 0 was wanted", "\(json)")
@@ -895,7 +900,9 @@ import Testing
             json: #"{"RtnCode":1,"IIS_Relate_Number":"o1","IIS_Number":"AB12345678",\#(members)}"#)
         ).last ?? nil
       guard case .unexpectedReply(.getIssue, let reason, _) = ended else {
-        Issue.record("\(members) ended with \(String(describing: ended))")
+        Issue.record(
+          "lookUpInvoice, answered with an invoice that has \(members), threw \(String(describing: ended)), where .unexpectedReply of GetIssue was wanted"
+        )
         continue
       }
       #expect(!reason.contains("made-up-buyer"), "\(reason)")
@@ -1064,7 +1071,8 @@ import Testing
       #expect(out.iisNumber == "AB12345678")
       let sent = try #require(fake.received.first)
       guard case .string(let data)? = try parseJSON(sent.body).member("Data") else {
-        Issue.record("the request has no Data that is a string: \(sent.text)")
+        Issue.record(
+          "lookUpInvoice sent \(sent.text), where a JSON object whose Data is a string was wanted")
         return
       }
       #expect(
@@ -1206,7 +1214,9 @@ import Testing
       var sent: [String] = []
       for request in fake.received {
         guard case .string(let data)? = try parseJSON(request.body).member("Data") else {
-          Issue.record("the request has no Data that is a string: \(request.text)")
+          Issue.record(
+            "the client sent \(request.text) to \(request.path), where a JSON object whose Data is a string was wanted"
+          )
           return
         }
         // the form ECPay url-decodes after decrypting: `~` as %7E, a space as `+`, `+` as %2B

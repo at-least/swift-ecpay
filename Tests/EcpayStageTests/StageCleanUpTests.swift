@@ -165,13 +165,19 @@ import Testing
       () async throws(EcpayError) in
       throw .api(call: .issue, code: 2_001_011, message: "refused")
     } lookUp: {
-      Issue.record("a refused invoice was looked up")
+      Issue.record(
+        "issuedOrVoided, whose Issue was refused with RtnCode 2001011, looked the invoice up, where it was to look nothing up"
+      )
       return nothingFound
     } void: { invoice in
-      Issue.record("invoice \(invoice.no) was voided after a refusal")
+      Issue.record(
+        "issuedOrVoided, whose Issue was refused with RtnCode 2001011, voided invoice \(invoice.no), where it was to void nothing"
+      )
     }
     guard case .refused(.issue, 2_001_011, "refused") = answer else {
-      Issue.record("ECPay's refusal with RtnCode 2001011 was read as \(answer)")
+      Issue.record(
+        "issuedOrVoided, whose Issue was refused with RtnCode 2001011, gave \(answer), where .refused with that call, code and the message \"refused\" was wanted"
+      )
       return
     }
   }

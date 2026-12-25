@@ -240,7 +240,9 @@ import Testing
         try await invoiceClient(fake.origin).issueInvoice(blankIssueInput(), now: fixedNow)
       }
       guard case .noAnswer(.issue, let reason)? = error else {
-        Issue.record("a connection closed with no answer ended as \(String(describing: error))")
+        Issue.record(
+          "issueInvoice, whose connection was closed with no answer, threw \(String(describing: error)), where .noAnswer of the call .issue was wanted"
+        )
         return
       }
       #expect(reason.hasPrefix("\(fake.origin)/Issue did not answer: "), "\(reason)")
@@ -260,7 +262,9 @@ import Testing
           proxies: ProxySettings(environment: [:]), within: .milliseconds(300))
       }
       guard case .noAnswer(let reason)? = error else {
-        Issue.record("a body that never came ended as \(String(describing: error))")
+        Issue.record(
+          "post, answered with a head and no body, threw \(String(describing: error)), where .noAnswer at its bound of 300 ms was wanted"
+        )
         return
       }
       #expect(reason == "\(fake.origin)/QueryTradeInfo/V5 did not answer within 0.3 seconds")
@@ -485,7 +489,9 @@ private struct BodyThatNeverComes: AsyncSequence, AsyncIteratorProtocol {
     called.yield(call)
     let error = await #expect(throws: TransportError.self) { try await call.value }
     guard case .noAnswer(let reason)? = error else {
-      Issue.record("a call cancelled as its bound passed ended as \(String(describing: error))")
+      Issue.record(
+        "withDeadline, cancelled once its bound of 20 ms had passed, threw \(String(describing: error)), where .noAnswer at that bound was wanted"
+      )
       return
     }
     #expect(reason == "\(url.absoluteString) did not answer within 0.02 seconds")
@@ -838,7 +844,9 @@ private func sources(under directory: URL) throws -> [(path: String, text: Strin
       let route = ProxySettings(environment: ["HTTPS_PROXY": value])
         .proxy(for: try url("https://example.com/"))
       guard case .endpoint(let endpoint)? = route else {
-        Issue.record("HTTPS_PROXY \(value) was read as \(String(describing: route))")
+        Issue.record(
+          "ProxySettings.proxy(for:), with HTTPS_PROXY \(value), gave \(String(describing: route)), where .endpoint of the host 2001:db8::1 and the port 3128 was wanted"
+        )
         continue
       }
       #expect(endpoint.host.lowercased() == "2001:db8::1", "\(value)")
