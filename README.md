@@ -296,7 +296,8 @@ Every failure is an `EcpayError`. A program tells one from another by its case, 
 - `.unknown`: no answer came, or one that cannot be read whole or does not say what ECPay did; an answer with status 500
   is one of these, but for the two named below. After `issueInvoice` and `voidInvoice` ECPay may have issued or voided the
   invoice: look it up with `lookUpInvoice` before you send again. `queryTradeInfo` and `lookUpInvoice` change nothing at
-  ECPay, and can be made again.
+  ECPay, and can be made again. A look-up that failed does not say that there is no invoice: issue and void nothing by
+  what its error leaves unsaid.
 
 `EcpayError.unexpectedReply` is an answer that cannot be read whole, or one with an invoice that does not say whether it
 stands. Where it names an invoice, the error has the number, and says by a value whether that invoice is the one the call

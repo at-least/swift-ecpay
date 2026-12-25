@@ -16,8 +16,10 @@ public enum EcpayCall: String, Equatable, Sendable {
       "ECPay may have issued the invoice: look it up with lookUpInvoice(.relateNumber(_:)) before you send again"
     case .invalid:
       "ECPay may have voided the invoice: look it up with lookUpInvoice, by .invoice(no:date:) or .relateNumber(_:), whose standing says whether it is voided, before you send again"
-    case .queryTradeInfo, .getIssue:
+    case .queryTradeInfo:
       "The call changes nothing at ECPay, and may be made again"
+    case .getIssue:
+      "The call changes nothing at ECPay, and may be made again. This error does not say that there is no invoice: issue and void nothing by what it leaves unsaid"
     }
   }
 }
@@ -33,7 +35,8 @@ public enum EcpayRequestOutcome: Equatable, Sendable {
   /// ECPay may have done what the request asks: no answer came, or one that cannot be read whole or is about something else,
   /// or one with status 500 or another that is not 2xx, or one with a `TransCode` that is not known to say that ECPay read
   /// nothing. After `issueInvoice` and `voidInvoice` the invoice may be issued or voided: look it up before you send the
-  /// same again. `queryTradeInfo` and `lookUpInvoice` change nothing at ECPay, and can be made again.
+  /// same again. `queryTradeInfo` and `lookUpInvoice` change nothing at ECPay, and can be made again. A look-up that failed
+  /// does not say that there is no invoice: issue and void nothing by what it leaves unsaid.
   case unknown
 }
 
@@ -139,6 +142,10 @@ public enum EcpayError: Error, Equatable, Sendable, CustomStringConvertible {
   /// `invoice` is the invoice that the reply names, and says whether it is known to be the one the call was about, and then
   /// also its date and whether it stands, each where the reply gave it. It is nil where the reply's `InvoiceNo`, or
   /// `IIS_Number` in the reply to a look-up, is missing, empty or no string.
+  ///
+  /// ECPay may have done what the call asked. After `issueInvoice` and `voidInvoice`, look the invoice up with
+  /// `lookUpInvoice` before you send anything again. `lookUpInvoice` changes nothing and may be made again, and its error
+  /// does not say that there is no invoice: issue and void nothing by what it leaves unsaid.
   case unexpectedReply(call: EcpayCall, reason: String, invoice: EcpayInvoiceNamedInReply?)
   /// ECPay says that it issued the invoice of `relateNumber`, and names no number.
   case issuedWithoutNumber(relateNumber: String)

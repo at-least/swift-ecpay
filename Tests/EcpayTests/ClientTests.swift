@@ -306,17 +306,17 @@ import Testing
     ),
     (
       .httpStatusBodyReadFailed(call: .getIssue, status: 500, reason: "r"),
-      "ecpay GetIssue: the answer has HTTP status 500, where 200 was wanted, and its body could not be read: r. The call changes nothing at ECPay, and may be made again",
+      "ecpay GetIssue: the answer has HTTP status 500, where 200 was wanted, and its body could not be read: r. The call changes nothing at ECPay, and may be made again. This error does not say that there is no invoice: issue and void nothing by what it leaves unsaid",
       .unknown
     ),
     (
       .responseTooLarge(call: .getIssue, declaredLength: 2_000_000),
-      "ecpay GetIssue: the answer is 2000000 bytes long, over the 1 MiB this package reads, and no answer of ECPay's is: look to what answers at the base URL and to the proxy. The call changes nothing at ECPay, and may be made again",
+      "ecpay GetIssue: the answer is 2000000 bytes long, over the 1 MiB this package reads, and no answer of ECPay's is: look to what answers at the base URL and to the proxy. The call changes nothing at ECPay, and may be made again. This error does not say that there is no invoice: issue and void nothing by what it leaves unsaid",
       .unknown
     ),
     (
       .responseTooLarge(call: .getIssue, declaredLength: nil),
-      "ecpay GetIssue: the answer is over the 1 MiB this package reads, and no answer of ECPay's is: look to what answers at the base URL and to the proxy. The call changes nothing at ECPay, and may be made again",
+      "ecpay GetIssue: the answer is over the 1 MiB this package reads, and no answer of ECPay's is: look to what answers at the base URL and to the proxy. The call changes nothing at ECPay, and may be made again. This error does not say that there is no invoice: issue and void nothing by what it leaves unsaid",
       .unknown
     ),
     (
@@ -336,17 +336,17 @@ import Testing
     ),
     (
       .transCode(call: .getIssue, code: 0, message: "m"),
-      #"ecpay GetIssue: ECPay answered with TransCode 0, where 1 was wanted, and says "m": look to what that names. The call changes nothing at ECPay, and may be made again"#,
+      #"ecpay GetIssue: ECPay answered with TransCode 0, where 1 was wanted, and says "m": look to what that names. The call changes nothing at ECPay, and may be made again. This error does not say that there is no invoice: issue and void nothing by what it leaves unsaid"#,
       .unknown
     ),
     (
       .notAnEnvelope(call: .getIssue, body: "b"),
-      #"ecpay GetIssue: the answer is no envelope of ECPay's, which is a JSON object with a TransCode, but "b": look to what answers at the base URL and to the proxy. The call changes nothing at ECPay, and may be made again"#,
+      #"ecpay GetIssue: the answer is no envelope of ECPay's, which is a JSON object with a TransCode, but "b": look to what answers at the base URL and to the proxy. The call changes nothing at ECPay, and may be made again. This error does not say that there is no invoice: issue and void nothing by what it leaves unsaid"#,
       .unknown
     ),
     (
       .unexpectedReply(call: .getIssue, reason: "Items is a string", invoice: nil),
-      "ecpay GetIssue: in the Data of ECPay's answer Items is a string: ECPay's document says otherwise, so tell https://github.com/at-least/swift-ecpay. The call changes nothing at ECPay, and may be made again",
+      "ecpay GetIssue: in the Data of ECPay's answer Items is a string: ECPay's document says otherwise, so tell https://github.com/at-least/swift-ecpay. The call changes nothing at ECPay, and may be made again. This error does not say that there is no invoice: issue and void nothing by what it leaves unsaid",
       .unknown
     ),
     (
@@ -362,7 +362,7 @@ import Testing
         call: .getIssue, reason: "Items is a string",
         invoice: .theOneTheCallWasAbout(
           invoiceNo: "AB12345678", invoiceDate: "2024-01-02\n", standing: .stands)),
-      #"ecpay GetIssue: in the Data of ECPay's answer, which names invoice "AB12345678" of "2024-01-02\n", the one the call was about, and says that it stands, Items is a string: ECPay's document says otherwise, so tell https://github.com/at-least/swift-ecpay. The call changes nothing at ECPay, and may be made again"#,
+      #"ecpay GetIssue: in the Data of ECPay's answer, which names invoice "AB12345678" of "2024-01-02\n", the one the call was about, and says that it stands, Items is a string: ECPay's document says otherwise, so tell https://github.com/at-least/swift-ecpay. The call changes nothing at ECPay, and may be made again. This error does not say that there is no invoice: issue and void nothing by what it leaves unsaid"#,
       .unknown
     ),
     (
@@ -370,7 +370,7 @@ import Testing
         call: .getIssue, reason: "Items is a string",
         invoice: .theOneTheCallWasAbout(
           invoiceNo: "AB12345678", invoiceDate: "2024-01-02\n", standing: .voided)),
-      #"ecpay GetIssue: in the Data of ECPay's answer, which names invoice "AB12345678" of "2024-01-02\n", the one the call was about, and says that it was voided (作廢), Items is a string: ECPay's document says otherwise, so tell https://github.com/at-least/swift-ecpay. The call changes nothing at ECPay, and may be made again"#,
+      #"ecpay GetIssue: in the Data of ECPay's answer, which names invoice "AB12345678" of "2024-01-02\n", the one the call was about, and says that it was voided (作廢), Items is a string: ECPay's document says otherwise, so tell https://github.com/at-least/swift-ecpay. The call changes nothing at ECPay, and may be made again. This error does not say that there is no invoice: issue and void nothing by what it leaves unsaid"#,
       .unknown
     ),
     (
@@ -378,7 +378,7 @@ import Testing
         call: .getIssue, reason: "Items is a string",
         invoice: .theOneTheCallWasAbout(
           invoiceNo: "AB12345678", invoiceDate: nil, standing: .cancelled)),
-      #"ecpay GetIssue: in the Data of ECPay's answer, which names invoice "AB12345678", the one the call was about, and says that it was cancelled (註銷), Items is a string: ECPay's document says otherwise, so tell https://github.com/at-least/swift-ecpay. The call changes nothing at ECPay, and may be made again"#,
+      #"ecpay GetIssue: in the Data of ECPay's answer, which names invoice "AB12345678", the one the call was about, and says that it was cancelled (註銷), Items is a string: ECPay's document says otherwise, so tell https://github.com/at-least/swift-ecpay. The call changes nothing at ECPay, and may be made again. This error does not say that there is no invoice: issue and void nothing by what it leaves unsaid"#,
       .unknown
     ),
     (
@@ -386,7 +386,7 @@ import Testing
         call: .getIssue, reason: "Items is a string",
         invoice: .theOneTheCallWasAbout(
           invoiceNo: "AB12345678", invoiceDate: nil, standing: .cancelledAndVoided)),
-      #"ecpay GetIssue: in the Data of ECPay's answer, which names invoice "AB12345678", the one the call was about, and says that it was cancelled (註銷) and voided (作廢), Items is a string: ECPay's document says otherwise, so tell https://github.com/at-least/swift-ecpay. The call changes nothing at ECPay, and may be made again"#,
+      #"ecpay GetIssue: in the Data of ECPay's answer, which names invoice "AB12345678", the one the call was about, and says that it was cancelled (註銷) and voided (作廢), Items is a string: ECPay's document says otherwise, so tell https://github.com/at-least/swift-ecpay. The call changes nothing at ECPay, and may be made again. This error does not say that there is no invoice: issue and void nothing by what it leaves unsaid"#,
       .unknown
     ),
     (
@@ -394,14 +394,14 @@ import Testing
         call: .getIssue, reason: "Items is a string",
         invoice: .theOneTheCallWasAbout(
           invoiceNo: "AB12345678", invoiceDate: "2024-01-02\n", standing: nil)),
-      #"ecpay GetIssue: in the Data of ECPay's answer, which names invoice "AB12345678" of "2024-01-02\n", the one the call was about, Items is a string: ECPay's document says otherwise, so tell https://github.com/at-least/swift-ecpay. The call changes nothing at ECPay, and may be made again"#,
+      #"ecpay GetIssue: in the Data of ECPay's answer, which names invoice "AB12345678" of "2024-01-02\n", the one the call was about, Items is a string: ECPay's document says otherwise, so tell https://github.com/at-least/swift-ecpay. The call changes nothing at ECPay, and may be made again. This error does not say that there is no invoice: issue and void nothing by what it leaves unsaid"#,
       .unknown
     ),
     (
       .unexpectedReply(
         call: .getIssue, reason: "RtnCode is missing",
         invoice: .notKnownToBeTheOneTheCallWasAbout(invoiceNo: "AB12345678\n")),
-      #"ecpay GetIssue: in the Data of ECPay's answer, which names invoice "AB12345678\n", not known to be the one the call was about, RtnCode is missing: ECPay's document says otherwise, so tell https://github.com/at-least/swift-ecpay. The call changes nothing at ECPay, and may be made again"#,
+      #"ecpay GetIssue: in the Data of ECPay's answer, which names invoice "AB12345678\n", not known to be the one the call was about, RtnCode is missing: ECPay's document says otherwise, so tell https://github.com/at-least/swift-ecpay. The call changes nothing at ECPay, and may be made again. This error does not say that there is no invoice: issue and void nothing by what it leaves unsaid"#,
       .unknown
     ),
     (
@@ -432,12 +432,12 @@ import Testing
     (
       .replyForAnotherInvoice(
         call: .getIssue, member: "RelateNumber", asked: "a", answered: "b\n"),
-      #"ecpay GetIssue: ECPay's reply is about the invoice of RelateNumber "b\n", and "a" was asked about: take nothing from it. The call changes nothing at ECPay, and may be made again"#,
+      #"ecpay GetIssue: ECPay's reply is about the invoice of RelateNumber "b\n", and "a" was asked about: take nothing from it. The call changes nothing at ECPay, and may be made again. This error does not say that there is no invoice: issue and void nothing by what it leaves unsaid"#,
       .unknown
     ),
     (
       .replyForAnotherInvoice(call: .getIssue, member: "InvoiceNo", asked: "a", answered: nil),
-      #"ecpay GetIssue: ECPay's reply names no InvoiceNo, and "a" was asked about: take nothing from it. The call changes nothing at ECPay, and may be made again"#,
+      #"ecpay GetIssue: ECPay's reply names no InvoiceNo, and "a" was asked about: take nothing from it. The call changes nothing at ECPay, and may be made again. This error does not say that there is no invoice: issue and void nothing by what it leaves unsaid"#,
       .unknown
     ),
     (
@@ -472,7 +472,7 @@ import Testing
     ),
     (
       .dataUnreadable(call: .getIssue, EcpayUnreadableData(stepForServerLog: .padding)),
-      "ecpay GetIssue: the Data of ECPay's answer cannot be read with the invoice keys: check that the invoice HashKey and HashIV are the merchant's own. The call changes nothing at ECPay, and may be made again",
+      "ecpay GetIssue: the Data of ECPay's answer cannot be read with the invoice keys: check that the invoice HashKey and HashIV are the merchant's own. The call changes nothing at ECPay, and may be made again. This error does not say that there is no invoice: issue and void nothing by what it leaves unsaid",
       .unknown
     ),
     (
@@ -514,10 +514,14 @@ import Testing
     }
   }
 
-  @Test func anUnknownOutcomesTextSaysToLookTheInvoiceUpBeforeItIsSentAgain() {
+  @Test func anUnknownOutcomesTextSaysWhatIsNotToBeSentBeforeTheInvoiceIsLookedUp() {
     for (error, text, outcome) in everyError {
       let mayHaveIssued = outcome == .unknown && text.hasPrefix("ecpay Issue")
       #expect(text.contains("may have issued") == mayHaveIssued, "\(error)")
+      let lookUpFailed = outcome == .unknown && text.hasPrefix("ecpay GetIssue")
+      #expect(
+        error.description.contains("does not say that there is no invoice: issue and void nothing")
+          == lookUpFailed, "\(error)")
     }
     #expect(
       EcpayError.noAnswer(call: .invalid, "r").description

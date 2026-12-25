@@ -70,7 +70,7 @@ import Testing
       }
       #expect(
         want.description
-          == "ecpay GetIssue: the answer has HTTP status 500, where 200 was wanted, and its body could not be read: it is 1048577 bytes long, over the 1 MiB this package reads. The call changes nothing at ECPay, and may be made again"
+          == "ecpay GetIssue: the answer has HTTP status 500, where 200 was wanted, and its body could not be read: it is 1048577 bytes long, over the 1 MiB this package reads. The call changes nothing at ECPay, and may be made again. This error does not say that there is no invoice: issue and void nothing by what it leaves unsaid"
       )
     }
   }

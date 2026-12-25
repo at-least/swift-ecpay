@@ -83,6 +83,9 @@ public struct EcpayInvoiceClient: Sendable, CustomStringConvertible, CustomDebug
   /// An invoice that was voided or cancelled is found as any other: `standing` says whether it stands. A reply with an
   /// invoice that does not say so, by an `IIS_Issue_Status` and an `IIS_Invalid_Status` of 1 or 0 each, throws
   /// `.unexpectedReply`.
+  ///
+  /// No error says that there is no invoice, which the `RtnCode` 2 alone does: issue and void nothing by what an error
+  /// leaves unsaid.
   public func lookUpInvoice(
     _ query: EcpayLookUpInvoiceQuery, now: Date
   ) async throws(EcpayError) -> EcpayLookUpInvoiceOutput {
