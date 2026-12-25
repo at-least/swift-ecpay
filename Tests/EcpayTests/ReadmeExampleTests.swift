@@ -65,22 +65,33 @@ func checkoutForm(
   return (action: client.checkoutURL, fields: fields)
 }
 
-/// What the shop wrote down when it made a checkout form, and whether `answerToCallback`, or the shop's own asking, has
-/// marked it paid since.
+/// What the shop wrote down when it made a checkout form, and whether `answerToCallback`, the shop's own asking or a person
+/// who looked in ECPay's merchant console has had it marked paid since.
 struct Order {
   var tradeNo: String
   var amount: Int
   var paid: Bool
 }
 
-/// Whether `trade` is one of BNPL (無卡分期), whose TradeStatus 1 alone is not taken for a payment. ECPay's document of
-/// QueryTradeInfo (https://developers.ecpay.com.tw/2890/) says of 1 that the trade is paid, and in its note for BNPL that the
-/// buyer's application succeeded and that the payment is told by the ReturnURL alone. What ECPay answers about a BNPL trade
-/// nobody has seen. So one is paid once a callback to the ReturnURL has said so with RtnCode 1 and the status is 1 too.
+/// Whether TradeStatus 1 of `trade` says by itself that the trade is paid. It does not of a BNPL trade (無卡分期), and not of
+/// one whose PaymentType is missing or empty, which may be one: nobody has seen what ECPay answers about a BNPL trade, and
+/// about an unpaid trade its stage answers an empty PaymentType. A trade of which this is false is paid once a callback to
+/// the ReturnURL has said so with RtnCode 1 and the status is 1 too.
 ///
-/// ECPay's list of payment types (https://developers.ecpay.com.tw/5686/) has BNPL_URICH and BNPL_ZINGALA, and may get more.
-func isBNPL(_ trade: EcpayQueryTradeInfoOutput) -> Bool {
-  trade.paymentType?.hasPrefix("BNPL") == true
+/// ECPay's documents, read on 2026-12-25, say of BNPL:
+/// - https://developers.ecpay.com.tw/2890/ (QueryTradeInfo): the ReturnURL alone tells the result of the payment
+///   (BNPL只能透過 ReturnURL 來接收付款結果通知), and TradeStatus 1 is that the buyer's application succeeded
+///   (消費者申請成功), where it is a paid trade of every other method.
+/// - https://developers.ecpay.com.tw/36659/ (the BNPL order): that result comes 1 to 3 working days after the approval, and
+///   where it does not, the shop is to ask QueryTradeInfo. No document says how that answer then tells a paid trade from
+///   one that is approved.
+/// - https://developers.ecpay.com.tw/37517/ (the callback to the PaymentInfoURL): RtnCode 2 is an application under way, any
+///   other a failure, and neither says that the application succeeded or that anything was paid. The PaymentType of its own
+///   example is CVS_CVS, so that callback does not tell a BNPL trade by it.
+/// - https://developers.ecpay.com.tw/5686/ (the payment types): BNPL_URICH and BNPL_ZINGALA. It may get more.
+func statusAloneSaysPaid(_ trade: EcpayQueryTradeInfoOutput) -> Bool {
+  guard let paymentType = trade.paymentType, !paymentType.isEmpty else { return false }
+  return !paymentType.hasPrefix("BNPL")
 }
 
 /// What a ReturnURL handler answers ECPay. `body` is the decoded fields of the POST body, `order` finds the shop's own
@@ -97,8 +108,11 @@ func isBNPL(_ trade: EcpayQueryTradeInfoOutput) -> Bool {
 /// print the slip, which has a deadline of its own on it. The shop asks about one order after another: ECPay answers calls
 /// that come too fast with status 403, and wants 30 minutes without one.
 ///
-/// Its own asking marks no order paid whose trade `isBNPL`: status 1 is no word of the payment there. Where such an order
-/// stays unpaid with status 1, somebody looks the trade up in ECPay's merchant console.
+/// Its own asking marks no order paid by a status 1 of which `statusAloneSaysPaid` is false, and does not pass over that
+/// order either: the buyer may have paid, and every callback that said so may have been refused here. It tells a person of
+/// each such order. By ECPay's document the payment's result comes 1 to 3 working days after the approval, and the answer
+/// does not say when that was: so the result is late once 3 working days have passed since the asking that first gave status
+/// 1. The person then looks the trade up in ECPay's merchant console, and has the order marked paid where that says so.
 func answerToCallback(
   client: EcpayPaymentClient, body: [(name: String, value: String)],
   order: (String) -> Order?, markPaid: (String) -> Void, log: (String) -> Void
@@ -120,7 +134,9 @@ func answerToCallback(
     return refusal
   }
   // Any other RtnCode is no payment, or none yet. The callback is answered "1|OK" and does not come again, so its code is
-  // written down here. Should the order be paid later, the shop's own asking finds it.
+  // written down here. Should the order be paid later, the shop's own asking finds it, but for a trade of BNPL: its payment is
+  // told by another callback to the ReturnURL, with RtnCode 1, and where that never comes or is refused here, the asking has
+  // a person look the trade up.
   guard callback.field("RtnCode") == "1" else {
     log(
       "a callback about order \(recorded.tradeNo) has RtnCode \(callback.field("RtnCode") ?? "none"), and 1 alone is a payment: look the trade up in ECPay's merchant console"
@@ -131,8 +147,9 @@ func answerToCallback(
   // sends, which is no payment.
   guard callback.field("SimulatePaid") != "1", !recorded.paid else { return "1|OK" }
   // ECPay's signature does not hold where one field ends and the next begins, so the callback says only which trade to ask
-  // ECPay about, and the answer alone says whether it is paid, and with what amount. Of a BNPL trade the answer does not say
-  // that for certain, as `isBNPL` tells: it is marked paid here because this callback has RtnCode 1 and the answer agrees.
+  // ECPay about, and the answer alone says whether it is paid, and with what amount. Where `statusAloneSaysPaid` is false the
+  // answer does not say that for certain: the order is marked paid here because this callback has RtnCode 1 and the answer
+  // agrees.
   // Where many callbacks come at once, ECPay may answer this call with status 403 too, as one that comes too fast: the
   // callback is then refused as below.
   let trade: EcpayQueryTradeInfoOutput
@@ -158,23 +175,28 @@ enum InvoicingError: Error, Equatable {
   /// payment failed (10200095) or the BNPL application was refused (10200163); ECPay's stage answers 10200047 for a
   /// trade it does not know.
   case tradeHasAnotherStatus(tradeNo: String, status: String?)
-  /// ECPay says that the trade is paid, and its amount is no whole number, nil where ECPay names none.
-  case amountIsNoNumber(tradeNo: String, amount: String?)
+  /// The trade's status is 1, which does not say by itself that this trade is paid, as `statusAloneSaysPaid` tells, and the
+  /// order is not marked paid, as no callback has said so. It is no order that nobody paid: the buyer may have. Tell a person,
+  /// who looks the trade up in ECPay's merchant console once the result is late, as `answerToCallback` says, and has the
+  /// order marked paid where that says so. `paymentType` is nil where ECPay names none.
+  case paymentToBeConfirmedInMerchantConsole(tradeNo: String, paymentType: String?)
+  /// ECPay says that the trade is paid, with another amount than the order's, nil where ECPay names none. Tell a person, who
+  /// looks the trade up in ECPay's merchant console: nothing is invoiced.
+  case tradeHasAnotherAmount(tradeNo: String, amount: String?, wanted: Int)
   /// The trade's invoice was voided (作廢) or cancelled (註銷). ECPay takes a RelateNumber once, so where the trade is to
   /// have another invoice, that one needs a RelateNumber of its own.
   case invoiceDoesNotStand(tradeNo: String, invoiceNo: String)
 }
 
-/// Asks ECPay whether the trade of `order` is paid and, if so, issues its invoice, unless it has one: the invoice's number,
-/// or nil for a trade that is not known to be paid.
+/// Asks ECPay whether the trade of `order` is paid, with the order's amount, and if so issues its invoice, unless it has one:
+/// the invoice's number, or nil for a trade whose status is 0.
 ///
-/// That is a trade whose status is 0: one nobody has paid yet, and also one whose bank has not answered ECPay yet, or whose
-/// BNPL application is not decided. By ECPay's document of QueryTradeInfo, ask again ten minutes later for a card or TWQR;
-/// for ATM, CVS, BARCODE and BNPL, wait for the callback. Where none comes, the shop's own asking finds the payment of any
-/// but BNPL, as `answerToCallback` says.
+/// That is one nobody has paid yet, and also one whose bank has not answered ECPay yet, or whose BNPL application is not
+/// decided. By ECPay's document of QueryTradeInfo, ask again ten minutes later for a card or TWQR; for ATM, CVS, BARCODE and
+/// BNPL, wait for the callback. Where none comes, the shop's own asking does what `answerToCallback` says.
 ///
-/// It is also a BNPL trade whose status is 1 and whose `order` is not marked paid: no callback has told of its payment, and
-/// the status alone does not, as `isBNPL` says.
+/// `order` is the shop's record as it is now: read it again after `markPaid`, as one that was read before still says that the
+/// order is not paid, and a BNPL trade then throws `paymentToBeConfirmedInMerchantConsole`.
 ///
 /// The trade's number is the invoice's RelateNumber too, and ECPay takes 123abc456 and 123ABC456 as one RelateNumber: of two
 /// trades whose numbers differ by letter case alone, the second is given the number of the first's invoice and has none of
@@ -184,13 +206,17 @@ func invoicePaidTrade(clients: EcpayClients, order: Order) async throws -> Strin
   let trade = try await clients.payment.queryTradeInfo(merchantTradeNo: tradeNo, now: Date())
   switch trade.tradeStatus {
   case "1":
-    guard order.paid || !isBNPL(trade) else { return nil }
+    guard order.paid || statusAloneSaysPaid(trade) else {
+      throw InvoicingError.paymentToBeConfirmedInMerchantConsole(
+        tradeNo: tradeNo, paymentType: trade.paymentType)
+    }
   case "0": return nil
   default:
     throw InvoicingError.tradeHasAnotherStatus(tradeNo: tradeNo, status: trade.tradeStatus)
   }
-  guard let amount = trade.tradeAmt.flatMap({ Int64($0) }) else {
-    throw InvoicingError.amountIsNoNumber(tradeNo: tradeNo, amount: trade.tradeAmt)
+  guard trade.tradeAmt == String(order.amount) else {
+    throw InvoicingError.tradeHasAnotherAmount(
+      tradeNo: tradeNo, amount: trade.tradeAmt, wanted: order.amount)
   }
   // The look-up returns the invoice or ECPay's word that there is none, and throws every other answer: an invoice is issued
   // only where ECPay says that there is none.
@@ -211,11 +237,11 @@ func invoicePaidTrade(clients: EcpayClients, order: Order) async throws -> Strin
       donation: .no,
       carrierType: .ecpay,
       taxType: .dutiable,
-      salesAmount: amount,
+      salesAmount: Int64(order.amount),
       items: [
         EcpayInvoiceItem(
           itemSeq: 1, itemName: "Phone case", itemCount: 1, itemWord: "pc",
-          itemPrice: Double(amount), itemTaxType: .dutiable, itemAmount: Double(amount))
+          itemPrice: Double(order.amount), itemTaxType: .dutiable, itemAmount: Double(order.amount))
       ],
       invType: .general,
       vat: .taxIncluded),
@@ -362,11 +388,10 @@ private let serverEnvironment = deadProxyEnvironment.merging([
 
   /// ECPay's signed answer about order0001.
   private func trade(
-    status: String?, amount: String?, paymentType: String = "Credit_CreditCard"
+    status: String?, amount: String?, paymentType: String? = "Credit_CreditCard"
   ) -> FakeAnswer {
-    var fields: [(name: String, value: String)] = [
-      (name: "MerchantTradeNo", value: "order0001"), (name: "PaymentType", value: paymentType),
-    ]
+    var fields: [(name: String, value: String)] = [(name: "MerchantTradeNo", value: "order0001")]
+    if let paymentType { fields.append((name: "PaymentType", value: paymentType)) }
     if let amount { fields.append((name: "TradeAmt", value: amount)) }
     if let status { fields.append((name: "TradeStatus", value: status)) }
     return FakeAnswer(body: signedTradeInfoReply(fields))
@@ -468,7 +493,7 @@ private let serverEnvironment = deadProxyEnvironment.merging([
   /// A server that answers `invoicePaidTrade` about order0001, marked paid or not: a trade of `status`, `amount` and
   /// `paymentType`, `found` what GetIssue answers and `issued` what Issue does.
   private func invoicing(
-    status: String? = "1", amount: String? = "300", paymentType: String = "Credit_CreditCard",
+    status: String? = "1", amount: String? = "300", paymentType: String? = "Credit_CreditCard",
     paid: Bool = false, found: String = #"{"RtnCode":2}"#,
     issued: String = #"{"RtnCode":1,"InvoiceNo":"AB12345678"}"#
   ) async throws -> (result: Result<String?, any Error>, asked: [String]) {
@@ -504,24 +529,36 @@ private let serverEnvironment = deadProxyEnvironment.merging([
     #expect(unpaid.asked == ["QueryTradeInfo"])
   }
 
-  @Test(arguments: ["BNPL_URICH", "BNPL_ZINGALA"])
-  func theExampleIssuesNoInvoiceForABNPLTradeByItsStatusAlone(_ paymentType: String) async throws {
-    let applied = try await invoicing(paymentType: paymentType)
-    #expect(try applied.result.get() == nil)
-    #expect(applied.asked == ["QueryTradeInfo"])
+  // stage answers an empty PaymentType about an unpaid trade, and nobody has seen the answer about a BNPL trade
+  @Test(arguments: ["BNPL_URICH", "BNPL_ZINGALA", "", nil])
+  func theExampleHasAPersonConfirmATradeThatStatus1DoesNotSayIsPaidAndNoCallbackDid(
+    _ paymentType: String?
+  ) async throws {
+    let unconfirmed = try await invoicing(paymentType: paymentType)
+    #expect(
+      throws: InvoicingError.paymentToBeConfirmedInMerchantConsole(
+        tradeNo: "order0001", paymentType: paymentType)
+    ) {
+      try unconfirmed.result.get()
+    }
+    #expect(unconfirmed.asked == ["QueryTradeInfo"])
     // once a callback has had the order marked paid
     let paid = try await invoicing(paymentType: paymentType, paid: true)
     #expect(try paid.result.get() == "AB12345678")
     #expect(paid.asked == ["QueryTradeInfo", "GetIssue", "Issue"])
-    let applying = try await invoicing(status: "0", paymentType: paymentType, paid: true)
-    #expect(try applying.result.get() == nil)
-    #expect(applying.asked == ["QueryTradeInfo"])
+    // of a trade that is not approved, or that nobody paid, there is nothing to confirm
+    for markedPaid in [false, true] {
+      let undecided = try await invoicing(
+        status: "0", paymentType: paymentType, paid: markedPaid)
+      #expect(try undecided.result.get() == nil)
+      #expect(undecided.asked == ["QueryTradeInfo"])
+    }
   }
 
   @Test func theExampleInvoicesATradeOfAnotherMethodByItsStatusThoughItsOrderIsNotMarkedPaid()
     async throws
   {
-    for paymentType in ["Credit_CreditCard", "ATM_TAISHIN", "TWQR_OPAY", ""] {
+    for paymentType in ["Credit_CreditCard", "ATM_TAISHIN", "TWQR_OPAY"] {
       let paid = try await invoicing(paymentType: paymentType)
       #expect(try paid.result.get() == "AB12345678", "\(paymentType)")
     }
@@ -558,12 +595,15 @@ private let serverEnvironment = deadProxyEnvironment.merging([
     }
   }
 
-  @Test(arguments: ["", "300.5", "NT$300", nil])
-  func theExampleSaysThatAPaidTradesAmountIsNoNumber(_ amount: String?) async throws {
-    let unread = try await invoicing(amount: amount)
-    #expect(unread.asked == ["QueryTradeInfo"])
-    #expect(throws: InvoicingError.amountIsNoNumber(tradeNo: "order0001", amount: amount)) {
-      try unread.result.get()
+  @Test(arguments: ["1", "3000", "", "300.5", "NT$300", nil])
+  func theExampleInvoicesNoTradePaidWithAnotherAmountThanTheOrders(_ amount: String?) async throws {
+    let other = try await invoicing(amount: amount, paid: true)
+    #expect(other.asked == ["QueryTradeInfo"])
+    #expect(
+      throws: InvoicingError.tradeHasAnotherAmount(
+        tradeNo: "order0001", amount: amount, wanted: 300)
+    ) {
+      try other.result.get()
     }
   }
 

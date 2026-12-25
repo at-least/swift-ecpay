@@ -345,7 +345,7 @@ public struct EcpayQueryTradeInfoOutput: Equatable, Sendable {
   /// `yyyy/MM/dd HH:mm:ss` in Taipei.
   public var paymentDate: String? { field("PaymentDate") }
   /// How the trade was paid, as in ECPay's list (https://developers.ecpay.com.tw/5686/): `Credit_CreditCard`, and for BNPL
-  /// (無卡分期) `BNPL_URICH` and `BNPL_ZINGALA`.
+  /// (無卡分期) `BNPL_URICH` and `BNPL_ZINGALA`. Stage's answer about an unpaid trade has it empty.
   public var paymentType: String? { field("PaymentType") }
   public var handlingCharge: String? { field("HandlingCharge") }
   public var paymentTypeChargeFee: String? { field("PaymentTypeChargeFee") }
@@ -355,11 +355,22 @@ public struct EcpayQueryTradeInfoOutput: Equatable, Sendable {
   /// not paid (交易訂單成立未付款), which it answers too while the bank has not answered ECPay yet; `"1"` paid (交易訂單成立已付款);
   /// `"10200095"` the payment failed.
   ///
-  /// Its note for BNPL (無卡分期) says other things of the same values: `"0"` the buyer's application was received
-  /// (消費者申請已受理), `"1"` it succeeded (消費者申請成功), `"10200163"` it failed (消費者申請失敗), and the result of the payment
-  /// comes by the `ReturnURL` alone. The two statements do not agree on the `"1"` of a BNPL trade, one whose `paymentType`
-  /// starts with `BNPL`, and nobody has seen what ECPay answers about one. So take such a trade for paid only once a callback
-  /// to the `ReturnURL` that `verifiedCallback(_:)` verified has said so with `RtnCode` 1, and this is `"1"` too.
+  /// Of a BNPL trade (無卡分期) `"1"` does not say by itself that it is paid. ECPay's documents, read 2026-12-25, say:
+  /// - https://developers.ecpay.com.tw/2890/, in its note for BNPL: `"0"` is an application received (消費者申請已受理), `"1"`
+  ///   one that succeeded (消費者申請成功), `"10200163"` one that failed (消費者申請失敗), and the result of the payment comes by the
+  ///   `ReturnURL` alone (BNPL只能透過 ReturnURL 來接收付款結果通知).
+  /// - https://developers.ecpay.com.tw/36659/, the BNPL order: that result is sent 1 to 3 working days after the approval, and
+  ///   where it does not come in that time the shop is to ask QueryTradeInfo for the state of the payment. No document says
+  ///   how that answer then tells a paid trade from one that is approved.
+  /// - https://developers.ecpay.com.tw/37517/, the callback to the `PaymentInfoURL`: `RtnCode` 2 is an application under way
+  ///   (交易狀態為申請中), any other a failure (其餘為失敗), and neither says that the application succeeded or that anything was
+  ///   paid (不代表已申請成功或付款成功). The `PaymentType` of its own example is `CVS_CVS`.
+  /// - https://developers.ecpay.com.tw/5686/: the `PaymentType` of a BNPL trade is `BNPL_URICH` or `BNPL_ZINGALA`.
+  ///
+  /// Nobody has seen what ECPay answers about a BNPL trade, its `paymentType` neither, and that of an unpaid trade is empty in
+  /// stage's answer. So take a trade whose `paymentType` starts with `BNPL`, is empty or is nil for paid only once a callback
+  /// to the `ReturnURL` that `verifiedCallback(_:)` verified has said so with `RtnCode` 1, and this is `"1"` too. Where that
+  /// callback is late, look the trade up in ECPay's merchant console: this alone cannot tell.
   ///
   /// For a `MerchantTradeNo` ECPay does not know, stage answers `"10200047"` with the request's own `MerchantID` and
   /// `MerchantTradeNo`, amounts of `0`, every date and `TradeNo` empty, and no `StoreID` or `CustomField` at all.
