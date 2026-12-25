@@ -394,6 +394,13 @@ whether ECPay did what was asked. Every other answer with a status that is not 2
 `EcpayURLs.custom(origin:)` points a client at a server of your own that stands in for ECPay. A client sends only
 to `https://`, or to `http://` on a loopback host, and refuses a URL with an `@`, a query or a fragment.
 
+A stand-in that refuses the connection, as one that is not running, is told by how the origin names its host. At a name, as
+`http://localhost:8080`, that is `EcpayError.notSent`, as it is for ECPay's own hosts, which are names. At an address in
+numbers, as `http://127.0.0.1:8080`, it is `EcpayError.noAnswer`, whose `requestOutcome` is `.unknown`: the system may give
+the same error there for a connection that stood and then broke. So a test of what your program does where ECPay got nothing
+gives the stand-in as `localhost`. A connection that is made and then cut is `.noAnswer` at both, as the request may have
+gone out.
+
 The package never reads the process's environment: the client is given it. Requests go through the proxy that
 `HTTPS_PROXY` names there, unless `NO_PROXY` names the host; a proxy set in macOS's own network settings is not
 used. Only an `http://host:port` proxy without credentials is supported; an `HTTPS_PROXY` that is set and cannot be

@@ -20,6 +20,15 @@ public struct EcpayURLs: Equatable, Sendable {
     invoice: "https://einvoice.ecpay.com.tw/B2CInvoice/")
 
   /// The URLs of a server standing in for ECPay at `origin`: `<origin>/Cashier/` and `<origin>/B2CInvoice/`.
+  ///
+  /// How `origin` names its host decides what a connection that the stand-in refuses is, as one that is not running does:
+  /// - at a name, as `http://localhost:8080`, it is `EcpayError.notSent`, whose `requestOutcome` is `.notSent`. ECPay's own
+  ///   hosts are names, so a refusal of theirs is this;
+  /// - at an address in numbers, as `http://127.0.0.1:8080`, it is `EcpayError.noAnswer`, whose `requestOutcome` is
+  ///   `.unknown`, as the system may give the same error there for a connection that stood and then broke.
+  ///
+  /// So a test of what a program does where ECPay got nothing gives the stand-in by its name. A connection that is made and
+  /// then cut is `.noAnswer` at both, as the request may have gone out.
   public static func custom(origin: String) -> EcpayURLs {
     // Without its last slash, `https://` would make `Cashier` the host.
     let trimmed =
