@@ -203,7 +203,8 @@ import Testing
       (#"{"RtnCode":"1"}"#, "RtnCode is a string, where a whole number was wanted", nil),
       (
         #"{"RtnCode":1.5}"#,
-        "RtnCode is a number that is no whole one, where a whole number was wanted", nil
+        "RtnCode is a number written with a fraction or an exponent, where a whole number was wanted",
+        nil
       ),
       (
         #"{"RtnCode":1,"IIS_Relate_Number":"o1","IIS_Number":"AB12345678","IIS_Issue_Status":"1","IIS_Invalid_Status":"0","Items":"x"}"#,
@@ -578,7 +579,7 @@ import Testing
     // each answer names the invoice of the call by all that the call named it by, and lacks the RtnCode alone
     for (member, found) in [
       ("", "missing"), (#""RtnCode":null,"#, "null"), (#""RtnCode":"1","#, "a string"),
-      (#""RtnCode":1.5,"#, "a number that is no whole one"),
+      (#""RtnCode":1.5,"#, "a number written with a fraction or an exponent"),
     ] {
       let ended = try await errors(
         answering: encryptedEnvelope(
@@ -593,6 +594,61 @@ import Testing
               invoice: .notKnownToBeTheOneTheCallWasAbout(invoiceNo: "AB12345678"))
           })
       #expect(ended.map { $0?.requestOutcome } == [.unknown, .unknown, .unknown])
+    }
+  }
+
+  @Test func anErrorSaysOfANumberWhatIsWrongWithItWhereItWasWanted() async throws {
+    let isWrittenOtherwise = "is a number written with a fraction or an exponent"
+    let isOutsideInt64 = "is a whole number outside the range of Int64"
+    for (number, found) in [
+      ("1.5", isWrittenOtherwise), ("1.0", isWrittenOtherwise), ("1e3", isWrittenOtherwise),
+      ("1E3", isWrittenOtherwise), ("9223372036854775808", isOutsideInt64),
+      ("-9223372036854775809", isOutsideInt64),
+    ] {
+      #expect(
+        try await errors(answering: encryptedEnvelope(json: #"{"RtnCode":\#(number)}"#))
+          == [EcpayCall.issue, .invalid, .getIssue].map {
+            .unexpectedReply(
+              call: $0, reason: "RtnCode \(found), where a whole number was wanted", invoice: nil)
+          }, "\(number)")
+    }
+
+    let standing = EcpayInvoiceNamedInReply.theOneTheCallWasAbout(
+      EcpayPartlyReadInvoice(invoiceNo: "AB12345678", invoiceDate: nil, standing: .stands))
+    for (member, reason) in [
+      (
+        #""Items":[{"ItemSeq":1.5}]"#,
+        "ItemSeq of item 1 of Items \(isWrittenOtherwise), where a whole number or null was wanted"
+      ),
+      (
+        #""Items":[{"ItemSeq":9223372036854775808}]"#,
+        "ItemSeq of item 1 of Items \(isOutsideInt64), where a whole number or null was wanted"
+      ),
+      (
+        #""Items":[{"ItemPrice":1e999}]"#,
+        "ItemPrice of item 1 of Items is a number outside the range of Double, where a finite number or null was wanted"
+      ),
+      (
+        #""Items":[{"ItemPrice":-1e999}]"#,
+        "ItemPrice of item 1 of Items is a number outside the range of Double, where a finite number or null was wanted"
+      ),
+      // where no number was wanted, it is wrong as a number, however it is written
+      (
+        #""Items":[{"ItemName":1.5}]"#,
+        "ItemName of item 1 of Items is a number, where a string or null was wanted"
+      ),
+      (
+        #""Items":9223372036854775808"#, "Items is a number, where an array or null was wanted"
+      ),
+    ] {
+      let json =
+        #"{"RtnCode":1,"IIS_Relate_Number":"o1","IIS_Number":"AB12345678","IIS_Issue_Status":"1","IIS_Invalid_Status":"0",\#(member)}"#
+      #expect(
+        throws: EcpayError.unexpectedReply(call: .getIssue, reason: reason, invoice: standing),
+        "\(member)"
+      ) {
+        try decodeLookUpInvoiceOutput(parseJSON(json.utf8), askedFor: .relateNumber("o1"))
+      }
     }
   }
 

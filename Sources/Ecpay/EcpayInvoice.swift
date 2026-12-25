@@ -755,10 +755,7 @@ private struct ReplyMembers {
     guard let member = object.member("RtnCode") else {
       throw unexpected("RtnCode", isFound: "missing", wanted: "a whole number")
     }
-    guard case .number(let number) = member, let code = number.int64 else {
-      throw unexpected("RtnCode", is: member, wanted: "a whole number")
-    }
-    return code
+    return try wholeNumber(member, name: "RtnCode", wanted: "a whole number")
   }
 
   /// ECPay's `RtnMsg`, whatever its kind: `textOfMessage` says why.
@@ -774,23 +771,39 @@ private struct ReplyMembers {
 
   func int64(_ name: String) throws(EcpayError) -> Int64 {
     switch object.member(name) {
-    case nil, .null: return 0
-    case .some(let member):
-      guard case .number(let number) = member, let value = number.int64 else {
-        throw unexpected(name, is: member, wanted: "a whole number or null")
-      }
-      return value
+    case nil, .null: 0
+    case .some(let member): try wholeNumber(member, name: name, wanted: "a whole number or null")
     }
   }
 
+  /// `value`, that of the member `name`, as a whole number.
+  private func wholeNumber(
+    _ value: JSONValue, name: String, wanted: String
+  ) throws(EcpayError) -> Int64 {
+    guard case .number(let number) = value else {
+      throw unexpected(name, is: value, wanted: wanted)
+    }
+    guard let whole = number.int64 else {
+      throw unexpected(
+        name,
+        isFound: number.hasFractionOrExponent
+          ? "a number written with a fraction or an exponent"
+          : "a whole number outside the range of Int64",
+        wanted: wanted)
+    }
+    return whole
+  }
+
   func double(_ name: String) throws(EcpayError) -> Double {
+    let wanted = "a finite number or null"
     switch object.member(name) {
     case nil, .null: return 0
-    case .some(let member):
-      guard case .number(let number) = member, let value = number.double else {
-        throw unexpected(name, is: member, wanted: "a finite number or null")
+    case .number(let number):
+      guard let value = number.double else {
+        throw unexpected(name, isFound: "a number outside the range of Double", wanted: wanted)
       }
       return value
+    case .some(let other): throw unexpected(name, is: other, wanted: wanted)
     }
   }
 
@@ -874,13 +887,14 @@ private struct ReplyMembers {
       itemRemark: try members.string("ItemRemark"))
   }
 
-  /// The error of the member `name`, by the kind of its `value` and never by the value.
+  /// The error of the member `name`, by the kind of its `value` and never by the value. A number that was wanted and cannot
+  /// be read is none of these: `wholeNumber` and `double` say what is wrong with it.
   private func unexpected(_ name: String, is value: JSONValue, wanted: String) -> EcpayError {
     let kind =
       switch value {
       case .null: "null"
       case .bool: "true or false"
-      case .number(let number): number.int64 == nil ? "a number that is no whole one" : "a number"
+      case .number: "a number"
       case .string: "a string"
       case .array: "an array"
       case .object: "an object"

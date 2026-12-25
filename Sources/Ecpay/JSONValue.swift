@@ -11,19 +11,20 @@ struct JSONNumber: Sendable, Equatable {
     self.raw = raw
   }
 
-  /// The number as a signed 64-bit integer: digits alone with an optional leading `-`. A literal with a fraction
-  /// or an exponent (`1.0`, `1e3`) is nil, as is one outside Int64.
-  var int64: Int64? {
-    for byte in raw.utf8
-    where byte == UInt8(ascii: ".") || byte == UInt8(ascii: "e")
-      || byte == UInt8(ascii: "E")
-    {
-      return nil
+  /// Whether the literal is written with a fraction or an exponent (`1.0`, `1e3`), whatever its value.
+  var hasFractionOrExponent: Bool {
+    raw.utf8.contains {
+      $0 == UInt8(ascii: ".") || $0 == UInt8(ascii: "e") || $0 == UInt8(ascii: "E")
     }
-    return Int64(raw)
   }
 
-  /// The number as a Double, or nil when the literal is too large for one.
+  /// The number as a signed 64-bit integer: digits alone with an optional leading `-`. A literal that
+  /// `hasFractionOrExponent` is nil, as is one outside Int64.
+  var int64: Int64? {
+    hasFractionOrExponent ? nil : Int64(raw)
+  }
+
+  /// The number as a Double, or nil when the literal is outside its range.
   var double: Double? {
     guard let value = Double(raw), value.isFinite else { return nil }
     return value
