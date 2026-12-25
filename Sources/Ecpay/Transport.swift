@@ -107,20 +107,28 @@ func post(
     {
       return .failure(.answerTooLarge(status: status, declaredLength: declared))
     }
-    var answer = Data()
-    do {
-      for try await chunk in response.body {
-        if answer.count + chunk.readableBytes > ecpayBodyLimit {
-          return .failure(.answerTooLarge(status: status, declaredLength: nil))
-        }
-        answer.append(contentsOf: chunk.readableBytesView)
-      }
-    } catch {
-      if Task.isCancelled { return .failure(.cancelled(requestHandedOver: true)) }
-      return .failure(.bodyReadFailed(status: status, reason: String(describing: error)))
-    }
-    return .success(HTTPAnswer(status: status, body: answer))
+    return await readAnswer(status: status, body: response.body)
   }
+}
+
+/// The answer whose head had `status`, once every chunk of `body` is read, at most `ecpayBodyLimit` bytes of them. ECPay has
+/// taken the request by then, so a cancellation while a chunk is waited for says that it was handed over.
+func readAnswer(
+  status: Int, body: some AsyncSequence<ByteBuffer, any Error>
+) async -> Result<HTTPAnswer, TransportError> {
+  var answer = Data()
+  do {
+    for try await chunk in body {
+      if answer.count + chunk.readableBytes > ecpayBodyLimit {
+        return .failure(.answerTooLarge(status: status, declaredLength: nil))
+      }
+      answer.append(contentsOf: chunk.readableBytesView)
+    }
+  } catch {
+    if Task.isCancelled { return .failure(.cancelled(requestHandedOver: true)) }
+    return .failure(.bodyReadFailed(status: status, reason: String(describing: error)))
+  }
+  return .success(HTTPAnswer(status: status, body: answer))
 }
 
 /// The sockets are NIO's own on macOS as on Linux. AsyncHTTPClient's default on macOS is Network.framework: there a

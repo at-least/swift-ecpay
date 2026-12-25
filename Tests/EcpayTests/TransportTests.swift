@@ -382,18 +382,32 @@ import Testing
   }
 }
 
+/// Waits until the task it runs in is cancelled.
+private func untilCancelled() async {
+  while !Task.isCancelled {
+    // it throws as soon as the task is cancelled, which the loop's condition then sees
+    try? await Task.sleep(for: .seconds(60))
+  }
+}
+
+/// The body of an answer whose head has come and of which no chunk ever does. It says on `asked` that a chunk is waited for,
+/// and a cancellation of that wait throws what AsyncHTTPClient's own body does.
+private struct BodyThatNeverComes: AsyncSequence, AsyncIteratorProtocol {
+  let asked: AsyncStream<Void>.Continuation
+
+  func makeAsyncIterator() -> Self { self }
+
+  func next() async throws -> ByteBuffer? {
+    asked.yield()
+    await untilCancelled()
+    throw CancellationError()
+  }
+}
+
 /// A call that is cancelled ends with an error, or with the answer it already had, and never stops the program.
 @Suite struct CancelledCallTests {
   private let url = URL(filePath: "/order")
   private let answer = HTTPAnswer(status: 200, body: Data("a=1".utf8))
-
-  /// Waits until the task it runs in is cancelled.
-  private func untilCancelled() async {
-    while !Task.isCancelled {
-      // it throws as soon as the task is cancelled, which the loop's condition then sees
-      try? await Task.sleep(for: .seconds(60))
-    }
-  }
 
   @Test func aCallCancelledBeforeItStartsSendsNothing() async throws {
     try await withFakeECPay(answering: FakeAnswer(status: 500)) { fake in
@@ -412,14 +426,11 @@ import Testing
     }
   }
 
-  @Test(arguments: ["the head", "the body"])
-  func aCallCancelledOnceItsRequestHasArrivedIsCancelledWithAnUnknownOutcome(
-    waitingFor part: String
-  ) async throws {
+  @Test func aCallCancelledOnceItsRequestHasArrivedIsCancelledWithAnUnknownOutcome() async throws {
     let (arrivals, arrived) = AsyncStream.makeStream(of: Void.self)
-    var stalled = FakeAnswer(stallsBeforeBody: true)
-    stalled.stallsBeforeHead = part == "the head"
-    let answer = stalled
+    var silence = FakeAnswer()
+    silence.stallsBeforeHead = true
+    let answer = silence
     let responder: @Sendable (Received) -> FakeAnswer = { _ in
       arrived.yield()
       return answer
@@ -432,14 +443,29 @@ import Testing
         }
       }
       for await _ in arrivals { break }
-      // the head is then read, most likely; were it not, the end would be the same
-      if part == "the body" { try await Task.sleep(for: .milliseconds(100)) }
       let cancelledAt = ContinuousClock.now
       call.cancel()
       let error = try #require(await call.value)
       #expect(ContinuousClock.now - cancelledAt < .seconds(10), "it waited for the bound of 30 s")
       #expect(error == .cancelled(call: .issue, requestHandedOver: true))
       #expect(error.requestOutcome == .unknown)
+    }
+  }
+
+  // The body is given here and not sent by the fake, as nothing outside the client tells when it has read the head.
+  @Test func aCallCancelledWhileItWaitsForTheAnswersBodyIsCancelledWithItsRequestHandedOver()
+    async throws
+  {
+    let (asks, asked) = AsyncStream.makeStream(of: Void.self)
+    let reading = Task { await readAnswer(status: 200, body: BodyThatNeverComes(asked: asked)) }
+    for await _ in asks { break }
+    reading.cancel()
+    let result = await reading.value
+    guard case .failure(.cancelled(requestHandedOver: true)) = result else {
+      Issue.record(
+        "readAnswer, cancelled while it waited for a chunk of the body, gave \(result), where the failure .cancelled(requestHandedOver: true) was wanted"
+      )
+      return
     }
   }
 
