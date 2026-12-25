@@ -12,21 +12,27 @@ enum ProxyRoute: Equatable, Sendable {
   case invalid(String)
 }
 
-/// `HTTPS_PROXY` and `NO_PROXY` (each also in lowercase, the uppercase name first). There is no `HTTP_PROXY`: a
-/// request goes over `http://` only to a loopback host, which is never proxied.
+/// `HTTPS_PROXY`, `ALL_PROXY` where that is not set, and `NO_PROXY` (each also in lowercase, the uppercase name first; one
+/// that is blank is not set). There is no `HTTP_PROXY`: a request goes over `http://` only to a loopback host, which is
+/// never proxied.
 struct ProxySettings: Equatable, Sendable {
+  /// The proxy of every `https://` request that `NO_PROXY` does not name.
   var httpsProxy: ProxyRoute?
   var noProxy: [String]
 
   init(environment: [String: String]) {
-    func value(_ name: String) -> String? {
-      for candidate in [name, name.lowercased()] {
-        if let value = environment[candidate], !trimUnicodeSpace(value).isEmpty { return value }
+    func firstSet(_ names: [String]) -> (variable: String, value: String)? {
+      for variable in names.flatMap({ [$0, $0.lowercased()] }) {
+        if let value = environment[variable], !trimUnicodeSpace(value).isEmpty {
+          return (variable: variable, value: value)
+        }
       }
       return nil
     }
-    httpsProxy = value("HTTPS_PROXY").map { parseProxy($0, variable: "HTTPS_PROXY") }
-    noProxy = (value("NO_PROXY") ?? "").utf8.split(
+    httpsProxy = firstSet(["HTTPS_PROXY", "ALL_PROXY"]).map {
+      parseProxy($0.value, variable: $0.variable)
+    }
+    noProxy = (firstSet(["NO_PROXY"])?.value ?? "").utf8.split(
       separator: UInt8(ascii: ","), omittingEmptySubsequences: false
     )
     .map { trimUnicodeSpace(String(decoding: $0, as: UTF8.self)).lowercased() }
@@ -59,7 +65,7 @@ private func withoutBrackets(_ host: String) -> String {
   host.hasPrefix("[") && host.hasSuffix("]") ? String(host.dropFirst().dropLast()) : host
 }
 
-// The reasons never quote the variable's value: it may carry a password.
+// The reasons name the variable that was read and never quote its value: it may carry a password.
 private func parseProxy(_ raw: String, variable: String) -> ProxyRoute {
   let trimmed = trimUnicodeSpace(raw)
   let normalized: String

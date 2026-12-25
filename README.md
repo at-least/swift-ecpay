@@ -405,9 +405,10 @@ gives the stand-in as `localhost`. A connection that is made and then cut is `.n
 gone out.
 
 The package never reads the process's environment: the client is given it. Requests go through the proxy that
-`HTTPS_PROXY` names there, unless `NO_PROXY` names the host; a proxy set in macOS's own network settings is not
-used. Only an `http://host:port` proxy without credentials is supported; an `HTTPS_PROXY` that is set and cannot be
-used fails the request instead of sending it directly. Each request has 30 seconds, an answer is read up to 1 MiB,
+`HTTPS_PROXY` names there, or `ALL_PROXY` where `HTTPS_PROXY` is not set, unless `NO_PROXY` names the host; a proxy set in
+macOS's own network settings is not used. Only an `http://host:port` proxy without credentials is supported; the one of
+the two variables that is read and cannot be used, as an `ALL_PROXY` of `socks5://`, fails the request, by an error that
+names the variable, instead of sending it directly. Each request has 30 seconds, an answer is read up to 1 MiB,
 and a redirect is an error.
 
 ## Test credentials

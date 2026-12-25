@@ -3,10 +3,11 @@ public import Foundation
 /// A merchant's client for ECPay's All-in-One payment API, whole as it is made. Printing it never shows its keys. The
 /// B2C e-invoice API has a client and keys of its own: `EcpayInvoiceClient`.
 ///
-/// Requests to an `https://` URL go through the proxy that `HTTPS_PROXY` names in the environment the client is
-/// made with, unless `NO_PROXY` names the host (each also in lowercase): only an `http://host:port` proxy without
-/// credentials. A request to a loopback host is never proxied. An `HTTPS_PROXY` that is set and cannot be used
-/// fails each request it covers instead of sending it directly.
+/// Requests to an `https://` URL go through the proxy that `HTTPS_PROXY`, or `ALL_PROXY` where that is not set, names in
+/// the environment the client is made with, unless `NO_PROXY` names the host (each also in lowercase): only an
+/// `http://host:port` proxy without credentials. A request to a loopback host is never proxied. The one of the two that
+/// is read and cannot be used, as an `ALL_PROXY` of `socks5://`, fails each request it covers, by an error that names the
+/// variable, instead of sending it directly.
 public struct EcpayPaymentClient: Sendable, CustomStringConvertible, CustomDebugStringConvertible {
   public let merchantID: String
   /// The platform (特約合作平台商) the merchant's requests are made through, nil for a merchant that calls for itself.

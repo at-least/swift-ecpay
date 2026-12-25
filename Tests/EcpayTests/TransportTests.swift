@@ -521,20 +521,26 @@ private let unroutableURLs = EcpayURLs(
   payment: "https://payment.ecpay.invalid/Cashier/",
   invoice: "https://einvoice.ecpay.invalid/B2CInvoice/")
 
+/// The variables that name a proxy, in the order they are read: the first that is set and not blank is the one used.
+private let proxyVariables = ["HTTPS_PROXY", "https_proxy", "ALL_PROXY", "all_proxy"]
+
 /// No test reaches ECPay: these hold what keeps it so.
 @Suite struct NoTestReachesECPayTests {
   @Test func everyECPayURLIsProxiedAndAnUnusableProxyIsNeverADirectConnection() throws {
     let dead = ProxySettings(environment: deadProxyEnvironment)
-    let unusable = ProxySettings(environment: ["HTTPS_PROXY": "socks5://127.0.0.1:1080"])
     for urls in [EcpayURLs.stage, .production] {
       for base in [urls.payment, urls.invoice] {
         let url = try #require(URL(string: base))
         #expect(
           dead.proxy(for: url) == .endpoint(ProxyEndpoint(host: "127.0.0.1", port: 1)), "\(base)")
-        #expect(
-          unusable.proxy(for: url)
-            == .invalid("HTTPS_PROXY uses an unsupported proxy scheme (only http:// is supported)"),
-          "\(base)")
+        for variable in proxyVariables {
+          let unusable = ProxySettings(environment: [variable: "socks5://127.0.0.1:1080"])
+          #expect(
+            unusable.proxy(for: url)
+              == .invalid(
+                "\(variable) uses an unsupported proxy scheme (only http:// is supported)"),
+            "\(base)")
+        }
       }
     }
   }
@@ -567,7 +573,7 @@ private let unroutableURLs = EcpayURLs(
     _ status: Int, _ reason: String
   ) async throws {
     try await withFakeECPay(answering: FakeAnswer(status: status)) { proxy in
-      for variable in ["HTTPS_PROXY", "https_proxy"] {
+      for variable in proxyVariables {
         let client = try EcpayPaymentClient(
           merchantID: stageMerchantID, keys: stagePaymentKeys(), urls: unroutableURLs,
           environment: [variable: proxy.origin])
@@ -577,24 +583,26 @@ private let unroutableURLs = EcpayURLs(
         #expect(error?.requestOutcome == .notSent, "\(String(describing: error))")
         #expect(error?.description.contains(reason) == true, "\(String(describing: error))")
       }
-      #expect(proxy.received.map(\.method) == ["CONNECT", "CONNECT"])
+      #expect(proxy.received.map(\.method) == proxyVariables.map { _ in "CONNECT" })
       #expect(
-        proxy.received.map(\.path) == ["payment.ecpay.invalid:443", "payment.ecpay.invalid:443"])
+        proxy.received.map(\.path) == proxyVariables.map { _ in "payment.ecpay.invalid:443" })
     }
   }
 
   @Test func aProxyVariableThatCannotBeUsedFailsTheRequestInsteadOfSendingItDirectly() async throws
   {
-    let client = try EcpayPaymentClient(
-      merchantID: stageMerchantID, keys: stagePaymentKeys(), urls: unroutableURLs,
-      environment: ["HTTPS_PROXY": "socks5://127.0.0.1:1080"])
-    await #expect(
-      throws: EcpayError.notSent(
-        call: .queryTradeInfo,
-        "no request was sent to https://payment.ecpay.invalid/Cashier/QueryTradeInfo/V5: HTTPS_PROXY uses an unsupported proxy scheme (only http:// is supported)"
-      )
-    ) {
-      try await client.queryTradeInfo(merchantTradeNo: "order_x", now: fixedNow)
+    for variable in proxyVariables {
+      let client = try EcpayPaymentClient(
+        merchantID: stageMerchantID, keys: stagePaymentKeys(), urls: unroutableURLs,
+        environment: [variable: "socks5://127.0.0.1:1080"])
+      await #expect(
+        throws: EcpayError.notSent(
+          call: .queryTradeInfo,
+          "no request was sent to https://payment.ecpay.invalid/Cashier/QueryTradeInfo/V5: \(variable) uses an unsupported proxy scheme (only http:// is supported)"
+        )
+      ) {
+        try await client.queryTradeInfo(merchantTradeNo: "order_x", now: fixedNow)
+      }
     }
   }
 
@@ -839,6 +847,37 @@ private func sources(under directory: URL) throws -> [(path: String, text: Strin
         == .endpoint(ProxyEndpoint(host: "upper.example", port: 1)))
   }
 
+  @Test func allProxyIsReadWhereHTTPSProxyIsNotSetUnderTheSameRules() throws {
+    let request = try url("https://payment.ecpay.com.tw/Cashier/")
+    // each variable in its turn, once all before it are gone or blank
+    for blank in [nil, "", "  "] as [String?] {
+      for (index, variable) in proxyVariables.enumerated() {
+        var environment: [String: String] = [:]
+        for earlier in proxyVariables[..<index] { environment[earlier] = blank }
+        for set in proxyVariables[index...] { environment[set] = "http://\(set).example:3128" }
+        #expect(
+          ProxySettings(environment: environment).proxy(for: request)
+            == .endpoint(ProxyEndpoint(host: "\(variable).example", port: 3128)),
+          "\(environment)")
+      }
+    }
+    // an HTTPS_PROXY that is set and cannot be used is an error, and is not passed over for ALL_PROXY
+    #expect(
+      ProxySettings(environment: [
+        "HTTPS_PROXY": "socks5://proxy.example", "ALL_PROXY": "http://proxy.example:3128",
+      ]).proxy(for: request)
+        == .invalid("HTTPS_PROXY uses an unsupported proxy scheme (only http:// is supported)"))
+    for noProxy in ["NO_PROXY", "no_proxy"] {
+      #expect(
+        ProxySettings(environment: [
+          "ALL_PROXY": "http://proxy.example:3128", noProxy: "ecpay.com.tw",
+        ]).proxy(for: request) == nil)
+    }
+    let all = ProxySettings(environment: ["ALL_PROXY": "http://proxy.example:3128"])
+    #expect(all.proxy(for: try url("http://127.0.0.1:8080/")) == nil)
+    #expect(all.proxy(for: try url("https://localhost/")) == nil)
+  }
+
   @Test func aLoopbackHostAndAHostNoProxyNamesAreNeverProxied() throws {
     let settings = ProxySettings(environment: [
       "HTTPS_PROXY": "http://127.0.0.1:1",
@@ -904,26 +943,28 @@ private func sources(under directory: URL) throws -> [(path: String, text: Strin
     let refused: [(String, String)] = [
       (
         "https://proxy.example:3128",
-        "HTTPS_PROXY uses an unsupported proxy scheme (only http:// is supported)"
+        "uses an unsupported proxy scheme (only http:// is supported)"
       ),
       (
         "socks5://proxy.example",
-        "HTTPS_PROXY uses an unsupported proxy scheme (only http:// is supported)"
+        "uses an unsupported proxy scheme (only http:// is supported)"
       ),
       (
         "http://user:hunter2@proxy.example:3128",
-        "HTTPS_PROXY proxy authentication is not supported"
+        "proxy authentication is not supported"
       ),
-      ("http://proxy.example:3128/path", "HTTPS_PROXY is not a valid http://host:port proxy"),
-      ("http://proxy.example:3128/?q=1", "HTTPS_PROXY is not a valid http://host:port proxy"),
-      ("http://", "HTTPS_PROXY is not a valid http://host:port proxy"),
-      ("http://proxy.example:0", "HTTPS_PROXY has an out-of-range port"),
+      ("http://proxy.example:3128/path", "is not a valid http://host:port proxy"),
+      ("http://proxy.example:3128/?q=1", "is not a valid http://host:port proxy"),
+      ("http://", "is not a valid http://host:port proxy"),
+      ("http://proxy.example:0", "has an out-of-range port"),
     ]
     for (value, reason) in refused {
-      #expect(
-        ProxySettings(environment: ["HTTPS_PROXY": value]).proxy(
-          for: try url("https://example.com/"))
-          == .invalid(reason), "\(value)")
+      for variable in proxyVariables {
+        #expect(
+          ProxySettings(environment: [variable: value]).proxy(
+            for: try url("https://example.com/"))
+            == .invalid("\(variable) \(reason)"), "\(value)")
+      }
     }
     #expect(
       ProxySettings(environment: ["HTTPS_PROXY": " http://proxy.example:3128/ "])

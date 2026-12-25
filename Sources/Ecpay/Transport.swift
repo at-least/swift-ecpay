@@ -154,8 +154,8 @@ private let directClient = makeClient(proxy: nil)
 private let proxyClients = ProxyClients()
 
 private actor ProxyClients {
-  /// One client for each proxy, none of them ever taken out: as many as the program gives values of `HTTPS_PROXY` in the
-  /// environments it makes its clients with, which is one for a program that gives its process's own. No reply and no
+  /// One client for each proxy, none of them ever taken out: as many as the environments that the program makes its
+  /// clients with name proxies, which is one for a program that gives its process's own. No reply and no
   /// callback adds one.
   private var clients: [ProxyEndpoint: HTTPClient] = [:]
 
