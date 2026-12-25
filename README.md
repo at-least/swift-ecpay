@@ -314,7 +314,9 @@ was about:
   look-up named the invoice by could not be read. Take no number from it. After `issueInvoice` or `voidInvoice`, look the
   invoice up; a look-up may be made again, and where it fails the same way, look in ECPay's merchant console.
 
-`requestOutcome` is `.unknown` for both.
+Where the error names no invoice, no number could be read. It does not say that ECPay found or issued none.
+
+`requestOutcome` is `.unknown` for each of the three.
 
 An error's `description` names ECPay's call, what was found, what was wanted and the fix. It never holds a key, and text
 ECPay answered with has its control characters escaped and is cut at 512 characters, so one error stays one bounded log

@@ -142,7 +142,8 @@ public enum EcpayError: Error, Equatable, Sendable, CustomStringConvertible {
   ///
   /// `invoice` is the invoice that the reply names, and says whether it is known to be the one the call was about, and then
   /// also its date and whether it stands, each where the reply gave it. It is nil where the reply's `InvoiceNo`, or
-  /// `IIS_Number` in the reply to a look-up, is missing, empty or no string.
+  /// `IIS_Number` in the reply to a look-up, is missing, empty or no string. That says that no number could be read, and not
+  /// that ECPay found or issued no invoice: `lookUpInvoice` throws it so too for an invoice that ECPay found.
   ///
   /// ECPay may have done what the call asked. After `issueInvoice` and `voidInvoice`, look the invoice up with
   /// `lookUpInvoice` before you send anything again. `lookUpInvoice` changes nothing and may be made again, and its error

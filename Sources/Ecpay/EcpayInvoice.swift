@@ -699,8 +699,9 @@ private func textThatIsThere(_ name: String, in value: JSONValue) -> String? {
 private struct ReplyMembers {
   let call: EcpayCall
   let object: JSONValue
-  /// The invoice that the answer names, nil where it names none, as every error of a member carries it, by what has been
-  /// read when the error is thrown: so an answer that cannot be read whole does not lose an invoice that stands.
+  /// The invoice that the answer names, as every error of a member carries it, by what has been read when the error is
+  /// thrown: so an answer that cannot be read whole does not lose an invoice that stands. It is nil where no number can be
+  /// read, though ECPay may have found or issued an invoice.
   private(set) var namedInvoice: EcpayInvoiceNamedInReply?
   /// What stands before a member's name in an error: nothing, or the item it is a member of.
   let owner: String
