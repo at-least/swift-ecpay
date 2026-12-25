@@ -466,7 +466,7 @@ import Testing
     ] {
       let unknown = try await errors(answering: body, status: 500)
       #expect(
-        unknown == calls.map { .httpStatus(call: $0, status: 500, body: body) }, "\(body)")
+        unknown == calls.map { .httpStatus(call: $0, status: 500, body: .text(body)) }, "\(body)")
       #expect(unknown.map { $0?.requestOutcome } == [.unknown, .unknown, .unknown], "\(body)")
     }
   }
@@ -756,38 +756,46 @@ import Testing
     }
   }
 
-  @Test func anInvoiceNoThatIsNoStringIsAnErrorThatNamesTheKindFound() async throws {
-    for (value, kind) in [
-      ("5", "a number"), ("true", "true or false"), (#"["AB12345678"]"#, "an array"),
-      ("{}", "an object"),
+  @Test func anInvoiceThatIsIssuedWithNoNumberIsAnErrorThatSaysSoAndWhatIsWrongWithTheNumber()
+    async throws
+  {
+    for (number, found) in [
+      ("", "missing"), (#","InvoiceNo":null"#, "null"), (#","InvoiceNo":"""#, "an empty string"),
+      (#","InvoiceNo":5"#, "a number"), (#","InvoiceNo":true"#, "true or false"),
+      (#","InvoiceNo":["AB12345678"]"#, "an array"), (#","InvoiceNo":{}"#, "an object"),
     ] {
-      let ended = try await errors(
-        answering: encryptedEnvelope(
-          json:
-            #"{"RtnCode":1,"RtnMsg":"m","InvoiceDate":"2024-01-02 15:04:05","InvoiceNo":\#(value)}"#
-        ))
-      let reason = "InvoiceNo is \(kind), where a string or null was wanted"
-      #expect(
-        ended.prefix(2) == [
-          .unexpectedReply(
-            call: .issue, reason: reason,
-            invoice: .theOneTheCallWasAboutWithNoNumber(
-              invoiceDate: "2024-01-02 15:04:05", standing: nil)),
-          .unexpectedReply(call: .invalid, reason: reason, invoice: nil),
-        ])
+      for (date, invoiceDate) in [
+        ("", nil), (#","InvoiceDate":"2024-01-02 15:04:05""#, "2024-01-02 15:04:05"),
+      ] as [(String, String?)] {
+        let ended = try await errors(
+          answering: encryptedEnvelope(json: #"{"RtnCode":1\#(number)\#(date)}"#))
+        #expect(
+          ended.first
+            == .unexpectedReply(
+              call: .issue,
+              reason: "InvoiceNo is \(found), where a string with the invoice's number was wanted",
+              invoice: .theOneTheCallWasAboutWithNoNumber(invoiceDate: invoiceDate, standing: nil)),
+          "\(number)")
+        #expect(ended.first??.requestOutcome == .unknown)
+      }
     }
   }
 
-  @Test func anInvoiceThatIsIssuedWithNoNumberIsAnErrorThatNamesItsRelateNumber() async throws {
-    for number in [#""InvoiceNo":"""#, #""InvoiceNo":null"#, #""RtnMsg":"ok""#] {
-      let answer = try encryptedEnvelope(json: #"{"RtnCode":1,\#(number)}"#)
-      _ = try await withFakeECPay(answering: FakeAnswer(body: answer)) { fake in
-        await #expect(throws: EcpayError.issuedWithoutNumber(relateNumber: "o1"), "\(number)") {
-          try await invoiceClient(fake.origin).issueInvoice(
-            blankIssueInput(), now: fixedNow)
-        }
-      }
+  // `Invalid` was asked about an invoice whose number the call had, so that its answer may leave the number out.
+  @Test func anAnswerToInvalidMayLeaveTheNumberOutAndNotGiveItAsAnotherKind() async throws {
+    for number in ["", #","InvoiceNo":null"#, #","InvoiceNo":"""#] {
+      let ended = try await errors(answering: encryptedEnvelope(json: #"{"RtnCode":1\#(number)}"#))
+      try #require(ended.count == 3)
+      #expect(ended[1] == nil, "\(number)")
     }
+    let ended = try await errors(
+      answering: encryptedEnvelope(json: #"{"RtnCode":1,"InvoiceNo":5}"#))
+    try #require(ended.count == 3)
+    #expect(
+      ended[1]
+        == .unexpectedReply(
+          call: .invalid, reason: "InvoiceNo is a number, where a string or null was wanted",
+          invoice: nil))
   }
 
   // ecpay-rs tests/ecpay.rs: test_get_issue_output_unmarshal_inconsistent_types.

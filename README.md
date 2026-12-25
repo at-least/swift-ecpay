@@ -373,9 +373,10 @@ does not say whether it stands. Its `invoice` says by a value what the answer te
   take, and, after `lookUpInvoice`, `standing`: whether the invoice stands, was voided or was cancelled. A nil `standing` says
   that the answer did not say it, and never that there is no invoice: a program then does not rely on the invoice and issues
   no other. It looks it up again, and where that fails the same way, somebody looks in ECPay's merchant console.
-- `.theOneTheCallWasAboutWithNoNumber`: ECPay said that it found or issued the invoice, and its number could not be read. It
-  has the same `invoiceDate` and `standing`. There is an invoice, so issue no other: look it up again, and where that fails
-  the same way, look in ECPay's merchant console.
+- `.theOneTheCallWasAboutWithNoNumber`: ECPay said that it found or issued the invoice, and the answer has no number or one
+  that could not be read. It has the same `invoiceDate` and `standing`. There is an invoice, after `issueInvoice` of the
+  `RelateNumber` that you gave, so issue no other: look it up, and where that fails the same way, look in ECPay's merchant
+  console.
 - `.notKnownToBeTheOneTheCallWasAbout`: ECPay's code could not be read, or what the look-up named the invoice by could not
   be read. Take no number from it. After `issueInvoice` or `voidInvoice`, look the invoice up; a look-up may be made again,
   and where it fails the same way, look in ECPay's merchant console.
@@ -394,8 +395,8 @@ ECPay refuses some invoice requests by a `TransCode`, with status 500: 104 for a
 an `InvoiceDate` of `20261225`; and where it names none, ECPay could not decrypt the `Data`, and the keys or the merchant
 are wrong. Both codes are `EcpayError.transCode`, `.refused`, as they would be with status 200. An answer with status 200
 and any other `TransCode` but 1 is `EcpayError.transCode` too, and `.unknown`, as nothing says whether ECPay did what was
-asked. Every other answer with a status that is not 2xx is `EcpayError.httpStatus`, or
-`EcpayError.httpStatusBodyReadFailed` where its body broke off or is over 1 MiB, and both are `.unknown`.
+asked. Every other answer with a status that is not 2xx is `EcpayError.httpStatus`, and `.unknown`: its `body` is `.text`
+with what the answer said, or `.unread` where that broke off or is over 1 MiB.
 
 ## Hosts
 

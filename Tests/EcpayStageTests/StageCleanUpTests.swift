@@ -95,15 +95,19 @@ import Testing
   /// nothing.
   private static let maybeIssued: [EcpayError] = [
     .noAnswer(call: .issue, "no answer"), .bodyReadFailed(call: .issue, "it broke off"),
-    .httpStatus(call: .issue, status: 502, body: "Bad Gateway"),
-    .httpStatus(call: .issue, status: 500, body: ""),
-    .httpStatusBodyReadFailed(call: .issue, status: 504, reason: "it broke off"),
+    .httpStatus(call: .issue, status: 502, body: .text("Bad Gateway")),
+    .httpStatus(call: .issue, status: 500, body: .text("")),
+    .httpStatus(call: .issue, status: 504, body: .unread(reason: "it broke off")),
     .responseTooLarge(call: .issue, declaredLength: nil),
     .notAnEnvelope(call: .issue, body: "<html>"),
     .transCode(call: .issue, code: 999, message: "m"),
     .dataUnreadable(call: .issue, EcpayUnreadableData(stepForServerLog: .padding)),
     .unexpectedReply(call: .issue, reason: "RtnCode is missing", invoice: nil),
-    .issuedWithoutNumber(relateNumber: "SE1"), .cancelled(call: .issue, requestHandedOver: true),
+    .unexpectedReply(
+      call: .issue,
+      reason: "InvoiceNo is missing, where a string with the invoice's number was wanted",
+      invoice: .theOneTheCallWasAboutWithNoNumber(invoiceDate: nil, standing: nil)),
+    .cancelled(call: .issue, requestHandedOver: true),
   ]
 
   @Test(arguments: maybeIssued)

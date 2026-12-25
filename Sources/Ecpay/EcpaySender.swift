@@ -23,13 +23,14 @@ struct EcpaySender: Sendable {
       switch error {
       case .answerTooLarge(let status, let declared):
         if status < 200 || status >= 300 {
-          throw .httpStatusBodyReadFailed(
-            call: call, status: status, reason: "it is \(overTheLimit(declared))")
+          throw .httpStatus(
+            call: call, status: status,
+            body: .unread(reason: "it is \(overTheLimit(declared))"))
         }
         throw .responseTooLarge(call: call, declaredLength: declared)
       case .bodyReadFailed(let status, let reason):
         if status < 200 || status >= 300 {
-          throw .httpStatusBodyReadFailed(call: call, status: status, reason: reason)
+          throw .httpStatus(call: call, status: status, body: .unread(reason: reason))
         }
         throw .bodyReadFailed(call: call, reason)
       case .notSent(let text): throw .notSent(call: call, text)
@@ -40,7 +41,7 @@ struct EcpaySender: Sendable {
     }
     guard (200...299).contains(answer.status) else {
       throw .httpStatus(
-        call: call, status: answer.status, body: decodeLossyUTF8(answer.body))
+        call: call, status: answer.status, body: .text(decodeLossyUTF8(answer.body)))
     }
     return answer.body
   }

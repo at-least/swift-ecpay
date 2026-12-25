@@ -672,7 +672,12 @@ private let serverEnvironment = deadProxyEnvironment.merging([
     }
     let issued = try await invoicing(issued: #"{"RtnCode":1}"#)
     #expect(issued.asked == ["QueryTradeInfo", "GetIssue", "Issue"])
-    #expect(throws: EcpayError.issuedWithoutNumber(relateNumber: "order0001")) {
+    #expect(
+      throws: EcpayError.unexpectedReply(
+        call: .issue,
+        reason: "InvoiceNo is missing, where a string with the invoice's number was wanted",
+        invoice: .theOneTheCallWasAboutWithNoNumber(invoiceDate: nil, standing: nil))
+    ) {
       try issued.result.get()
     }
   }

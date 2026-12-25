@@ -18,11 +18,13 @@ import Testing
     }
     try await withFakeECPay(responding: responder) { fake in
       let payment = try paymentClient(fake.origin + "/")
-      await #expect(throws: EcpayError.httpStatus(call: .queryTradeInfo, status: 302, body: "")) {
+      await #expect(
+        throws: EcpayError.httpStatus(call: .queryTradeInfo, status: 302, body: .text(""))
+      ) {
         try await payment.queryTradeInfo(merchantTradeNo: "order_1", now: fixedNow)
       }
       let invoice = try invoiceClient(fake.origin + "/")
-      await #expect(throws: EcpayError.httpStatus(call: .getIssue, status: 302, body: "")) {
+      await #expect(throws: EcpayError.httpStatus(call: .getIssue, status: 302, body: .text(""))) {
         try await invoice.lookUpInvoice(.relateNumber("o1"), now: fixedNow)
       }
       #expect(fake.received.map(\.path) == ["/QueryTradeInfo/V5", "/GetIssue"])
@@ -66,9 +68,9 @@ import Testing
     let overCap = String(repeating: "x", count: (1 << 20) + 1)
     try await withFakeECPay(answering: FakeAnswer(status: 500, body: overCap)) { fake in
       let client = try invoiceClient(fake.origin)
-      let want = EcpayError.httpStatusBodyReadFailed(
+      let want = EcpayError.httpStatus(
         call: .getIssue, status: 500,
-        reason: "it is 1048577 bytes long, over the 1 MiB this package reads")
+        body: .unread(reason: "it is 1048577 bytes long, over the 1 MiB this package reads"))
       await #expect(throws: want) {
         try await client.lookUpInvoice(.relateNumber("o1"), now: fixedNow)
       }
@@ -109,7 +111,7 @@ import Testing
       let client = try invoiceClient(fake.origin)
       await #expect(
         throws: EcpayError.httpStatus(
-          call: .issue, status: 503, body: "<html>maintenance</html>")
+          call: .issue, status: 503, body: .text("<html>maintenance</html>"))
       ) {
         try await client.issueInvoice(blankIssueInput(), now: fixedNow)
       }
@@ -118,14 +120,15 @@ import Testing
     try await withFakeECPay(answering: FakeAnswer(status: 500, bytes: notUTF8)) { fake in
       let invoice = try invoiceClient(fake.origin)
       await #expect(
-        throws: EcpayError.httpStatus(call: .getIssue, status: 500, body: "a\u{FFFD}b\u{FFFD}")
+        throws: EcpayError.httpStatus(
+          call: .getIssue, status: 500, body: .text("a\u{FFFD}b\u{FFFD}"))
       ) {
         try await invoice.lookUpInvoice(.relateNumber("o1"), now: fixedNow)
       }
       let payment = try paymentClient(fake.origin)
       await #expect(
         throws: EcpayError.httpStatus(
-          call: .queryTradeInfo, status: 500, body: "a\u{FFFD}b\u{FFFD}")
+          call: .queryTradeInfo, status: 500, body: .text("a\u{FFFD}b\u{FFFD}"))
       ) {
         try await payment.queryTradeInfo(merchantTradeNo: "order_x", now: fixedNow)
       }
@@ -347,9 +350,9 @@ import Testing
     try await withFakeECPay(answering: FakeAnswer(status: 500, body: overCap)) { fake in
       let client = try paymentClient(fake.origin)
       await #expect(
-        throws: EcpayError.httpStatusBodyReadFailed(
+        throws: EcpayError.httpStatus(
           call: .queryTradeInfo, status: 500,
-          reason: "it is 1048577 bytes long, over the 1 MiB this package reads")
+          body: .unread(reason: "it is 1048577 bytes long, over the 1 MiB this package reads"))
       ) {
         try await client.queryTradeInfo(merchantTradeNo: "order_x", now: fixedNow)
       }
@@ -359,9 +362,9 @@ import Testing
     ) { fake in
       let client = try paymentClient(fake.origin)
       await #expect(
-        throws: EcpayError.httpStatusBodyReadFailed(
+        throws: EcpayError.httpStatus(
           call: .queryTradeInfo, status: 502,
-          reason: "it is over the 1 MiB this package reads")
+          body: .unread(reason: "it is over the 1 MiB this package reads"))
       ) {
         try await client.queryTradeInfo(merchantTradeNo: "order_x", now: fixedNow)
       }
@@ -376,7 +379,7 @@ import Testing
       let error = await #expect(throws: EcpayError.self) {
         try await client.queryTradeInfo(merchantTradeNo: "order_x", now: fixedNow)
       }
-      #expect(error == .httpStatus(call: .queryTradeInfo, status: 502, body: large))
+      #expect(error == .httpStatus(call: .queryTradeInfo, status: 502, body: .text(large)))
       let text = error?.description ?? ""
       #expect(
         text

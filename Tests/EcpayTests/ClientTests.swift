@@ -240,7 +240,10 @@ import Testing
   @Test func anErrorsTextIsCutAt512CharactersAndCannotStartALogLine() {
     let renderings: [(name: String, render: (String) -> String)] = [
       ("api", { EcpayError.api(call: .issue, code: 2, message: $0).description }),
-      ("httpStatus", { EcpayError.httpStatus(call: .issue, status: 500, body: $0).description }),
+      (
+        "httpStatus",
+        { EcpayError.httpStatus(call: .issue, status: 500, body: .text($0)).description }
+      ),
       ("transCode", { EcpayError.transCode(call: .issue, code: 910, message: $0).description }),
       ("notAnEnvelope", { EcpayError.notAnEnvelope(call: .issue, body: $0).description }),
       ("notATradeInfoReply", { EcpayError.notATradeInfoReply(body: $0).description }),
@@ -312,12 +315,12 @@ import Testing
       .refused
     ),
     (
-      .httpStatus(call: .queryTradeInfo, status: 500, body: "b"),
+      .httpStatus(call: .queryTradeInfo, status: 500, body: .text("b")),
       #"ecpay QueryTradeInfo: the answer has HTTP status 500, where 200 was wanted, and the body "b": look to what that names. The call changes nothing at ECPay, and may be made again"#,
       .unknown
     ),
     (
-      .httpStatusBodyReadFailed(call: .getIssue, status: 500, reason: "r"),
+      .httpStatus(call: .getIssue, status: 500, body: .unread(reason: "r")),
       "ecpay GetIssue: the answer has HTTP status 500, where 200 was wanted, and its body could not be read: r. The call changes nothing at ECPay, and may be made again. This error does not say that there is no invoice: issue and void nothing by what it leaves unsaid",
       .unknown
     ),
@@ -433,9 +436,9 @@ import Testing
     ),
     (
       .unexpectedReply(
-        call: .issue, reason: "InvoiceNo is a number",
+        call: .issue, reason: "InvoiceNo is missing",
         invoice: .theOneTheCallWasAboutWithNoNumber(invoiceDate: "2024-01-02", standing: nil)),
-      #"ecpay Issue: in the Data of ECPay's answer, which says that ECPay issued the invoice of "2024-01-02" and does not give its number, InvoiceNo is a number: ECPay's document says otherwise, so tell https://github.com/at-least/swift-ecpay. ECPay may have issued the invoice: look it up with lookUpInvoice(.relateNumber(_:)) before you send again"#,
+      #"ecpay Issue: in the Data of ECPay's answer, which says that ECPay issued the invoice of "2024-01-02" and does not give its number, InvoiceNo is missing: ECPay's document says otherwise, so tell https://github.com/at-least/swift-ecpay. ECPay may have issued the invoice: look it up with lookUpInvoice(.relateNumber(_:)) before you send again"#,
       .unknown
     ),
     (
@@ -443,11 +446,6 @@ import Testing
         call: .getIssue, reason: "RtnCode is missing",
         invoice: .notKnownToBeTheOneTheCallWasAbout(invoiceNo: "AB12345678\n")),
       #"ecpay GetIssue: in the Data of ECPay's answer, which names invoice "AB12345678\n", not known to be the one the call was about, RtnCode is missing: ECPay's document says otherwise, so tell https://github.com/at-least/swift-ecpay. The call changes nothing at ECPay, and may be made again. This error does not say that there is no invoice: issue and void nothing by what it leaves unsaid"#,
-      .unknown
-    ),
-    (
-      .issuedWithoutNumber(relateNumber: "o1"),
-      #"ecpay Issue: ECPay says that it issued the invoice of RelateNumber "o1" and names no InvoiceNo. ECPay may have issued the invoice: look it up with lookUpInvoice(.relateNumber(_:)) before you send again"#,
       .unknown
     ),
     (

@@ -714,10 +714,14 @@ private struct ReplyMembers {
   let owner: String
 
   init(_ value: JSONValue, of call: EcpayCall) throws(EcpayError) {
-    let invoiceNo = textThatIsThere(call == .getIssue ? "IIS_Number" : "InvoiceNo", in: value)
+    let invoiceNo = textThatIsThere(Self.nameOfInvoiceNumber(in: call), in: value)
     try self.init(
       value, of: call,
       namedInvoice: invoiceNo.map { .notKnownToBeTheOneTheCallWasAbout(invoiceNo: $0) }, owner: "")
+  }
+
+  private static func nameOfInvoiceNumber(in call: EcpayCall) -> String {
+    call == .getIssue ? "IIS_Number" : "InvoiceNo"
   }
 
   private init(
@@ -733,9 +737,9 @@ private struct ReplyMembers {
   }
 
   /// Has each error from here on say that the invoice is the one the call was about, with the date and the standing that the
-  /// answer gives of it, and also where it gives no number. The decoder of `Issue` calls it once it has read the `RtnCode` as 1, and that of `GetIssue` once it
-  /// has also read that what the call named the invoice by is the same: before each member that may be of another kind, so
-  /// that the error has the two wherever they stand in the answer.
+  /// answer gives of it, and also where it gives no number. The decoder of `Issue` calls it once it has read the `RtnCode` as
+  /// 1, and that of `GetIssue` once it has also read that what the call named the invoice by is the same: before each member
+  /// that may be of another kind, so that the error has the two wherever they stand in the answer.
   mutating func takeTheInvoiceForTheOneOfTheCall() {
     let invoiceDate = textThatIsThere(
       call == .getIssue ? "IIS_Create_Date" : "InvoiceDate", in: object)
@@ -812,18 +816,19 @@ private struct ReplyMembers {
     return EcpayLooseValue(value: member)
   }
 
-  /// The number of the invoice that `GetIssue` found. One that is missing or empty is refused: an invoice without its number
-  /// can neither be given to a buyer nor be voided.
-  func numberOfFoundInvoice() throws(EcpayError) -> String {
+  /// The number of the invoice that `Issue` issued or `GetIssue` found. One that is missing or empty is refused: an invoice
+  /// without its number can neither be given to a buyer nor be voided.
+  func numberOfInvoice() throws(EcpayError) -> String {
+    let name = Self.nameOfInvoiceNumber(in: call)
     let wanted = "a string with the invoice's number"
-    switch object.member("IIS_Number") {
-    case nil: throw unexpected("IIS_Number", isFound: "missing", wanted: wanted)
+    switch object.member(name) {
+    case nil: throw unexpected(name, isFound: "missing", wanted: wanted)
     case .string(let number):
       guard !number.isEmpty else {
-        throw unexpected("IIS_Number", isFound: "an empty string", wanted: wanted)
+        throw unexpected(name, isFound: "an empty string", wanted: wanted)
       }
       return number
-    case .some(let other): throw unexpected("IIS_Number", is: other, wanted: wanted)
+    case .some(let other): throw unexpected(name, is: other, wanted: wanted)
     }
   }
 
@@ -913,19 +918,16 @@ private struct ReplyMembers {
   }
 }
 
-/// `value`, the `Data` that `Issue` answered about `relateNumber`. The `RtnCode` is read first and the number next, before
-/// any member that may be of a kind ECPay's document does not say.
-func decodeIssueInvoiceOutput(
-  _ value: JSONValue, relateNumber: String
-) throws(EcpayError) -> EcpayIssueInvoiceOutput {
+/// `value`, the `Data` that `Issue` answered. The `RtnCode` is read first and the number next, before any member that may be of
+/// a kind ECPay's document does not say.
+func decodeIssueInvoiceOutput(_ value: JSONValue) throws(EcpayError) -> EcpayIssueInvoiceOutput {
   var members = try ReplyMembers(value, of: .issue)
   let rtnCode = try members.rtnCode()
   guard rtnCode == 1 else {
     throw .api(call: .issue, code: rtnCode, message: members.rtnMsg())
   }
   members.takeTheInvoiceForTheOneOfTheCall()
-  let invoiceNo = try members.string("InvoiceNo")
-  guard !invoiceNo.isEmpty else { throw .issuedWithoutNumber(relateNumber: relateNumber) }
+  let invoiceNo = try members.numberOfInvoice()
   return EcpayIssueInvoiceOutput(
     rtnCode: rtnCode,
     rtnMsg: members.rtnMsg(),
@@ -992,7 +994,7 @@ func decodeLookUpInvoiceOutput(
 
 /// The invoice of `members`, an answer of `GetIssue` that is known to be about the invoice of the query.
 private func foundInvoice(_ members: ReplyMembers) throws(EcpayError) -> EcpayFoundInvoice {
-  let number = try members.numberOfFoundInvoice()
+  let number = try members.numberOfInvoice()
   return EcpayFoundInvoice(
     standing: try members.standing(),
     rtnMsg: members.rtnMsg(),

@@ -91,7 +91,8 @@ public enum EcpayInvoiceNamedInReply: Equatable, Sendable {
   /// look-up by `RelateNumber` has read that too, and it is the same, letter case aside; one by number has nothing but the
   /// `RtnCode` to know the invoice by.
   ///
-  /// Of `issueInvoice` it is an answer whose `InvoiceNo` is there and is no string. One with none is `.issuedWithoutNumber`.
+  /// Of `issueInvoice` it is an answer whose `InvoiceNo` is missing, null, empty or no string: the `reason` of the error says
+  /// which. ECPay has then issued the invoice of the `RelateNumber` that the call gave.
   ///
   /// `invoiceDate` and `standing` are those of `EcpayPartlyReadInvoice`, each nil where the answer did not give it. Without
   /// its number the invoice can be neither given to a buyer nor voided: look it up again, and where that fails the same way,
@@ -119,6 +120,22 @@ public enum EcpayInvoiceNamedInReply: Equatable, Sendable {
     case (.theOneTheCallWasAbout, _), (.theOneTheCallWasAboutWithNoNumber, _),
       (.notKnownToBeTheOneTheCallWasAbout, _):
       false
+    }
+  }
+}
+
+/// The body of an answer whose HTTP status is not 2xx.
+public enum EcpayAnswerBody: Equatable, Sendable {
+  /// The whole of it, empty where the answer has none.
+  case text(String)
+  /// It broke off, or is longer than this package reads: `reason` says which.
+  case unread(reason: String)
+
+  public static func == (a: Self, b: Self) -> Bool {
+    switch (a, b) {
+    case (.text(let a), .text(let b)), (.unread(reason: let a), .unread(reason: let b)):
+      sameBytes(a, b)
+    case (.text, _), (.unread, _): false
     }
   }
 }
@@ -224,8 +241,9 @@ public enum EcpayError: Error, Equatable, Sendable, CustomStringConvertible {
   /// `lookUpInvoice` with one that is neither 1, an invoice, nor 2, none. After `lookUpInvoice` it does not say that there
   /// is no invoice, whatever `message` says: issue and void nothing by it, and look to what the code and the message name.
   case api(call: EcpayCall, code: Int64, message: String)
-  case httpStatus(call: EcpayCall, status: Int, body: String)
-  case httpStatusBodyReadFailed(call: EcpayCall, status: Int, reason: String)
+  /// The answer has a status that is not 2xx, a redirect's too, whether its body could be read or not. Where the body says
+  /// that ECPay refused an invoice request, as with status 500 and a `TransCode` of 104 or 110, the error is `.transCode`.
+  case httpStatus(call: EcpayCall, status: Int, body: EcpayAnswerBody)
   case responseTooLarge(call: EcpayCall, declaredLength: Int64?)
   /// ECPay answered an invoice request with a `TransCode` other than 1. With 104 and 110 it refused the request and did
   /// nothing, whatever HTTP status it said that with: 104 is a `Timestamp` more than ten minutes off, and 110 is `Data`
@@ -236,9 +254,10 @@ public enum EcpayError: Error, Equatable, Sendable, CustomStringConvertible {
   case transCode(call: EcpayCall, code: Int64, message: String)
   case notAnEnvelope(call: EcpayCall, body: String)
   /// The `Data` of an invoice reply is not what ECPay's document says: `reason` names the member, and not its
-  /// value, which may be a buyer's. It is thrown too for a reply to a look-up that found an invoice and does not give its
-  /// number, or does not say whether it stands: of `IIS_Issue_Status` and `IIS_Invalid_Status` alone `reason` says the value,
-  /// where it is a string or a number of at most three characters, all printable ASCII.
+  /// value, which may be a buyer's. It is thrown too for a reply by which ECPay issued or found an invoice and that does not
+  /// give its number, and for one to a look-up that does not say whether the invoice stands: of `IIS_Issue_Status` and
+  /// `IIS_Invalid_Status` alone `reason` says the value, where it is a string or a number of at most three characters, all
+  /// printable ASCII.
   ///
   /// `invoice` is the invoice that the reply tells of, and says whether it is known to be the one the call was about, and then
   /// also its date and whether it stands, each where the reply gave it. An invoice that ECPay says it found or issued is
@@ -250,8 +269,6 @@ public enum EcpayError: Error, Equatable, Sendable, CustomStringConvertible {
   /// `lookUpInvoice` before you send anything again. `lookUpInvoice` changes nothing and may be made again, and its error
   /// does not say that there is no invoice: issue and void nothing by what it leaves unsaid.
   case unexpectedReply(call: EcpayCall, reason: String, invoice: EcpayInvoiceNamedInReply?)
-  /// ECPay says that it issued the invoice of `relateNumber`, and names no number.
-  case issuedWithoutNumber(relateNumber: String)
   /// A QueryTradeInfo reply whose `CheckMacValue` is not the one of its fields under the payment keys of `merchantID`.
   case replyNotSigned(merchantID: String)
   /// An answer to QueryTradeInfo with no `CheckMacValue`, which each signed reply of QueryTradeInfo has, with wrong keys too.
@@ -292,10 +309,9 @@ public enum EcpayError: Error, Equatable, Sendable, CustomStringConvertible {
     case .api: .refused
     case .transCode(_, let code, _):
       transCodesOfARefusal.contains(code) ? .refused : .unknown
-    case .httpStatus, .httpStatusBodyReadFailed, .responseTooLarge, .notAnEnvelope,
-      .unexpectedReply, .issuedWithoutNumber, .replyNotSigned, .notATradeInfoReply,
-      .replyForAnotherTrade, .replyForAnotherInvoice, .bodyReadFailed, .noAnswer,
-      .cancelled(_, requestHandedOver: true), .dataUnreadable:
+    case .httpStatus, .responseTooLarge, .notAnEnvelope, .unexpectedReply, .replyNotSigned,
+      .notATradeInfoReply, .replyForAnotherTrade, .replyForAnotherInvoice, .bodyReadFailed,
+      .noAnswer, .cancelled(_, requestHandedOver: true), .dataUnreadable:
       .unknown
     }
   }
@@ -316,16 +332,14 @@ public enum EcpayError: Error, Equatable, Sendable, CustomStringConvertible {
     switch self {
     case .validation(let call, let message): (call, [], ["validation", message])
     case .api(let call, let code, let message): (call, [code], ["api", message])
-    case .httpStatus(let call, let status, let body):
-      (call, [Int64(status)], ["httpStatus", body])
-    case .httpStatusBodyReadFailed(let call, let status, let reason):
-      (call, [Int64(status)], ["httpStatusBodyReadFailed", reason])
+    case .httpStatus(let call, let status, .text(let body)):
+      (call, [Int64(status)], ["httpStatus", "text", body])
+    case .httpStatus(let call, let status, .unread(let reason)):
+      (call, [Int64(status)], ["httpStatus", "unread", reason])
     case .responseTooLarge(let call, let declared): (call, [declared], ["responseTooLarge"])
     case .transCode(let call, let code, let message): (call, [code], ["transCode", message])
     case .notAnEnvelope(let call, let body): (call, [], ["notAnEnvelope", body])
     case .unexpectedReply(let call, let reason, _): (call, [], ["unexpectedReply", reason])
-    case .issuedWithoutNumber(let relateNumber):
-      (.issue, [], ["issuedWithoutNumber", relateNumber])
     case .replyNotSigned(let merchantID): (.queryTradeInfo, [], ["replyNotSigned", merchantID])
     case .notATradeInfoReply(let body): (.queryTradeInfo, [], ["notATradeInfoReply", body])
     case .replyForAnotherTrade(let asked, let answered):
@@ -357,9 +371,9 @@ public enum EcpayError: Error, Equatable, Sendable, CustomStringConvertible {
       "ecpay \(call.rawValue): \(message)"
     case .api(let call, let code, let message):
       "ecpay \(call.rawValue): ECPay refused it with RtnCode \(code) and says \(bodyExcerpt(message)): look to what that names\(call == .getIssue ? ". This error does not say that there is no invoice: only the .noInvoice that lookUpInvoice returns does" : "")"
-    case .httpStatus(let call, let status, let body):
+    case .httpStatus(let call, let status, .text(let body)):
       "ecpay \(call.rawValue): the answer has HTTP status \(status), where 200 was wanted, and the body \(bodyExcerpt(body)): look to what that names"
-    case .httpStatusBodyReadFailed(let call, let status, let reason):
+    case .httpStatus(let call, let status, .unread(let reason)):
       "ecpay \(call.rawValue): the answer has HTTP status \(status), where 200 was wanted, and its body could not be read: \(reason)"
     case .responseTooLarge(let call, let declared):
       "ecpay \(call.rawValue): the answer is \(overTheLimit(declared)), and no answer of ECPay's is: look to what answers at the base URL and to the proxy"
@@ -372,8 +386,6 @@ public enum EcpayError: Error, Equatable, Sendable, CustomStringConvertible {
       "ecpay \(call.rawValue): the answer is no envelope of ECPay's, which is a JSON object with a TransCode, but \(bodyExcerpt(body)): look to what answers at the base URL and to the proxy"
     case .unexpectedReply(let call, let reason, let invoice):
       "ecpay \(call.rawValue): in the Data of ECPay's answer\(invoice.map { ", which \(textOfNamedInvoice($0, in: call))," } ?? "") \(reason): ECPay's document says otherwise, so tell https://github.com/at-least/swift-ecpay"
-    case .issuedWithoutNumber(let relateNumber):
-      "ecpay Issue: ECPay says that it issued the invoice of RelateNumber \(bodyExcerpt(relateNumber)) and names no InvoiceNo"
     case .replyNotSigned(let merchantID):
       "ecpay QueryTradeInfo: the CheckMacValue of ECPay's reply is not the one of its fields under the payment keys: check that the payment HashKey and HashIV are those of merchant \(merchantID). Where they are, the checkout form of the trade may have had an & in a CustomField, as an earlier version of this package signed, and ECPay's answer about such a trade can never be read: look the trade up in ECPay's merchant console"
     case .notATradeInfoReply(let body):

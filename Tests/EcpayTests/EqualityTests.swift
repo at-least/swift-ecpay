@@ -54,6 +54,7 @@ struct TextComparison: Sendable, CustomTestStringConvertible {
       EcpayError.api(call: .issue, code: 0, message: $0)
         != EcpayError.api(call: .issue, code: 0, message: "1")
     },
+    TextComparison("EcpayAnswerBody") { EcpayAnswerBody.text($0) != .text("1") },
     TextComparison("EcpayInputError") { EcpayInputError($0) != EcpayInputError("1") },
     TextComparison("EcpayCallbackError") {
       EcpayCallbackError.repeatsField(name: $0) != EcpayCallbackError.repeatsField(name: "1")
@@ -302,8 +303,8 @@ struct TextComparison: Sendable, CustomTestStringConvertible {
   @Test func anErrorIsEqualOnlyToTheSameCaseWithTheSameBytes() {
     let withText: [(String) -> EcpayError] = [
       { .validation(call: .getIssue, $0) }, { .api(call: .issue, code: 1, message: $0) },
-      { .httpStatus(call: .issue, status: 500, body: $0) },
-      { .httpStatusBodyReadFailed(call: .issue, status: 500, reason: $0) },
+      { .httpStatus(call: .issue, status: 500, body: .text($0)) },
+      { .httpStatus(call: .issue, status: 500, body: .unread(reason: $0)) },
       { .transCode(call: .issue, code: 1, message: $0) },
       { .notAnEnvelope(call: .issue, body: $0) },
       { .replyForAnotherTrade(asked: $0, answered: "") },
@@ -333,7 +334,6 @@ struct TextComparison: Sendable, CustomTestStringConvertible {
           call: .issue, reason: "",
           invoice: .theOneTheCallWasAboutWithNoNumber(invoiceDate: $0, standing: nil))
       },
-      { .issuedWithoutNumber(relateNumber: $0) },
       { .cryptoFailure(call: .issue, $0) }, { .bodyReadFailed(call: .issue, $0) },
       { .notSent(call: .issue, $0) }, { .noAnswer(call: .issue, $0) },
       { .replyNotSigned(merchantID: $0) }, { .notATradeInfoReply(body: $0) },
@@ -347,10 +347,10 @@ struct TextComparison: Sendable, CustomTestStringConvertible {
           .replyForAnotherInvoice(call: .issue, member: composed, asked: "", answered: nil),
           .replyForAnotherInvoice(call: .invalid, member: composed, asked: "", answered: ""),
           .api(call: .issue, code: 2, message: composed),
-          .httpStatus(call: .invalid, status: 500, body: composed),
-          .httpStatus(call: .issue, status: 501, body: composed),
-          .httpStatusBodyReadFailed(call: .invalid, status: 500, reason: composed),
-          .httpStatusBodyReadFailed(call: .issue, status: 501, reason: composed),
+          .httpStatus(call: .invalid, status: 500, body: .text(composed)),
+          .httpStatus(call: .issue, status: 501, body: .text(composed)),
+          .httpStatus(call: .invalid, status: 500, body: .unread(reason: composed)),
+          .httpStatus(call: .issue, status: 501, body: .unread(reason: composed)),
           .responseTooLarge(call: .issue, declaredLength: nil),
           .responseTooLarge(call: .issue, declaredLength: 1),
           .transCode(call: .invalid, code: 1, message: composed),
@@ -380,6 +380,14 @@ struct TextComparison: Sendable, CustomTestStringConvertible {
           .dataUnreadable(call: .issue, EcpayUnreadableData(stepForServerLog: .padding)),
           .dataUnreadable(call: .getIssue, EcpayUnreadableData(stepForServerLog: .json)),
         ]) == [])
+  }
+
+  @Test func theBodyOfAnAnswerIsEqualOnlyToTheSameCaseWithTheSameBytes() {
+    #expect(
+      wronglyCompared([
+        EcpayAnswerBody.text(composed), .text(decomposed), .unread(reason: composed),
+        .unread(reason: decomposed),
+      ]) == [])
   }
 
   @Test func anErrorOfNoCallIsEqualOnlyToTheSameCaseWithTheSameBytes() {

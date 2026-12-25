@@ -39,6 +39,9 @@ public struct EcpayInvoiceClient: Sendable, CustomStringConvertible, CustomDebug
   /// look it up with `lookUpInvoice(.relateNumber(_:))` before you send again. ECPay takes a `RelateNumber` once, letter
   /// case aside, so that the same one sent again never makes a second invoice. It is refused, by `.api`, though the first
   /// invoice may stand: after a refusal too, look the `RelateNumber` up before you tell a buyer that there is no invoice.
+  ///
+  /// An answer with `RtnCode` 1 and no invoice number throws `.unexpectedReply` with `.theOneTheCallWasAboutWithNoNumber`:
+  /// there is an invoice of the `RelateNumber`, so issue no other, and look it up for its number.
   public func issueInvoice(
     _ input: EcpayIssueInvoiceInput, now: Date
   ) async throws(EcpayError) -> EcpayIssueInvoiceOutput {
@@ -56,7 +59,7 @@ public struct EcpayInvoiceClient: Sendable, CustomStringConvertible, CustomDebug
     }
     let payload = try input.wireJSON(merchantID: merchantID)
     let reply = try await callInvoiceAPI(.issue, payload: payload, now: now)
-    return try decodeIssueInvoiceOutput(reply, relateNumber: input.relateNumber)
+    return try decodeIssueInvoiceOutput(reply)
   }
 
   /// Voids a B2C invoice by ECPay's `Invalid` (作廢發票), sending `now` as the request's `Timestamp`. A `RtnCode` other than 1
@@ -124,7 +127,7 @@ public struct EcpayInvoiceClient: Sendable, CustomStringConvertible, CustomDebug
         call: call, body: Data(envelope.bytes()),
         contentType: "application/json; charset=utf-8", to: url)
     } catch {
-      if case .httpStatus(_, _, let body) = error,
+      if case .httpStatus(_, _, .text(let body)) = error,
         let refusal = refusalByTransCode(body, of: call)
       {
         throw refusal

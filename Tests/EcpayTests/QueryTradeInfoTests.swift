@@ -101,8 +101,9 @@ import Testing
   @Test func queryTradeInfoThrowsAStatusOutside2xxWithItsBody() async throws {
     try await withFakeECPay(answering: FakeAnswer(status: 500, body: "boom")) { fake in
       let client = try paymentClient(fake.origin)
-      await #expect(throws: EcpayError.httpStatus(call: .queryTradeInfo, status: 500, body: "boom"))
-      {
+      await #expect(
+        throws: EcpayError.httpStatus(call: .queryTradeInfo, status: 500, body: .text("boom"))
+      ) {
         try await client.queryTradeInfo(merchantTradeNo: "order_x", now: fixedNow)
       }
     }
