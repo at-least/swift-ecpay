@@ -4,8 +4,19 @@ A client for ECPay's All-in-One payment API and B2C e-invoice API. `README.md` i
 
 ## Gate
 
-`one-gate test` is run before each commit and not after it, when it may skip the stage tests. `one-gate.json` says
-what it runs on each system and why; what it skips, runs again and prints is told by OneGate's README
+Before each commit these are run, which send nothing to ECPay:
+
+```
+swift build --build-tests
+swift test --filter '^EcpayTests\.'
+swift test --filter '^EcpayStageTests\.StageCleanUpTests/'
+one-gate format
+one-gate standard
+```
+
+`one-gate test` is not run before a commit whose change a step of the stage tests reads (its `reads` in `one-gate.json`): it
+would send to ECPay, which the runs named under "Stage tests" alone may do. The landing's gate runs it, and with it the rest.
+`one-gate.json` says what it runs on each system and why; what it skips, runs again and prints is told by OneGate's README
 (https://github.com/at-least/one-gate).
 
 - A run that is in a step of the stage tests is never cancelled by hand, on GitHub's machines
@@ -18,6 +29,8 @@ what it runs on each system and why; what it skips, runs again and prints is tol
 ```
 on-mini one-gate test
 ```
+
+It is the landing's too where the step `stage-certificate` reads the change, as it then asks ECPay's stage.
 
 ## The wire
 
