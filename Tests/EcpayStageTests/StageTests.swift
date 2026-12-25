@@ -48,7 +48,8 @@ private let formContentType = "application/x-www-form-urlencoded"
 /// The `RtnCode` of an `Issue` whose RelateNumber an invoice has already.
 private let relateNumberUsed: Int64 = 5_070_357
 
-/// About fifty requests a run, one after another, with those of StageCertificateTests.
+/// 54 requests a run in which each test passes, one after another, with the two of `StageCertificateTests`: a test that sends
+/// more or fewer corrects this number, which is said here alone. `stageRequestBound` rests on it.
 @Suite(.serialized) struct StageTests {
   @Test func stageIssuesAnInvoiceReturnsItsTextAndNumbersUnchangedAndVoidsItOnce() async throws {
     let client = try stageInvoiceClient.get()
