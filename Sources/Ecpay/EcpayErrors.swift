@@ -139,8 +139,10 @@ public enum EcpayError: Error, Equatable, Sendable, CustomStringConvertible {
   /// Of any other `code` that is not known, and `requestOutcome` is `.unknown`.
   case transCode(call: EcpayCall, code: Int64, message: String)
   case notAnEnvelope(call: EcpayCall, body: String)
-  /// The `Data` of an invoice reply is not what ECPay's document says: `reason` names the member, and never its value. It is
-  /// thrown too for a reply to a look-up that found an invoice and does not say whether that stands.
+  /// The `Data` of an invoice reply is not what ECPay's document says: `reason` names the member, and not its
+  /// value, which may be a buyer's. It is thrown too for a reply to a look-up that found an invoice and does not say whether
+  /// that stands: of `IIS_Issue_Status` and `IIS_Invalid_Status` alone `reason` says the value, where it is a string or a
+  /// number of at most three characters, all printable ASCII.
   ///
   /// `invoice` is the invoice that the reply names, and says whether it is known to be the one the call was about, and then
   /// also its date and whether it stands, each where the reply gave it. It is nil where the reply's `InvoiceNo`, or

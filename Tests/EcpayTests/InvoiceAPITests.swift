@@ -794,12 +794,16 @@ import Testing
     let faults: [(value: String?, reason: String)] = [
       (nil, "is missing"), ("null", "is null"), ("true", "is true or false"),
       ("[1]", "is an array"), (#"{"a":1}"#, "is an object"),
-      ("2", "is a number that is neither 1 nor 0"), ("1.0", "is a number that is neither 1 nor 0"),
-      ("-1", "is a number that is neither 1 nor 0"),
-      (#""2""#, "is a string that is neither 1 nor 0"),
-      (#""""#, "is a string that is neither 1 nor 0"),
-      (#"" 1""#, "is a string that is neither 1 nor 0"),
-      (#""01""#, "is a string that is neither 1 nor 0"),
+      // as ECPay wrote it, up to three characters that are printable ASCII
+      ("2", "is 2"), ("1.0", "is 1.0"), ("-1", "is -1"), ("123", "is 123"),
+      (#""2""#, #"is "2""#), (#""""#, #"is """#), (#"" 1""#, #"is " 1""#), (#""01""#, #"is "01""#),
+      (#""ab~""#, #"is "ab~""#), (#""\"\\""#, #"is "\"\\""#),
+      // and anything else by its kind alone
+      ("1.00", "is a number not written as 1 or 0"), ("1234", "is a number not written as 1 or 0"),
+      (#""abcd""#, "is a string not written as 1 or 0"),
+      (#""已""#, "is a string not written as 1 or 0"),
+      (#""a\n""#, "is a string not written as 1 or 0"),
+      (#""\u007f""#, "is a string not written as 1 or 0"),
     ]
     for (member, other) in [
       ("IIS_Issue_Status", #""IIS_Invalid_Status":"0""#),
@@ -817,6 +821,28 @@ import Testing
         #expect(found == "\(member) \(reason), where 1 or 0 was wanted", "\(json)")
         #expect(ended?.requestOutcome == .unknown)
       }
+    }
+  }
+
+  @Test func aValueThatMayBeABuyersIsNotInTheErrorOfALookUp() async throws {
+    // made up, and nobody's
+    for members in [
+      #""IIS_Issue_Status":"made-up-buyer","IIS_Invalid_Status":"0""#,
+      #""IIS_Issue_Status":"1","IIS_Invalid_Status":"made-up-buyer""#,
+      #""IIS_Issue_Status":"1","IIS_Invalid_Status":"0","IIS_Print_Flag":["made-up-buyer"]"#,
+      #""IIS_Issue_Status":"1","IIS_Invalid_Status":"0","Items":"made-up-buyer""#,
+      #""IIS_Issue_Status":"1","IIS_Invalid_Status":"0","IIS_Print_Flag":734"#,
+    ] {
+      let ended =
+        try await errors(
+          answering: encryptedEnvelope(
+            json: #"{"RtnCode":1,"IIS_Relate_Number":"o1","IIS_Number":"AB12345678",\#(members)}"#)
+        ).last ?? nil
+      guard case .unexpectedReply(.getIssue, let reason, _) = ended else {
+        Issue.record("\(members) ended with \(String(describing: ended))")
+        continue
+      }
+      #expect(!reason.contains("made-up-buyer") && !reason.contains("734"), "\(reason)")
     }
   }
 
@@ -872,7 +898,7 @@ import Testing
       // that it was voided says neither whether it was cancelled
       (
         #""IIS_Create_Date":"d","IIS_Issue_Status":"2","IIS_Invalid_Status":"1""#,
-        "IIS_Issue_Status is a string that is neither 1 nor 0, where 1 or 0 was wanted", "d", nil
+        #"IIS_Issue_Status is "2", where 1 or 0 was wanted"#, "d", nil
       ),
     ]
     for (members, reason, date, standing) in cases {

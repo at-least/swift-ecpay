@@ -695,7 +695,8 @@ private func textThatIsThere(_ name: String, in value: JSONValue) -> String? {
 }
 
 /// The members of one object in the decrypted `Data` that ECPay answered `call` with, each read as the kind ECPay's
-/// document says. An error names the member and the kind it has, and never the value, which may be a buyer's.
+/// document says. An error names the member and the kind it has, and not the value, which may be a buyer's: the two statuses
+/// of an invoice alone are named with theirs, up to a bound that `isOneAndNotZero` says.
 private struct ReplyMembers {
   let call: EcpayCall
   let object: JSONValue
@@ -741,9 +742,7 @@ private struct ReplyMembers {
   /// ECPay's `RtnCode`, which every answer has: 1 for done, and any other for refused.
   func rtnCode() throws(EcpayError) -> Int64 {
     guard let member = object.member("RtnCode") else {
-      throw .unexpectedReply(
-        call: call, reason: "RtnCode is missing, where a whole number was wanted",
-        invoice: namedInvoice)
+      throw unexpected("RtnCode", isFound: "missing", wanted: "a whole number")
     }
     guard case .number(let number) = member, let code = number.int64 else {
       throw unexpected("RtnCode", is: member, wanted: "a whole number")
@@ -798,18 +797,27 @@ private struct ReplyMembers {
 
   /// Whether the status `name` is 1, and not 0, each as a number or as a string. One that is missing or is anything else is
   /// refused: without it the answer does not say whether the invoice stands.
+  ///
+  /// The error says the value, as whoever reads it has to know a status that ECPay adds: a string in quotes, and a number as
+  /// ECPay wrote it. ECPay's document has a status as one character. A text of more than three, or with one that is not
+  /// printable ASCII, is none, and may be a buyer's: the error says its kind alone.
   private func isOneAndNotZero(_ name: String) throws(EcpayError) -> Bool {
     let wanted = "1 or 0"
     guard let member = object.member(name) else {
-      throw .unexpectedReply(
-        call: call, reason: "\(name) is missing, where \(wanted) was wanted", invoice: namedInvoice)
+      throw unexpected(name, isFound: "missing", wanted: wanted)
     }
     guard let text = EcpayLooseValue(value: member).text else {
       throw unexpected(name, is: member, wanted: wanted)
     }
     if sameBytes(text, "1") { return true }
     if sameBytes(text, "0") { return false }
-    throw unexpected(name, is: member, thatIs: "neither 1 nor 0", wanted: wanted)
+    let isShort = text.utf8.count <= 3 && text.utf8.allSatisfy { (0x20...0x7E).contains($0) }
+    let found =
+      switch member {
+      case .string: isShort ? bodyExcerpt(text) : "a string not written as 1 or 0"
+      default: isShort ? text : "a number not written as 1 or 0"
+      }
+    throw unexpected(name, isFound: found, wanted: wanted)
   }
 
   func items() throws(EcpayError) -> [EcpayInvoiceItem]? {
@@ -840,25 +848,27 @@ private struct ReplyMembers {
       itemRemark: try members.string("ItemRemark"))
   }
 
-  /// `fault` is what is wrong with a value whose kind alone is not: "neither 1 nor 0".
-  private func unexpected(
-    _ name: String, is value: JSONValue, thatIs fault: String? = nil, wanted: String
-  ) -> EcpayError {
+  /// The error of the member `name`, by the kind of its `value` and never by the value.
+  private func unexpected(_ name: String, is value: JSONValue, wanted: String) -> EcpayError {
     let kind =
       switch value {
       case .null: "null"
       case .bool: "true or false"
-      case .number(let number):
-        number.int64 == nil && fault == nil ? "a number that is no whole one" : "a number"
+      case .number(let number): number.int64 == nil ? "a number that is no whole one" : "a number"
       case .string: "a string"
       case .array: "an array"
       case .object: "an object"
       }
+    return unexpected(name, isFound: kind, wanted: wanted)
+  }
+
+  /// The error of the member `name`, where `found` is what an error may say of its value.
+  private func unexpected(_ name: String, isFound found: String, wanted: String) -> EcpayError {
     let place = owner.isEmpty || name == owner ? name : "\(name) of \(owner)"
     return .unexpectedReply(
       call: call,
       reason:
-        "\(place) is \(kind)\(fault.map { " that is \($0)" } ?? ""), where \(wanted) was wanted",
+        "\(place) is \(found), where \(wanted) was wanted",
       invoice: namedInvoice)
   }
 }
