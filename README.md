@@ -292,7 +292,8 @@ Every failure is an `EcpayError`. A program tells one from another by its case, 
 - `.notSent`: ECPay got nothing. What the error names is mended, and the call is made again.
 - `.refused`: ECPay said no, and its code and message say why. A RelateNumber that ECPay has already taken is refused too,
   though its invoice may stand: look it up with `lookUpInvoice(.relateNumber(_:))` before you tell a buyer that there is
-  none.
+  none. A `lookUpInvoice` that is refused does not say that there is no invoice either, whatever ECPay's message: only an
+  answer with `RtnCode` 2 does, and that is returned, as `.noInvoice`. Issue and void nothing by a refusal.
 - `.unknown`: no answer came, or one that cannot be read whole or does not say what ECPay did; an answer with status 500
   is one of these, but for the two named below. After `issueInvoice` and `voidInvoice` ECPay may have issued or voided the
   invoice: look it up with `lookUpInvoice` before you send again. `queryTradeInfo` and `lookUpInvoice` change nothing at

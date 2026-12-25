@@ -300,6 +300,11 @@ import Testing
       .refused
     ),
     (
+      .api(call: .getIssue, code: 9, message: "查無資料"),
+      #"ecpay GetIssue: ECPay refused it with RtnCode 9 and says "查無資料": look to what that names. This error does not say that there is no invoice: only an answer with RtnCode 2 does"#,
+      .refused
+    ),
+    (
       .httpStatus(call: .queryTradeInfo, status: 500, body: "b"),
       #"ecpay QueryTradeInfo: the answer has HTTP status 500, where 200 was wanted, and the body "b": look to what that names. The call changes nothing at ECPay, and may be made again"#,
       .unknown
