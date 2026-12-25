@@ -115,11 +115,11 @@ import Testing
 
   @Test func lookUpInvoiceReturnsEachMemberECPaysDocumentNamesUnderItsOwnName() throws {
     // The names, and which of them are numbers, are those of "Data參數說明" in ECPay's document of GetIssue
-    // (https://developers.ecpay.com.tw/7923/, read 2026-12-24), in its order; the values are made up, and two names
-    // whose values are of one type share none. The document's own example calls the remark IIS_Comment, where its
+    // (https://developers.ecpay.com.tw/7923/, read 2026-12-24), in its order; the values are made up, and no two
+    // members have the same one, so that a member read under another's name is seen. The document's own example calls the remark IIS_Comment, where its
     // table and stage say InvoiceRemark.
     let reply = #"""
-      {"RtnCode":1,"RtnMsg":"查詢成功","IIS_Mer_ID":"2000132","ChannelPartner":"1","IIS_Number":"UV11100012",
+      {"RtnCode":1,"RtnMsg":"查詢成功","IIS_Mer_ID":"2000132","ChannelPartner":"3","IIS_Number":"UV11100012",
       "IIS_Relate_Number":"20181028000000020","IIS_Customer_ID":"customer-7","IIS_Identifier":"0000000000",
       "IIS_Customer_Name":"綠界科技股份有限公司","IIS_Customer_Addr":"106台北市南港區發票街1號1樓",
       "IIS_Customer_Phone":"0912345678","IIS_Customer_Email":"buyer@example.com","IIS_Clearance_Mark":"2",
@@ -128,12 +128,19 @@ import Testing
       "IIS_Carrier_Num":"/1234567","IIS_Love_Code":"168001","IIS_IP":"192.0.2.1",
       "IIS_Create_Date":"2019-09-17 17:17:31","IIS_Issue_Status":"1","IIS_Invalid_Status":"0",
       "IIS_Upload_Status":"uploaded","IIS_Upload_Date":"2019-09-18 01:02:03","IIS_Turnkey_Status":"C",
-      "IIS_Remain_Allowance_Amt":95,"IIS_Print_Flag":"0","IIS_Award_Flag":"X","IIS_Award_Type":"12",
+      "IIS_Remain_Allowance_Amt":95,"IIS_Print_Flag":"6","IIS_Award_Flag":"X","IIS_Award_Type":"12",
       "Items":[{"ItemSeq":4,"ItemName":"item01","ItemCount":2,"ItemWord":"件","ItemPrice":50.5,"ItemTaxType":"3",
       "ItemAmount":101,"ItemRemark":"item01_desc"}],
       "IIS_Random_Number":"6866","InvoiceRemark":"發票備註","PosBarCode":"10810UV111000126866",
       "QRCode_Left":"left","QRCode_Right":"right"}
       """#
+    guard case .object(let members) = try parseJSON(reply.utf8) else {
+      Issue.record("the reply is no object")
+      return
+    }
+    let shared = Dictionary(grouping: members) { String(decoding: $0.value.bytes(), as: UTF8.self) }
+      .filter { $0.value.count > 1 }.mapValues { $0.map(\.name) }
+    #expect(shared == [:], "members that share a value: give each its own")
     let out = try decodeLookUpInvoiceOutput(
       parseJSON(reply.utf8), askedFor: .relateNumber("20181028000000020"))
     func string(_ content: String) -> EcpayLooseValue { EcpayLooseValue(value: .string(content)) }
@@ -144,7 +151,7 @@ import Testing
       out
         == EcpayLookUpInvoiceOutput(
           rtnCode: 1, rtnMsg: "查詢成功", finding: .invoice(.stands), iisMerID: string("2000132"),
-          channelPartner: "1",
+          channelPartner: "3",
           iisNumber: "UV11100012", iisRelateNumber: "20181028000000020",
           iisCustomerID: "customer-7", iisIdentifier: "0000000000",
           iisCustomerName: "綠界科技股份有限公司", iisCustomerAddr: "106台北市南港區發票街1號1樓",
@@ -156,7 +163,7 @@ import Testing
           iisIP: "192.0.2.1", iisCreateDate: "2019-09-17 17:17:31",
           iisIssueStatus: string("1"), iisInvalidStatus: string("0"),
           iisUploadStatus: string("uploaded"), iisUploadDate: "2019-09-18 01:02:03",
-          iisTurnkeyStatus: "C", iisRemainAllowanceAmt: number("95"), iisPrintFlag: "0",
+          iisTurnkeyStatus: "C", iisRemainAllowanceAmt: number("95"), iisPrintFlag: "6",
           iisAwardFlag: string("X"), iisAwardType: string("12"),
           items: [
             EcpayInvoiceItem(
