@@ -560,6 +560,17 @@ import Testing
     }
   }
 
+  @Test func everyErrorHasTheCallThatItsTextNamesAndNoneWhereItIsOfNoCall() {
+    let calls = [EcpayCall.queryTradeInfo, .issue, .invalid, .getIssue]
+    for (error, text, _) in everyError {
+      #expect(error.call == calls.first { text.hasPrefix("ecpay \($0.rawValue): ") }, "\(error)")
+    }
+    for call in calls {
+      #expect(everyError.contains { $0.error.call == call }, "\(call)")
+    }
+    #expect(everyError.contains { $0.error.call == nil })
+  }
+
   @Test func anUnknownOutcomesTextSaysWhatIsNotToBeSentBeforeTheInvoiceIsLookedUp() {
     for (error, text, outcome) in everyError {
       let mayHaveIssued = outcome == .unknown && text.hasPrefix("ecpay Issue")

@@ -231,6 +231,11 @@ public enum EcpayError: Error, Equatable, Sendable, CustomStringConvertible {
   /// before the request was given to the HTTP client; where it is true the request may have gone out.
   case cancelled(call: EcpayCall, requestHandedOver: Bool)
 
+  /// The call that threw the error, nil where the error is of none: of keys, of a client as it is made, of a form to sign, of
+  /// a callback, or of the text that `decryptData` was given. That of `.cryptoFailure` is nil too, though a call of
+  /// `EcpayInvoiceClient` may have thrown it: it says nothing of which.
+  public var call: EcpayCall? { parts.call }
+
   /// What is known of the request once a call has failed. Each case of `EcpayRequestOutcome` says what it asks for before the
   /// call is made again.
   public var requestOutcome: EcpayRequestOutcome {
@@ -304,7 +309,7 @@ public enum EcpayError: Error, Equatable, Sendable, CustomStringConvertible {
   }
 
   public var description: String {
-    guard requestOutcome == .unknown, let call = parts.call else { return statement }
+    guard requestOutcome == .unknown, let call else { return statement }
     return "\(statement). \(call.afterAnUnknownOutcome)"
   }
 

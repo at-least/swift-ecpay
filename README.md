@@ -335,6 +335,7 @@ func invoicePaidTrade(clients: EcpayClients, order: Order) async throws -> Strin
 ### When a call fails
 
 Every failure is an `EcpayError`. A program tells one from another by its case, never by its text, which changes. Its
+`call` is the call that threw it, an `EcpayCall`, and nil where the error is of no call, as of a callback or of keys. Its
 `requestOutcome` says what is known of the request:
 
 - `.notSent`: ECPay got nothing. What the error names is mended, and the call is made again.
