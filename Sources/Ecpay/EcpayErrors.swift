@@ -193,9 +193,9 @@ public enum EcpayError: Error, Equatable, Sendable, CustomStringConvertible {
   case issuedWithoutNumber(relateNumber: String)
   /// A QueryTradeInfo reply whose `CheckMacValue` is not the one of its fields under the payment keys of `merchantID`.
   case replyNotSigned(merchantID: String)
-  /// An answer to QueryTradeInfo with no `CheckMacValue`, which each reply of ECPay's has, with wrong keys too: something
-  /// else answered, as a proxy, the page of a guest network, or a server that the base URL should not name. `body` is what
-  /// it answered with, empty where there was nothing.
+  /// An answer to QueryTradeInfo with no `CheckMacValue`, which each signed reply of QueryTradeInfo has, with wrong keys too.
+  /// Who wrote it is not known: it may be a page of a proxy's or a guest network's, of a server that the base URL should not
+  /// name, or of ECPay's own, as during maintenance. `body` is what the answer has, empty where there was nothing.
   case notATradeInfoReply(body: String)
   /// A QueryTradeInfo reply ECPay signed, about another trade than the one asked for: `answered`, nil where it names none.
   case replyForAnotherTrade(asked: String, answered: String?)
@@ -339,7 +339,7 @@ public enum EcpayError: Error, Equatable, Sendable, CustomStringConvertible {
     case .replyNotSigned(let merchantID):
       "ecpay QueryTradeInfo: the CheckMacValue of ECPay's reply is not the one of its fields under the payment keys: check that the payment HashKey and HashIV are those of merchant \(merchantID). Where they are, the checkout form of the trade may have had an & in a CustomField, as an earlier version of this package signed, and ECPay's answer about such a trade can never be read: look the trade up in ECPay's merchant console"
     case .notATradeInfoReply(let body):
-      "ecpay QueryTradeInfo: the answer is no reply of ECPay's, which has a CheckMacValue, but \(bodyExcerpt(body)): look to what answers at the base URL and to the proxy"
+      "ecpay QueryTradeInfo: the answer is no signed reply of QueryTradeInfo, which has a CheckMacValue, but \(bodyExcerpt(body)). It may be a page of the proxy's, of a server that the base URL should not name, or of ECPay's own, as during maintenance: look to what it says, and where that is not ECPay's, to the base URL and to the proxy"
     case .replyForAnotherTrade(let asked, let answered):
       "ecpay QueryTradeInfo: ECPay's signed reply \(answered.map { "is about MerchantTradeNo \(bodyExcerpt($0))" } ?? "names no MerchantTradeNo"), and \(bodyExcerpt(asked)) was asked about: take nothing from it"
     case .replyForAnotherInvoice(let call, let member, let asked, let answered):

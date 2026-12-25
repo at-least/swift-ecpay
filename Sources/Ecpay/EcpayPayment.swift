@@ -127,9 +127,10 @@ public struct EcpayPaymentClient: Sendable, CustomStringConvertible, CustomDebug
   /// Asks ECPay for the state of the trade `merchantTradeNo`, sending `now` as the request's `TimeStamp`. The
   /// reply's `CheckMacValue` is verified with SHA-256 over the fields as received, whatever `EncryptType` the
   /// reply names; a reply that fails it throws `.replyNotSigned` and none of it is returned. An answer with no
-  /// `CheckMacValue` is not ECPay's, and throws `.notATradeInfoReply` with what answered. A verified
-  /// reply that names another `MerchantTradeNo`, or none, throws `.replyForAnotherTrade`. A `merchantTradeNo` that is
-  /// empty, longer than 20 characters or has an `&` or an `=` in it is refused before anything is sent.
+  /// `CheckMacValue` is no signed reply, though ECPay may have written it, as a page of its maintenance: it throws
+  /// `.notATradeInfoReply` with what it says. A verified reply that names another `MerchantTradeNo`, or none, throws
+  /// `.replyForAnotherTrade`. A `merchantTradeNo` that is empty, longer than 20 characters or has an `&` or an `=` in it is
+  /// refused before anything is sent.
   ///
   /// A trade whose checkout form had an `&` in a `CustomField` cannot be read, and `checkMacValue(_:)` signs no such form:
   /// stage answers with that `&` as it is, which cannot be told from the one between two fields. The call then throws

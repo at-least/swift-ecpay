@@ -462,7 +462,7 @@ import Testing
     ),
     (
       .notATradeInfoReply(body: "<html>\n"),
-      #"ecpay QueryTradeInfo: the answer is no reply of ECPay's, which has a CheckMacValue, but "<html>\n": look to what answers at the base URL and to the proxy. The call changes nothing at ECPay, and may be made again"#,
+      #"ecpay QueryTradeInfo: the answer is no signed reply of QueryTradeInfo, which has a CheckMacValue, but "<html>\n". It may be a page of the proxy's, of a server that the base URL should not name, or of ECPay's own, as during maintenance: look to what it says, and where that is not ECPay's, to the base URL and to the proxy. The call changes nothing at ECPay, and may be made again"#,
       .unknown
     ),
     (
