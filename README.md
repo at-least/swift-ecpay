@@ -381,12 +381,11 @@ line.
 
 ECPay refuses some invoice requests by a `TransCode`, with status 500: 104 for a `Timestamp` more than ten minutes off, and
 110 for `Data` it does not take. Of 110 ECPay's message says what to mend: a member of the `Data`, where it names one, as
-an `InvoiceDate` that is not written as `2026-12-25`; and where it names none, ECPay could not decrypt the `Data`, and the
-keys or the merchant are wrong. Both codes are `EcpayError.transCode`, `.refused`, as they would be with status 200. An
-answer with status 200 and any other `TransCode` but 1 is `EcpayError.transCode` too, and `.unknown`, as nothing says
-whether ECPay did what was asked. Every other answer with a status that is not 2xx is
-`EcpayError.httpStatus`, or `EcpayError.httpStatusBodyReadFailed` where its body broke off or is over 1 MiB, and both are
-`.unknown`.
+an `InvoiceDate` of `20261225`; and where it names none, ECPay could not decrypt the `Data`, and the keys or the merchant
+are wrong. Both codes are `EcpayError.transCode`, `.refused`, as they would be with status 200. An answer with status 200
+and any other `TransCode` but 1 is `EcpayError.transCode` too, and `.unknown`, as nothing says whether ECPay did what was
+asked. Every other answer with a status that is not 2xx is `EcpayError.httpStatus`, or
+`EcpayError.httpStatusBodyReadFailed` where its body broke off or is over 1 MiB, and both are `.unknown`.
 
 ## Hosts
 

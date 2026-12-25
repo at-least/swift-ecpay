@@ -34,9 +34,10 @@ public enum EcpayRequestOutcome: Equatable, Sendable {
   /// whatever ECPay's message: only `.noInvoice` does, which `lookUpInvoice` returns and never throws.
   case refused
   /// ECPay may have done what the request asks: no answer came, or one that cannot be read whole or is about something else,
-  /// or one with status 500 or another that is not 2xx, or one with a `TransCode` that is not known to be a refusal. After `issueInvoice` and `voidInvoice` the invoice may be issued or voided: look it up before you send the
-  /// same again. `queryTradeInfo` and `lookUpInvoice` change nothing at ECPay, and can be made again. A look-up that failed
-  /// does not say that there is no invoice: issue and void nothing by what it leaves unsaid.
+  /// or one with status 500 or another that is not 2xx, or one with a `TransCode` that is not known to be a refusal. After
+  /// `issueInvoice` and `voidInvoice` the invoice may be issued or voided: look it up before you send the same again.
+  /// `queryTradeInfo` and `lookUpInvoice` change nothing at ECPay, and can be made again. A look-up that failed does not say
+  /// that there is no invoice: issue and void nothing by what it leaves unsaid.
   case unknown
 }
 
