@@ -93,7 +93,7 @@ public struct EcpayPaymentClient: Sendable, CustomStringConvertible, CustomDebug
   /// payment's callback and of the callbacks of its payment information. One that is not among them, as those that
   /// `NeedExtraPaidInfo` adds, may be missing or made up though the callback verifies.
   ///
-  /// A few of ECPay's own names may be made up too, and none may be missing. ECPay signs the fields sorted by name, so that
+  /// A few of the names of those callbacks may be made up too, and none may be missing. ECPay signs the fields sorted by name, so that
   /// the text behind an `&` can pass for a field only where that field's name sorts between the one whose text it was and the
   /// next, and where the callback has no such field already. Behind a `CustomField` that is `ExpireDate`, as in
   /// `CustomField4` = `x&ExpireDate=2099/12/31`, and a later `CustomField` that ECPay sent the callback without: none says

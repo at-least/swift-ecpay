@@ -696,6 +696,18 @@ private let unsigned = EcpayError.callbackNotSigned(
         ])
   }
 
+  // README's example of the fields that `NeedExtraPaidInfo` adds, by ECPay's document 5675: their names are none of a
+  // callback that `verifiedCallback(_:)` keeps from being cut, as its documentation says.
+  @Test func aCutCanHideAndMakeUpTheFieldsThatNeedExtraPaidInfoAdds() throws {
+    let trade = [("MerchantID", "2000132"), ("MerchantTradeNo", "A1"), ("RtnCode", "1")]
+    let apart = [("CustomField4", "x"), ("eci", "5"), ("gwsr", "123")] + trade
+    let hidden = [("CustomField4", "x&eci=5&gwsr=123")] + trade
+    let mac = checkMacValueFor(
+      params: named(apart), hashKey: stagePaymentKey, hashIV: stagePaymentIV)
+    #expect(try refusalOfStages(apart, mac: mac) == nil)
+    #expect(try refusalOfStages(hidden, mac: mac) == nil)
+  }
+
   private let formToSign = [
     ("MerchantID", "2000132"), ("MerchantTradeNo", "A1"), ("TotalAmount", "300"),
   ]

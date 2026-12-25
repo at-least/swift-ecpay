@@ -28,17 +28,21 @@ All-in-One payment (全方位金流), `EcpayPaymentClient` with `EcpayPaymentKey
   but `CustomField1` to `CustomField4` and `RtnMsg`, or with a `TotalAmount`, which every checkout form has and no callback.
   No form that this version signed has such a text in a `CustomField`, as its `checkMacValue(_:)` signs none with an `&`
   there; a form that an earlier version signed may have one, and its callback is then refused where the text shows such a
-  sign. A cut that shows none can make up a field, and hides none of ECPay's: a field whose name is not ECPay's, an
-  `ExpireDate` or a missing `CustomField` out of the text of a `CustomField`, none of which says anything of the payment,
-  and a missing `SimulatePaid` or `StoreID` out of that of `RtnMsg`, which ECPay alone writes. A callback that passes is
-  still no proof of a payment: the example below asks ECPay about the trade before it marks the order paid.
+  sign. A cut that shows none can still do two things. It can hide or make up a field whose name is not among those of a
+  payment's callback and of the callbacks of its payment information. The fields that `NeedExtraPaidInfo` adds, by ECPay's
+  document 5675, are such fields, and they do tell of the payment: a `CustomField4` of `x&eci=5&gwsr=123` hides the `eci` and
+  the `gwsr` of a card's payment, and one that a shop's form had may be cut into the two. So rely on none of them, there or
+  missing. Of the names of those callbacks it hides none, and can make up a few: an `ExpireDate` or a missing `CustomField`
+  out of the text of a `CustomField`, which say nothing of whether, for what or how much was paid, and a missing
+  `SimulatePaid` or `StoreID` out of that of `RtnMsg`, which ECPay alone writes. A callback that passes is still no proof of
+  a payment: the example below asks ECPay about the trade before it marks the order paid.
 - `EcpayPaymentClient.queryTradeInfo(merchantTradeNo:now:)`: `QueryTradeInfo/V5`. A trade number with an `&` or an `=` in
   it is refused before anything is sent, as what it signs could be cut into a callback. The reply's `CheckMacValue` is
   verified, an answer that has none is an error that quotes it, as a page of a proxy's or of ECPay's own maintenance, and a
   reply that names another trade, or none, is refused; every other field of it is returned in `fields`, and most have a
-  property of their own too: `ItemName` is one that `fields` alone has. Compare neither an `ItemName` nor a `CustomField` with what the
-  checkout form sent: ECPay answers an `ItemName` with a space for each `&` and `=`, and a `CustomField` with a space for
-  its `+` and an `A` for its `%41`.
+  property of their own too: `ItemName` is one that `fields` alone has. Compare neither an `ItemName` nor a `CustomField`
+  with what the checkout form sent: ECPay answers an `ItemName` with a space for each `&` and `=`, and a `CustomField` with
+  a space for its `+` and an `A` for its `%41`.
 
 B2C e-invoice (B2C 電子發票, revision 3.0.0), `EcpayInvoiceClient` with `EcpayInvoiceKeys`, each request and reply AES-CBC
 encrypted as ECPay specifies:
