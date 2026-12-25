@@ -419,10 +419,47 @@ public struct EcpayLooseValue: Equatable, Sendable {
     case .null, .bool, .array, .object: nil
     }
   }
+
+  /// True for 1 and false for 0, each as a number or as a string, and nil for anything else.
+  fileprivate var isOneAndNotZero: Bool? {
+    guard let text else { return nil }
+    if sameBytes(text, "1") { return true }
+    return sameBytes(text, "0") ? false : nil
+  }
+}
+
+/// Whether an invoice that `lookUpInvoice` found stands, by the two members in which ECPay says it. ECPay's document of
+/// `GetIssue` (查詢發票明細) says of `IIS_Issue_Status` (發票開立狀態) `1:發票開立 0:發票註銷`, and of `IIS_Invalid_Status`
+/// (發票作廢狀態) `1:已作廢時 0:未作廢`. It says each by itself, and not what the one is where the other says that the invoice
+/// does not stand, nor which of the two counts then: so each pair of them is a case of its own.
+public enum EcpayInvoiceStanding: Equatable, Sendable {
+  /// Issued, and neither voided nor cancelled: `IIS_Issue_Status` 1 and `IIS_Invalid_Status` 0. It is the one case in
+  /// which the invoice is good.
+  case stands
+  /// Voided (作廢), as `voidInvoice` does it, and not cancelled: `IIS_Issue_Status` 1 and `IIS_Invalid_Status` 1.
+  case voided
+  /// Cancelled (註銷), and not voided: `IIS_Issue_Status` 0 and `IIS_Invalid_Status` 0.
+  case cancelled
+  /// ECPay says both, that it was cancelled (註銷) and that it was voided (作廢): `IIS_Issue_Status` 0 and
+  /// `IIS_Invalid_Status` 1.
+  case cancelledAndVoided
+
+  /// Nil where one of the two is missing or is none that ECPay's document names.
+  init?(issueStatus: EcpayLooseValue?, invalidStatus: EcpayLooseValue?) {
+    guard let isIssued = issueStatus?.isOneAndNotZero, let isVoided = invalidStatus?.isOneAndNotZero
+    else { return nil }
+    self =
+      switch (isIssued, isVoided) {
+      case (true, false): .stands
+      case (true, true): .voided
+      case (false, false): .cancelled
+      case (false, true): .cancelledAndVoided
+      }
+  }
 }
 
 /// What ECPay's `GetIssue` answers `lookUpInvoice` with. `rtnCode` is ECPay's own: 1 where the invoice was found, and 2
-/// where there is none, with every text but `rtnMsg` empty.
+/// where there is none, with every text but `rtnMsg` empty. `standing` says whether an invoice that was found stands.
 public struct EcpayLookUpInvoiceOutput: Equatable, Sendable {
   public var rtnCode: Int64
   public var rtnMsg: String
@@ -452,7 +489,9 @@ public struct EcpayLookUpInvoiceOutput: Equatable, Sendable {
   public var iisIP: String
   /// `yyyy-MM-dd HH:mm:ss`
   public var iisCreateDate: String
+  /// 1 for an invoice that was issued, and 0 for one that was cancelled (註銷). `standing` reads it.
   public var iisIssueStatus: EcpayLooseValue?
+  /// 1 for an invoice that was voided (作廢), and 0 for one that was not. `standing` reads it.
   public var iisInvalidStatus: EcpayLooseValue?
   public var iisUploadStatus: EcpayLooseValue?
   public var iisUploadDate: String
@@ -467,6 +506,14 @@ public struct EcpayLookUpInvoiceOutput: Equatable, Sendable {
   public var posBarCode: String
   public var qrCodeLeft: String
   public var qrCodeRight: String
+
+  /// Whether the invoice stands, by `iisIssueStatus` and `iisInvalidStatus`. In what `lookUpInvoice` returns it is nil only
+  /// where `rtnCode` is 2, which says that there is no invoice: an answer with an invoice that does not say whether it
+  /// stands is thrown as `EcpayError.unexpectedReply`.
+  public var standing: EcpayInvoiceStanding? {
+    rtnCode == 1
+      ? EcpayInvoiceStanding(issueStatus: iisIssueStatus, invalidStatus: iisInvalidStatus) : nil
+  }
 
   // Internal, and with no default: a member the decoder leaves out does not compile.
   init(
@@ -737,6 +784,22 @@ private struct ReplyMembers {
     return EcpayLooseValue(value: member)
   }
 
+  /// Refuses a status that is missing or is neither 1 nor 0, as a number or as a string: without it the answer does not say
+  /// whether the invoice stands.
+  func requireOneOrZero(_ name: String) throws(EcpayError) {
+    let wanted = "1 or 0"
+    guard let member = object.member(name) else {
+      throw .unexpectedReply(
+        call: call, reason: "\(name) is missing, where \(wanted) was wanted", invoice: namedInvoice)
+    }
+    guard EcpayLooseValue(value: member).isOneAndNotZero == nil else { return }
+    switch member {
+    case .number, .string:
+      throw unexpected(name, is: member, thatIs: "neither 1 nor 0", wanted: wanted)
+    case .null, .bool, .array, .object: throw unexpected(name, is: member, wanted: wanted)
+    }
+  }
+
   func items() throws(EcpayError) -> [EcpayInvoiceItem]? {
     switch object.member("Items") {
     case nil, .null: return nil
@@ -766,19 +829,26 @@ private struct ReplyMembers {
       itemRemark: try members.string("ItemRemark"))
   }
 
-  private func unexpected(_ name: String, is value: JSONValue, wanted: String) -> EcpayError {
+  /// `fault` is what is wrong with a value whose kind alone is not: "neither 1 nor 0".
+  private func unexpected(
+    _ name: String, is value: JSONValue, thatIs fault: String? = nil, wanted: String
+  ) -> EcpayError {
     let kind =
       switch value {
       case .null: "null"
       case .bool: "true or false"
-      case .number(let number): number.int64 == nil ? "a number that is no whole one" : "a number"
+      case .number(let number):
+        number.int64 == nil && fault == nil ? "a number that is no whole one" : "a number"
       case .string: "a string"
       case .array: "an array"
       case .object: "an object"
       }
     let place = owner.isEmpty || name == owner ? name : "\(name) of \(owner)"
     return .unexpectedReply(
-      call: call, reason: "\(place) is \(kind), where \(wanted) was wanted", invoice: namedInvoice)
+      call: call,
+      reason:
+        "\(place) is \(kind)\(fault.map { " that is \($0)" } ?? ""), where \(wanted) was wanted",
+      invoice: namedInvoice)
   }
 }
 
@@ -833,7 +903,8 @@ func decodeVoidInvoiceOutput(
 }
 
 /// `value`, the `Data` that `GetIssue` answered `query` with: an invoice (`RtnCode` 1), or that there is none (2). One with
-/// an invoice is about the invoice of the query, or it is refused before the rest of it is read.
+/// an invoice is about the invoice of the query, or it is refused before the rest of it is read, and says whether that
+/// invoice stands, or it is refused too.
 func decodeLookUpInvoiceOutput(
   _ value: JSONValue, askedFor query: EcpayLookUpInvoiceQuery
 ) throws(EcpayError) -> EcpayLookUpInvoiceOutput {
@@ -854,6 +925,8 @@ func decodeLookUpInvoiceOutput(
         answered: try members.string("IIS_Number"))
     }
     members.isAboutTheInvoiceOfTheCall = true
+    try members.requireOneOrZero("IIS_Issue_Status")
+    try members.requireOneOrZero("IIS_Invalid_Status")
   }
   return EcpayLookUpInvoiceOutput(
     rtnCode: rtnCode,

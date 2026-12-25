@@ -15,7 +15,7 @@ public enum EcpayCall: String, Equatable, Sendable {
     case .issue:
       "ECPay may have issued the invoice: look it up with lookUpInvoice(.relateNumber(_:)) before you send again"
     case .invalid:
-      "ECPay may have voided the invoice: look it up with lookUpInvoice, by .invoice(no:date:) or .relateNumber(_:), whose iisInvalidStatus is 1 for a voided one, before you send again"
+      "ECPay may have voided the invoice: look it up with lookUpInvoice, by .invoice(no:date:) or .relateNumber(_:), whose standing says whether it is voided, before you send again"
     case .queryTradeInfo, .getIssue:
       "The call changes nothing at ECPay, and may be made again"
     }
@@ -47,10 +47,9 @@ public enum EcpayInvoiceNamedInReply: Equatable, Sendable {
   /// Of `issueInvoice` it is the invoice that ECPay says it issued. Its answer names no `RelateNumber`, so that the
   /// `RtnCode` of 1 and the number are all there is to know it by.
   ///
-  /// Of `lookUpInvoice` it is the invoice that was found. It may be voided (作廢), which `iisInvalidStatus` says, or cancelled
-  /// (註銷), which `iisIssueStatus` says: such an invoice is found as any other, and the error has neither of the two. Before
-  /// a program relies on the invoice it looks it up again, and where that fails the same way, somebody looks in ECPay's
-  /// merchant console.
+  /// Of `lookUpInvoice` it is the invoice that was found. It may be voided (作廢) or cancelled (註銷): such an invoice is found
+  /// as any other, and the error does not say so. Before a program relies on the invoice it looks it up again, and where
+  /// that fails the same way, somebody looks in ECPay's merchant console.
   ///
   /// `voidInvoice` never throws it.
   case theOneTheCallWasAbout(invoiceNo: String)
@@ -120,7 +119,8 @@ public enum EcpayError: Error, Equatable, Sendable, CustomStringConvertible {
   /// Of any other `code` that is not known, and `requestOutcome` is `.unknown`.
   case transCode(call: EcpayCall, code: Int64, message: String)
   case notAnEnvelope(call: EcpayCall, body: String)
-  /// The `Data` of an invoice reply is not what ECPay's document says: `reason` names the member, and never its value.
+  /// The `Data` of an invoice reply is not what ECPay's document says: `reason` names the member, and never its value. It is
+  /// thrown too for a reply to a look-up that found an invoice and does not say whether that stands.
   /// `invoice` is the invoice that the reply names, and says whether it is known to be the one the call was about; it is
   /// nil where the reply's `InvoiceNo`, or `IIS_Number` in the reply to a look-up, is missing, empty or no string.
   case unexpectedReply(call: EcpayCall, reason: String, invoice: EcpayInvoiceNamedInReply?)

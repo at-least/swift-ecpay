@@ -144,8 +144,8 @@ enum InvoicingError: Error, Equatable {
   case tradeHasAnotherStatus(tradeNo: String, status: String?)
   /// ECPay says that the trade is paid, and its amount is no whole number, nil where ECPay names none.
   case amountIsNoNumber(tradeNo: String, amount: String?)
-  /// The trade's invoice was voided (作廢) or cancelled (註銷), or ECPay does not say that it stands. ECPay takes a
-  /// RelateNumber once, so where the trade is to have another invoice, that one needs a RelateNumber of its own.
+  /// The trade's invoice was voided (作廢) or cancelled (註銷). ECPay takes a RelateNumber once, so where the trade is to
+  /// have another invoice, that one needs a RelateNumber of its own.
   case invoiceDoesNotStand(tradeNo: String, invoiceNo: String)
   /// ECPay says that the trade has an invoice, and names no number.
   case invoiceHasNoNumber(tradeNo: String)
@@ -174,15 +174,17 @@ func invoicePaidTrade(clients: EcpayClients, tradeNo: String) async throws -> St
   // The look-up returns two answers, 1 for the invoice and 2 for none, and throws any other: an invoice is issued only
   // where ECPay says that there is none.
   let existing = try await clients.invoice.lookUpInvoice(.relateNumber(tradeNo), now: Date())
-  if existing.rtnCode != 2 {
-    // That an invoice was found does not say that it stands: a voided one has `iisInvalidStatus` 1.
-    guard existing.iisIssueStatus?.text == "1", existing.iisInvalidStatus?.text == "0" else {
-      throw InvoicingError.invoiceDoesNotStand(tradeNo: tradeNo, invoiceNo: existing.iisNumber)
-    }
+  // That an invoice was found does not say that it stands: `standing` does, and it is nil where there is none. An answer
+  // with an invoice that does not say whether it stands is thrown too.
+  switch existing.standing {
+  case nil: break
+  case .stands:
     guard !existing.iisNumber.isEmpty else {
       throw InvoicingError.invoiceHasNoNumber(tradeNo: tradeNo)
     }
     return existing.iisNumber
+  case .voided, .cancelled, .cancelledAndVoided:
+    throw InvoicingError.invoiceDoesNotStand(tradeNo: tradeNo, invoiceNo: existing.iisNumber)
   }
   let issued = try await clients.invoice.issueInvoice(
     EcpayIssueInvoiceInput(
@@ -499,10 +501,10 @@ private let serverEnvironment = deadProxyEnvironment.merging([
 
   @Test(arguments: [
     #""IIS_Issue_Status":"1","IIS_Invalid_Status":"1""#,
-    #""IIS_Issue_Status":"0","IIS_Invalid_Status":"0""#, #""IIS_Issue_Status":"1""#,
-    #""IIS_Invalid_Status":"0""#,
+    #""IIS_Issue_Status":"0","IIS_Invalid_Status":"0""#,
+    #""IIS_Issue_Status":"0","IIS_Invalid_Status":"1""#,
   ])
-  func theExampleGivesNoInvoiceThatWasVoidedOrCancelledOrIsNotSaidToStand(
+  func theExampleGivesNoInvoiceThatWasVoidedOrCancelled(
     _ statuses: String
   ) async throws {
     let voided = try await invoicing(
@@ -513,6 +515,28 @@ private let serverEnvironment = deadProxyEnvironment.merging([
       throws: InvoicingError.invoiceDoesNotStand(tradeNo: "order0001", invoiceNo: "CD12345678")
     ) {
       try voided.result.get()
+    }
+  }
+
+  @Test(arguments: [
+    #""IIS_Issue_Status":"1""#, #""IIS_Invalid_Status":"0""#,
+    #""IIS_Issue_Status":"1","IIS_Invalid_Status":"2""#,
+  ])
+  func theExampleGivesAndIssuesNoInvoiceWhereTheLookUpDoesNotSayWhetherTheOneItFoundStands(
+    _ statuses: String
+  ) async throws {
+    let unsaid = try await invoicing(
+      found:
+        #"{"RtnCode":1,"IIS_Relate_Number":"order0001","IIS_Number":"CD12345678",\#(statuses)}"#)
+    #expect(unsaid.asked == ["QueryTradeInfo", "GetIssue"])
+    do {
+      let given = try unsaid.result.get()
+      Issue.record("the example gave \(given ?? "nil") where it was to throw")
+    } catch {
+      guard case EcpayError.unexpectedReply(.getIssue, _, .theOneTheCallWasAbout?) = error else {
+        Issue.record("the example threw \(error)")
+        return
+      }
     }
   }
 

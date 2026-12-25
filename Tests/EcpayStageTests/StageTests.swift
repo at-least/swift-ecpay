@@ -82,6 +82,7 @@ private let relateNumberUsed: Int64 = 5_070_357
       #expect(read.iisSalesAmount?.text == "100")
       #expect(read.iisIssueStatus?.text == "1")
       #expect(read.iisInvalidStatus?.text == "0")
+      #expect(read.standing == .stands)
       #expect(read.iisMerID?.text == client.merchantID)
       #expect(read.items?.map(\.itemName) == [trickyText, "whole numbers"])
       #expect(read.items?.map(\.itemCount) == [2, 1])
@@ -135,6 +136,7 @@ private let relateNumberUsed: Int64 = 5_070_357
     #expect(voided.iisNumber == issued.invoiceNo)
     #expect(voided.iisInvalidStatus?.text == "1")
     #expect(voided.iisIssueStatus?.text == "1")
+    #expect(voided.standing == .voided)
 
     // ECPay's document of Issue has a RelateNumber used once: a voided invoice's is not free again.
     switch try await issueOnStage(

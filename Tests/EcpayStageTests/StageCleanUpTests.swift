@@ -83,10 +83,10 @@ import Testing
   init() throws {
     nothingFound = try Self.answer(#"{"RtnCode":2,"RtnMsg":"查無發票資料，請重新確認"}"#)
     foundFirst = try Self.answer(
-      #"{"RtnCode":1,"IIS_Relate_Number":"SE1","IIS_Number":"AB12345678","IIS_Create_Date":"2026-12-24 07:30:00"}"#
+      #"{"RtnCode":1,"IIS_Relate_Number":"SE1","IIS_Number":"AB12345678","IIS_Create_Date":"2026-12-24 07:30:00","IIS_Issue_Status":"1","IIS_Invalid_Status":"0"}"#
     )
     foundSecond = try Self.answer(
-      #"{"RtnCode":1,"IIS_Relate_Number":"SE1","IIS_Number":"AB12345679","IIS_Create_Date":"2026-12-24 07:31:00"}"#
+      #"{"RtnCode":1,"IIS_Relate_Number":"SE1","IIS_Number":"AB12345679","IIS_Create_Date":"2026-12-24 07:31:00","IIS_Issue_Status":"1","IIS_Invalid_Status":"0"}"#
     )
   }
 
@@ -211,7 +211,8 @@ import Testing
   @Test func anInvoiceWhoseAnswerLeavesItsNumberOutIsToBeLookedUpByHand() async throws {
     let end = try await outcome(
       of: .bodyReadFailed(call: .issue, "it broke off"),
-      found: Self.answer(#"{"RtnCode":1,"IIS_Relate_Number":"SE1"}"#),
+      found: Self.answer(
+        #"{"RtnCode":1,"IIS_Relate_Number":"SE1","IIS_Issue_Status":"1","IIS_Invalid_Status":"0"}"#),
       voidThrows: voidFailure)
     #expect(
       (end.error as? StageInvoiceMayStand)?.description.contains(

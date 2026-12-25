@@ -383,7 +383,7 @@ import Testing
     ),
     (
       .replyForAnotherInvoice(call: .invalid, member: "InvoiceNo", asked: "a", answered: "b"),
-      #"ecpay Invalid: ECPay's reply is about the invoice of InvoiceNo "b", and "a" was asked about: take nothing from it. ECPay may have voided the invoice: look it up with lookUpInvoice, by .invoice(no:date:) or .relateNumber(_:), whose iisInvalidStatus is 1 for a voided one, before you send again"#,
+      #"ecpay Invalid: ECPay's reply is about the invoice of InvoiceNo "b", and "a" was asked about: take nothing from it. ECPay may have voided the invoice: look it up with lookUpInvoice, by .invoice(no:date:) or .relateNumber(_:), whose standing says whether it is voided, before you send again"#,
       .unknown
     ),
     (
@@ -462,7 +462,7 @@ import Testing
     }
     #expect(
       EcpayError.noAnswer(call: .invalid, "r").description
-        == "ecpay Invalid: r. ECPay may have voided the invoice: look it up with lookUpInvoice, by .invoice(no:date:) or .relateNumber(_:), whose iisInvalidStatus is 1 for a voided one, before you send again"
+        == "ecpay Invalid: r. ECPay may have voided the invoice: look it up with lookUpInvoice, by .invoice(no:date:) or .relateNumber(_:), whose standing says whether it is voided, before you send again"
     )
   }
 

@@ -64,7 +64,7 @@ import Testing
   // test_unmarshal_strips_nulls_inside_array_elements, test_get_issue_output_unmarshal_inconsistent_types.
   @Test func lookUpInvoiceReadsECPaysFieldNamesNullsRepeatedNamesAndLooseValues() async throws {
     let reply =
-      #"{"RtnCode":2,"IIS_Number":"first","RtnCode":1,"RtnMsg":"ok","IIS_Number":"AB12345678","IIS_Create_Date":"2024-01-02 15:04:05","IIS_Relate_Number":"o1","IIS_Mer_ID":"2000132","IIS_Remain_Allowance_Amt":100,"Items":[{"ItemSeq":1,"ItemName":"x","ItemCount":2,"ItemPrice":50,"ItemAmount":100,"ItemRemark":null,"ItemWord":null}],"QRCode_Left":"L","QRCode_Right":"R","PosBarCode":"P","IIS_Award_Flag":0,"IIS_Sales_Amount":"500","IIS_Category":null}"#
+      #"{"RtnCode":2,"IIS_Number":"first","RtnCode":1,"RtnMsg":"ok","IIS_Number":"AB12345678","IIS_Create_Date":"2024-01-02 15:04:05","IIS_Relate_Number":"o1","IIS_Issue_Status":"1","IIS_Invalid_Status":"0","IIS_Mer_ID":"2000132","IIS_Remain_Allowance_Amt":100,"Items":[{"ItemSeq":1,"ItemName":"x","ItemCount":2,"ItemPrice":50,"ItemAmount":100,"ItemRemark":null,"ItemWord":null}],"QRCode_Left":"L","QRCode_Right":"R","PosBarCode":"P","IIS_Award_Flag":0,"IIS_Sales_Amount":"500","IIS_Category":null}"#
     let cipher = try ecpayAESEncrypt(
       plaintext: Array(phpURLEncode(reply).utf8), keys: stageInvoiceKeys())
     let envelope =
@@ -93,7 +93,7 @@ import Testing
       #expect(out.iisAwardFlag?.text == "0")
       #expect(out.iisSalesAmount?.json == #""500""#)
       #expect(out.iisCategory == nil)
-      #expect(out.iisIssueStatus == nil)
+      #expect(out.iisUploadStatus == nil)
 
       let request = try #require(fake.received.first)
       #expect(request.path == "/GetIssue")
@@ -126,7 +126,7 @@ import Testing
       "IIS_Type":"07","IIS_Category":"B2C","IIS_Tax_Type":"9","ZeroTaxRateReason":"71","SpecialTaxType":8,
       "IIS_Tax_Rate":0.050,"IIS_Tax_Amount":5,"IIS_Sales_Amount":100,"IIS_Check_Number":"P","IIS_Carrier_Type":"4",
       "IIS_Carrier_Num":"/1234567","IIS_Love_Code":"168001","IIS_IP":"192.0.2.1",
-      "IIS_Create_Date":"2019-09-17 17:17:31","IIS_Issue_Status":"issued","IIS_Invalid_Status":"not voided",
+      "IIS_Create_Date":"2019-09-17 17:17:31","IIS_Issue_Status":"1","IIS_Invalid_Status":"0",
       "IIS_Upload_Status":"uploaded","IIS_Upload_Date":"2019-09-18 01:02:03","IIS_Turnkey_Status":"C",
       "IIS_Remain_Allowance_Amt":95,"IIS_Print_Flag":"0","IIS_Award_Flag":"X","IIS_Award_Type":"12",
       "Items":[{"ItemSeq":4,"ItemName":"item01","ItemCount":2,"ItemWord":"件","ItemPrice":50.5,"ItemTaxType":"3",
@@ -153,7 +153,7 @@ import Testing
           iisTaxAmount: number("5"), iisSalesAmount: number("100"), iisCheckNumber: "P",
           iisCarrierType: "4", iisCarrierNum: "/1234567", iisLoveCode: "168001",
           iisIP: "192.0.2.1", iisCreateDate: "2019-09-17 17:17:31",
-          iisIssueStatus: string("issued"), iisInvalidStatus: string("not voided"),
+          iisIssueStatus: string("1"), iisInvalidStatus: string("0"),
           iisUploadStatus: string("uploaded"), iisUploadDate: "2019-09-18 01:02:03",
           iisTurnkeyStatus: "C", iisRemainAllowanceAmt: number("95"), iisPrintFlag: "0",
           iisAwardFlag: string("X"), iisAwardType: string("12"),
@@ -180,6 +180,7 @@ import Testing
       .object([
         .init("RtnCode", .int(1)), .init("IIS_Relate_Number", .string("o1")),
         .init("IIS_Number", .null), .init("Items", .null),
+        .init("IIS_Issue_Status", .int(1)), .init("IIS_Invalid_Status", .int(0)),
       ]))
     #expect(nulls.rtnCode == 1)
     #expect(nulls.iisNumber == "")
@@ -195,20 +196,20 @@ import Testing
         "RtnCode is a number that is no whole one, where a whole number was wanted", nil
       ),
       (
-        #"{"RtnCode":1,"IIS_Relate_Number":"o1","IIS_Number":"AB12345678","Items":"x"}"#,
+        #"{"RtnCode":1,"IIS_Relate_Number":"o1","IIS_Number":"AB12345678","IIS_Issue_Status":"1","IIS_Invalid_Status":"0","Items":"x"}"#,
         "Items is a string, where an array or null was wanted", found
       ),
       (
-        #"{"RtnCode":1,"IIS_Relate_Number":"o1","IIS_Number":"AB12345678","Items":[1]}"#,
+        #"{"RtnCode":1,"IIS_Relate_Number":"o1","IIS_Number":"AB12345678","IIS_Issue_Status":"1","IIS_Invalid_Status":"0","Items":[1]}"#,
         "item 1 of Items is a number, where an object was wanted", found
       ),
       (
-        #"{"RtnCode":1,"IIS_Relate_Number":"o1","IIS_Number":"AB12345678","Items":[{},{"ItemPrice":"5"}]}"#,
+        #"{"RtnCode":1,"IIS_Relate_Number":"o1","IIS_Number":"AB12345678","IIS_Issue_Status":"1","IIS_Invalid_Status":"0","Items":[{},{"ItemPrice":"5"}]}"#,
         "ItemPrice of item 2 of Items is a string, where a finite number or null was wanted",
         found
       ),
       (
-        #"{"RtnCode":1,"IIS_Relate_Number":"o1","IIS_Number":5}"#,
+        #"{"RtnCode":1,"IIS_Relate_Number":"o1","IIS_Issue_Status":"1","IIS_Invalid_Status":"0","IIS_Number":5}"#,
         "IIS_Number is a number, where a string or null was wanted",
         nil
       ),
@@ -606,12 +607,12 @@ import Testing
         // 2 says that there is no invoice, whatever stands beside it
         (
           byRelateNumber,
-          #"{"RtnCode":2,"IIS_Relate_Number":"o1","IIS_Number":"AB12345678","Items":"x"}"#,
+          #"{"RtnCode":2,"IIS_Relate_Number":"o1","IIS_Number":"AB12345678","IIS_Issue_Status":"1","IIS_Invalid_Status":"0","Items":"x"}"#,
           itemsIsAString, notKnown
         ),
         (
           byNumber,
-          #"{"RtnCode":2,"IIS_Relate_Number":"o1","IIS_Number":"AB12345678","Items":"x"}"#,
+          #"{"RtnCode":2,"IIS_Relate_Number":"o1","IIS_Number":"AB12345678","IIS_Issue_Status":"1","IIS_Invalid_Status":"0","Items":"x"}"#,
           itemsIsAString, notKnown
         ),
         (
@@ -625,19 +626,23 @@ import Testing
           relateNumberIsANumber, notKnown
         ),
         (
-          byNumber, #"{"RtnCode":1,"IIS_Relate_Number":5,"IIS_Number":"AB12345678"}"#,
+          byNumber,
+          #"{"RtnCode":1,"IIS_Relate_Number":5,"IIS_Number":"AB12345678","IIS_Issue_Status":"1","IIS_Invalid_Status":"0"}"#,
           relateNumberIsANumber, known
         ),
         (
           byRelateNumber,
-          #"{"RtnCode":1,"IIS_Relate_Number":"O1","IIS_Number":"AB12345678","Items":"x"}"#,
+          #"{"RtnCode":1,"IIS_Relate_Number":"O1","IIS_Number":"AB12345678","IIS_Issue_Status":"1","IIS_Invalid_Status":"0","Items":"x"}"#,
           itemsIsAString, known
         ),
         (
-          byNumber, #"{"RtnCode":1,"IIS_Number":"AB12345678","Items":"x"}"#, itemsIsAString, known
+          byNumber,
+          #"{"RtnCode":1,"IIS_Number":"AB12345678","IIS_Issue_Status":"1","IIS_Invalid_Status":"0","Items":"x"}"#,
+          itemsIsAString, known
         ),
         (
-          byNumber, #"{"RtnCode":1,"IIS_Number":"AB12345678","Items":[{"ItemPrice":"5"}]}"#,
+          byNumber,
+          #"{"RtnCode":1,"IIS_Number":"AB12345678","IIS_Issue_Status":"1","IIS_Invalid_Status":"0","Items":[{"ItemPrice":"5"}]}"#,
           priceIsAString, known
         ),
       ]
@@ -729,8 +734,72 @@ import Testing
     #expect(strings.items?.first?.itemTaxType == EcpayItemTaxType(rawValue: "x9"))
   }
 
+  /// The meanings are those of ECPay's document of GetIssue: IIS_Issue_Status "1:發票開立 0:發票註銷" and
+  /// IIS_Invalid_Status "1:已作廢時 0:未作廢".
+  @Test func aLookUpSaysWhetherItsInvoiceStandsByEachPairOfStatusesAsNumbersAndAsStrings() throws {
+    let pairs: [(issue: String, invalid: String, standing: EcpayInvoiceStanding)] = [
+      ("1", "0", .stands), ("1", "1", .voided), ("0", "0", .cancelled),
+      ("0", "1", .cancelledAndVoided),
+    ]
+    for (issue, invalid, standing) in pairs {
+      for (issue, invalid) in [
+        (issue, invalid), ("\"\(issue)\"", "\"\(invalid)\""), (issue, "\"\(invalid)\""),
+        ("\"\(issue)\"", invalid),
+      ] {
+        let json =
+          #"{"RtnCode":1,"IIS_Relate_Number":"o1","IIS_Issue_Status":\#(issue),"IIS_Invalid_Status":\#(invalid)}"#
+        let found = try decodeLookUpInvoiceOutput(
+          parseJSON(json.utf8), askedFor: .relateNumber("o1"))
+        #expect(found.standing == standing, "\(json)")
+      }
+    }
+  }
+
+  @Test func aLookUpThatFindsAnInvoiceAndDoesNotSayWhetherItStandsIsAnError() async throws {
+    let faults: [(value: String?, reason: String)] = [
+      (nil, "is missing"), ("null", "is null"), ("true", "is true or false"),
+      ("[1]", "is an array"), (#"{"a":1}"#, "is an object"),
+      ("2", "is a number that is neither 1 nor 0"), ("1.0", "is a number that is neither 1 nor 0"),
+      ("-1", "is a number that is neither 1 nor 0"),
+      (#""2""#, "is a string that is neither 1 nor 0"),
+      (#""""#, "is a string that is neither 1 nor 0"),
+      (#"" 1""#, "is a string that is neither 1 nor 0"),
+      (#""01""#, "is a string that is neither 1 nor 0"),
+    ]
+    for (member, other) in [
+      ("IIS_Issue_Status", #""IIS_Invalid_Status":"0""#),
+      ("IIS_Invalid_Status", #""IIS_Issue_Status":"1""#),
+    ] {
+      for (value, reason) in faults {
+        let status = value.map { #","\#(member)":\#($0)"# } ?? ""
+        let json =
+          #"{"RtnCode":1,"IIS_Relate_Number":"o1","IIS_Number":"AB12345678",\#(other)\#(status)}"#
+        let ended = try await errors(answering: encryptedEnvelope(json: json)).last ?? nil
+        guard case .unexpectedReply(.getIssue, let found, .theOneTheCallWasAbout?) = ended else {
+          Issue.record("\(json) ended with \(String(describing: ended))")
+          continue
+        }
+        #expect(found == "\(member) \(reason), where 1 or 0 was wanted", "\(json)")
+        #expect(ended?.requestOutcome == .unknown)
+      }
+    }
+  }
+
+  @Test func aLookUpThatFindsNoInvoiceSaysNothingOfOneThatStandsWhateverItsStatuses() throws {
+    for statuses in [
+      "", #","IIS_Issue_Status":"1","IIS_Invalid_Status":"0""#, #","IIS_Issue_Status":"x""#,
+    ] {
+      let none = try decodeLookUpInvoiceOutput(
+        parseJSON(#"{"RtnCode":2\#(statuses)}"#.utf8), askedFor: .relateNumber("o1"))
+      #expect(none.rtnCode == 2)
+      #expect(none.standing == nil, "\(statuses)")
+    }
+  }
+
   @Test func lookUpInvoiceByNumberSendsTheNumberAndTheDateAndNoRelateNumber() async throws {
-    let found = try encryptedEnvelope(json: #"{"RtnCode":1,"IIS_Number":"AB12345678"}"#)
+    let found = try encryptedEnvelope(
+      json:
+        #"{"RtnCode":1,"IIS_Number":"AB12345678","IIS_Issue_Status":"1","IIS_Invalid_Status":"0"}"#)
     try await withFakeECPay(answering: FakeAnswer(body: found)) { fake in
       let client = try invoiceClient(fake.origin)
       let out = try await client.lookUpInvoice(
@@ -768,7 +837,8 @@ import Testing
     ) throws -> EcpayLookUpInvoiceOutput {
       try decodeLookUpInvoiceOutput(parseJSON(json.utf8), askedFor: query)
     }
-    let reply = #"{"RtnCode":1,"IIS_Relate_Number":"Ord1","IIS_Number":"AB12345678"}"#
+    let reply =
+      #"{"RtnCode":1,"IIS_Relate_Number":"Ord1","IIS_Number":"AB12345678","IIS_Issue_Status":"1","IIS_Invalid_Status":"0"}"#
     let byNumber = EcpayLookUpInvoiceQuery.invoice(no: "AB12345678", date: "2024-01-02")
     #expect(try asked(.relateNumber("Ord1"), answered: reply).iisNumber == "AB12345678")
     // by ECPay's document of Issue, 123abc456 and 123ABC456 are one RelateNumber
@@ -854,7 +924,9 @@ import Testing
 
   // ecpay-rs tests/invoice_apis.rs: envelope_carries_the_platform_id.
   @Test func theEnvelopeNamesThePlatformTheClientWasGiven() async throws {
-    let found = try encryptedEnvelope(json: #"{"RtnCode":1,"IIS_Relate_Number":"o1"}"#)
+    let found = try encryptedEnvelope(
+      json:
+        #"{"RtnCode":1,"IIS_Relate_Number":"o1","IIS_Issue_Status":"1","IIS_Invalid_Status":"0"}"#)
     try await withFakeECPay(answering: FakeAnswer(body: found)) { fake in
       let client = try invoiceClient(fake.origin, platformID: "3002607")
       _ = try await client.lookUpInvoice(.relateNumber("o1"), now: fixedNow)

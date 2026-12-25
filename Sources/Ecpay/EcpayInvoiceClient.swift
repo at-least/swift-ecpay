@@ -64,7 +64,7 @@ public struct EcpayInvoiceClient: Sendable, CustomStringConvertible, CustomDebug
   ///
   /// After an error whose `requestOutcome` is `.unknown`, as when no answer came, ECPay may have voided the invoice:
   /// look it up with `lookUpInvoice`, by `.invoice(no:date:)`, both of which `input` has, or by `.relateNumber(_:)`, before
-  /// you send again. Its `iisInvalidStatus` is 1 for a voided one.
+  /// you send again. Its `standing` says whether it is voided.
   @discardableResult
   public func voidInvoice(
     _ input: EcpayVoidInvoiceInput, now: Date
@@ -79,6 +79,10 @@ public struct EcpayInvoiceClient: Sendable, CustomStringConvertible, CustomDebug
   /// document does not say. Any other `RtnCode` says neither and throws `.api`. An invoice that is found is the one of
   /// `query`: a reply whose `RelateNumber`, or, for a query by number and day, whose number is another's throws
   /// `.replyForAnotherInvoice`. The day is ECPay's to compare, and is in `iisCreateDate`.
+  ///
+  /// An invoice that was voided or cancelled is found as any other: `standing` says whether it stands. A reply with an
+  /// invoice that does not say so, by an `IIS_Issue_Status` and an `IIS_Invalid_Status` of 1 or 0 each, throws
+  /// `.unexpectedReply`.
   public func lookUpInvoice(
     _ query: EcpayLookUpInvoiceQuery, now: Date
   ) async throws(EcpayError) -> EcpayLookUpInvoiceOutput {
