@@ -646,6 +646,56 @@ private let unsigned = EcpayError.callbackNotSigned(
     #expect(try refusalOnceSigned([("ItemName", "a & b")]) == nil)
   }
 
+  /// Which of ECPay's names a client of 2000132 takes from a callback of the fields `sent` that ECPay sent without them:
+  /// each is cut out of the text of a field that may have an `&`, and stands behind the name of that field.
+  private func namesMadeUp(inACallbackOf sent: [String]) throws -> [String] {
+    var madeUp: [String] = []
+    for cut in ["CustomField1", "CustomField2", "CustomField3", "CustomField4", "RtnMsg"]
+    where sent.contains(cut) {
+      for name in namesOfACallback where name != "CheckMacValue" {
+        let signed = sent.map { ($0, $0 == cut ? "x&\(name)=7" : "1") }
+        let mac = checkMacValueFor(
+          params: named(signed), hashKey: stagePaymentKey, hashIV: stagePaymentIV)
+        let fields = sent.map { ($0, $0 == cut ? "x" : "1") } + [(name, "7")]
+        if try refusalOfStages(fields, mac: mac) == nil { madeUp.append("\(cut): \(name)") }
+      }
+    }
+    return madeUp
+  }
+
+  // What the documentation of `verifiedCallback(_:)` and README say of the names that a cut can make up.
+  @Test func theNamesOfECPaysThatACutCanMakeUpAreThoseTheDocumentationNames() throws {
+    // the example of ECPay's document 2878
+    let payment = [
+      "CustomField1", "CustomField2", "CustomField3", "CustomField4", "MerchantID",
+      "MerchantTradeNo", "PaymentDate", "PaymentType", "PaymentTypeChargeFee", "RtnCode", "RtnMsg",
+      "SimulatePaid", "StoreID", "TradeAmt", "TradeDate", "TradeNo",
+    ]
+    #expect(try namesMadeUp(inACallbackOf: payment) == ["CustomField4: ExpireDate"])
+    // the payment information of ATM, by document 2881, which has an ExpireDate and no SimulatePaid
+    let account = [
+      "BankCode", "CustomField1", "CustomField2", "CustomField3", "CustomField4", "ExpireDate",
+      "MerchantID", "MerchantTradeNo", "PaymentType", "RtnCode", "RtnMsg", "StoreID", "TradeAmt",
+      "TradeDate", "TradeNo", "vAccount",
+    ]
+    #expect(try namesMadeUp(inACallbackOf: account) == ["RtnMsg: SimulatePaid"])
+    // fields that ECPay may leave out
+    #expect(
+      try namesMadeUp(
+        inACallbackOf: payment.filter { !["SimulatePaid", "StoreID", "CustomField2"].contains($0) })
+        == [
+          "CustomField1: CustomField2", "CustomField4: ExpireDate", "RtnMsg: StoreID",
+          "RtnMsg: SimulatePaid",
+        ])
+    #expect(
+      try namesMadeUp(
+        inACallbackOf: payment.filter { !$0.hasPrefix("CustomField") || $0 == "CustomField1" })
+        == [
+          "CustomField1: CustomField2", "CustomField1: CustomField3", "CustomField1: CustomField4",
+          "CustomField1: ExpireDate",
+        ])
+  }
+
   private let formToSign = [
     ("MerchantID", "2000132"), ("MerchantTradeNo", "A1"), ("TotalAmount", "300"),
   ]

@@ -23,19 +23,22 @@ All-in-One payment (全方位金流), `EcpayPaymentClient` with `EcpayPaymentKey
   callback: the body that was given may hold a field that is not signed. ECPay signs the fields joined with `&` and `=`,
   escapes neither, and ignores letter case, so that one signed callback can be cut into other fields with the same
   signature, and so can a checkout form of your own, which has the same keys' signature and which the buyer can read. A
-  callback that may be such a cut is refused: one with `&` or `=` in a name, with a name of ECPay's in other letter case,
-  with a value that holds `&`, a name of ECPay's and `=`, as `&TradeAmt=`, with any `&` in a field of ECPay's but
-  `CustomField1` to `CustomField4` and `RtnMsg`, or with a `TotalAmount`, which every checkout form has and no callback.
+  callback that shows a sign of such a cut is refused: one with `&` or `=` in a name, with a name of ECPay's in other
+  letter case, with a value that holds `&`, a name of ECPay's and `=`, as `&TradeAmt=`, with any `&` in a field of ECPay's
+  but `CustomField1` to `CustomField4` and `RtnMsg`, or with a `TotalAmount`, which every checkout form has and no callback.
   No form that this version signed has such a text in a `CustomField`, as its `checkMacValue(_:)` signs none with an `&`
-  there; a form that an earlier version signed may have one, and its callback is then refused. A callback that passes is
+  there; a form that an earlier version signed may have one, and its callback is then refused where the text shows such a
+  sign. A cut that shows none can make up a field, and hides none of ECPay's: a field whose name is not ECPay's, an
+  `ExpireDate` or a missing `CustomField` out of the text of a `CustomField`, none of which says anything of the payment,
+  and a missing `SimulatePaid` or `StoreID` out of that of `RtnMsg`, which ECPay alone writes. A callback that passes is
   still no proof of a payment: the example below asks ECPay about the trade before it marks the order paid.
 - `EcpayPaymentClient.queryTradeInfo(merchantTradeNo:now:)`: `QueryTradeInfo/V5`. A trade number with an `&` or an `=` in
   it is refused before anything is sent, as what it signs could be cut into a callback. The reply's `CheckMacValue` is
   verified, an answer that has none is an error that quotes what answered, as a proxy's page, and a reply that names
-  another trade, or none, is refused; every other field of it is returned in `fields`,
-  and most have a property of their own too: `ItemName` is one that `fields` alone has. Compare neither an `ItemName` nor
-  a `CustomField` with what the checkout form sent: ECPay answers an `ItemName` with a space for each `&` and `=`, and a
-  `CustomField` with a space for its `+` and an `A` for its `%41`.
+  another trade, or none, is refused; every other field of it is returned in `fields`, and most have a property of their
+  own too: `ItemName` is one that `fields` alone has. Compare neither an `ItemName` nor a `CustomField` with what the
+  checkout form sent: ECPay answers an `ItemName` with a space for each `&` and `=`, and a `CustomField` with a space for
+  its `+` and an `A` for its `%41`.
 
 B2C e-invoice (B2C 電子發票, revision 3.0.0), `EcpayInvoiceClient` with `EcpayInvoiceKeys`, each request and reply AES-CBC
 encrypted as ECPay specifies:
