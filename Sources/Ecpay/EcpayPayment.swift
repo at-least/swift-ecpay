@@ -319,12 +319,17 @@ public struct EcpayCallback: Sendable {
   public let fields: [(name: String, value: String)]
 
   /// The value of the field `name`, nil when the callback has none. Names are compared by their bytes.
+  ///
+  /// - Complexity: O(*n*), where *n* is the number of `fields`, which each call looks through.
   public func field(_ name: String) -> String? {
     lastParamValue(name, in: fields)
   }
 }
 
 /// A QueryTradeInfo reply whose `CheckMacValue` verified.
+///
+/// Each property but `merchantTradeNo` and `fields` is the field of its name as `field(_:)` gives it, nil when the reply has
+/// none. It is looked up each time the property is read, at the complexity of `field(_:)`.
 public struct EcpayQueryTradeInfoOutput: Equatable, Sendable {
   /// The trade that was asked about, which the reply names.
   public let merchantTradeNo: String
@@ -337,7 +342,6 @@ public struct EcpayQueryTradeInfoOutput: Equatable, Sendable {
   /// was, so that its `+` is a space and its `%41` an `A`.
   public let fields: [(name: String, value: String)]
 
-  // Each of these is the field of its name as `field(_:)` gives it, nil when the reply has none.
   public var merchantID: String? { field("MerchantID") }
   public var storeID: String? { field("StoreID") }
   /// ECPay's own number of the trade.
@@ -382,6 +386,8 @@ public struct EcpayQueryTradeInfoOutput: Equatable, Sendable {
   public var customField4: String? { field("CustomField4") }
 
   /// The last value of the field `name`, nil when the reply has none.
+  ///
+  /// - Complexity: O(*n*), where *n* is the number of `fields`, which each call looks through.
   public func field(_ name: String) -> String? {
     lastParamValue(name, in: fields)
   }
