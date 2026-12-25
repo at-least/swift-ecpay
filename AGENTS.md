@@ -98,7 +98,8 @@ form body's order.
   `stage-certificate` reads asks it too: about an unknown trade, once as each of the two published merchants, and issues
   nothing.
 - Nothing else sends to ECPay at all, neither to stage nor to production: no look at the code, no proof and no script of
-  anybody's. What is to be asked of stage becomes a stage test, which the next of the runs above runs.
+  anybody's. What is to be asked of stage becomes a stage test, which the next of the runs above runs. Everyone who tries
+  ECPay out shares stage's invoice numbers, so `"hosts-closed-to-reviews"` in `one-gate.json` keeps a review from its hosts.
 - A run that failed is not started again by hand on the same day unless the user says so.
 - README's version line goes into the landing of the change that becomes the version, so that one run serves both.
 - A test that has to hold on a Mac too issues nothing and stands in `StageCertificateTests`, which the gate runs there.

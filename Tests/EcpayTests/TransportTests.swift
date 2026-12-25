@@ -702,6 +702,33 @@ private let unroutableURLs = EcpayURLs(
       ], "a stage test signs only as ECPay's published stage merchants")
   }
 
+  // A review of the code runs with no way to the hosts that one-gate.json names. Every URL that the package has as a text of
+  // its own is one that it sends to; ECPay's documents are linked in comments alone, and stay readable.
+  @Test func oneGateClosesToReviewsEachHostThatThePackageSendsTo() throws {
+    let package = testsDirectory.deletingLastPathComponent()
+    var sentTo: Set<String> = []
+    for file in try sources(under: package.appending(path: "Sources")) {
+      for url in file.text.matches(of: #/"https://([^/"\\]+)/#) { sentTo.insert(String(url.1)) }
+    }
+    for urls in [EcpayURLs.stage, .production] {
+      for base in [urls.payment, urls.invoice] {
+        let host = try #require(URL(string: base)?.host)
+        try #require(sentTo.contains(host), "the scan of Sources did not find \(host) of EcpayURLs")
+      }
+    }
+    let key = "hosts-closed-to-reviews"
+    let settings = try parseJSON(Data(contentsOf: package.appending(path: "one-gate.json")))
+    let wanted = JSONValue.array(sentTo.sorted().map { .string($0) })
+    var closed: Set<String> = []
+    if case .array(let hosts)? = settings.member(key) {
+      for case .string(let host) in hosts { closed.insert(host) }
+    }
+    #expect(
+      closed == sentTo,
+      "one-gate.json closes \(closed.sorted()) to reviews, where the hosts that Sources sends to were wanted: write \"\(key)\": \(text(wanted)) at its top level"
+    )
+  }
+
   // Each text is cut in two, so that `noTestThatSendsNamesECPaysHosts` does not read it as this test's own.
   @Test func aStageFileThatNamesAHostOrCallsTheTransportItselfIsRefused() {
     for fault in [

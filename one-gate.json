@@ -1,5 +1,11 @@
 {
   "systems": ["linux", "macOS"],
+  "hosts-closed-to-reviews": [
+    "payment.ecpay.com.tw",
+    "payment-stage.ecpay.com.tw",
+    "einvoice.ecpay.com.tw",
+    "einvoice-stage.ecpay.com.tw"
+  ],
   "parts": [
     {
       "part": "ecpay",
