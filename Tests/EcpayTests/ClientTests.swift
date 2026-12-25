@@ -246,6 +246,7 @@ import Testing
       ("httpStatus", { EcpayError.httpStatus(call: .issue, status: 500, body: $0).description }),
       ("transCode", { EcpayError.transCode(call: .issue, code: 910, message: $0).description }),
       ("notAnEnvelope", { EcpayError.notAnEnvelope(call: .issue, body: $0).description }),
+      ("notATradeInfoReply", { EcpayError.notATradeInfoReply(body: $0).description }),
       (
         "replyForAnotherTrade",
         { EcpayError.replyForAnotherTrade(asked: "a", answered: $0).description }
@@ -418,13 +419,13 @@ import Testing
       .unknown
     ),
     (
-      .replyNotSigned(merchantID: "2000132", hasCheckMacValue: true),
+      .replyNotSigned(merchantID: "2000132"),
       "ecpay QueryTradeInfo: the CheckMacValue of ECPay's reply is not the one of its fields under the payment keys: check that the payment HashKey and HashIV are those of merchant 2000132. Where they are, the checkout form of the trade may have had an & in a CustomField, as an earlier version of this package signed, and ECPay's answer about such a trade can never be read: look the trade up in ECPay's merchant console. The call changes nothing at ECPay, and may be made again",
       .unknown
     ),
     (
-      .replyNotSigned(merchantID: "2000132", hasCheckMacValue: false),
-      "ecpay QueryTradeInfo: ECPay's reply has no CheckMacValue: check that the payment HashKey and HashIV are those of merchant 2000132. The call changes nothing at ECPay, and may be made again",
+      .notATradeInfoReply(body: "<html>\n"),
+      #"ecpay QueryTradeInfo: the answer is no reply of ECPay's, which has a CheckMacValue, but "<html>\n": look to what answers at the base URL and to the proxy. The call changes nothing at ECPay, and may be made again"#,
       .unknown
     ),
     (

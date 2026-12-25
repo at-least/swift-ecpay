@@ -218,7 +218,7 @@ import Testing
   // Recorded from ECPay's stage on 2026-12-24. The checkout form's CustomField1 was "a+b%41&c=d 測 %2B". The CheckMacValue
   // is that of the reply's text as it stands, the `&` inside CustomField1 too: Python's hashlib.sha256 gives it.
   @Test func aReplyWithAnAmpersandInACustomFieldIsRefusedAsItCannotBeToldFromTwoFields() {
-    #expect(throws: EcpayError.replyNotSigned(merchantID: "3002607", hasCheckMacValue: true)) {
+    #expect(throws: EcpayError.replyNotSigned(merchantID: "3002607")) {
       try answeredBy3002607(
         "CustomField1=a bA&c=d 測 +&CustomField2=&CustomField3=&CustomField4=&HandlingCharge=0&ItemName=plain&MerchantID=3002607&MerchantTradeNo=SP17980829354881008&PaymentDate=&PaymentType=&PaymentTypeChargeFee=0&StoreID=&TradeAmt=100&TradeDate=2026/12/24 11:28:55&TradeNo=2612241128554798&TradeStatus=0&CheckMacValue=BA3F793ED8B53C7DD539BF3CECC3583FA86C56344B8C5097C4A94C999974AA4B",
         askedFor: "SP17980829354881008")
@@ -240,22 +240,20 @@ import Testing
   // reply's text as it stands, as ECPay signs it: Python's hashlib.sha256 over the documented preimage, under 3002607's
   // payment keys.
   @Test func aBuyersTextInACustomFieldCannotMakeATradePaid() {
-    #expect(throws: EcpayError.replyNotSigned(merchantID: "3002607", hasCheckMacValue: true)) {
+    #expect(throws: EcpayError.replyNotSigned(merchantID: "3002607")) {
       try answeredBy3002607(
         "CustomField1=x&TradeStatus=1&MerchantID=3002607&MerchantTradeNo=order0001&TradeStatus=0&CheckMacValue=466DBCFEE2F2C6FFB9701C83934F5D74CA54D613ED870031E7DB14719328A872",
         askedFor: "order0001")
     }
   }
 
-  @Test func anHTMLPageWithStatus200IsRefusedAsAReplyThatIsNotSigned() async throws {
+  @Test func anHTMLPageWithStatus200IsAnErrorThatHasThePageAndBlamesNoKeys() async throws {
     let page =
       "<!DOCTYPE html><html><head><title>ECPay</title></head><body><a href=\"/?a=1&TradeStatus=1\">系統維護中</a></body></html>"
     try await withFakeECPay(answering: FakeAnswer(body: page)) { fake in
       let client = try paymentClient(
         fake.origin, merchantID: sampleMerchantID, keys: samplePaymentKeys())
-      await #expect(
-        throws: EcpayError.replyNotSigned(merchantID: "3002607", hasCheckMacValue: false)
-      ) {
+      await #expect(throws: EcpayError.notATradeInfoReply(body: page)) {
         try await client.queryTradeInfo(merchantTradeNo: "order0001", now: fixedNow)
       }
       #expect(fake.received.count == 1)
@@ -296,20 +294,20 @@ import Testing
     let sha = checkMacValueFor(params: unsigned, hashKey: stagePaymentKey, hashIV: stagePaymentIV)
     let md5 = checkMacValueFor(
       params: unsigned, hashKey: stagePaymentKey, hashIV: stagePaymentIV, encryptType: .md5)
-    let refused: [(body: String, hasCheckMacValue: Bool)] = [
-      ("MerchantTradeNo=order_abc&TradeStatus=1&CheckMacValue=DEADBEEF", true),
-      ("MerchantTradeNo=order_abc&TradeStatus=1", false),
-      ("MerchantTradeNo=order_abc&TradeStatus=1&CheckMacValue=", true),
-      ("MerchantTradeNo=order_abc&TradeStatus=1&CheckMacValue=\(md5)", true),
-      ("MerchantTradeNo=order_abc&TradeStatus=0&CheckMacValue=\(sha)", true),
-      ("MerchantTradeNo=order_abc&TradeStatus=1&CheckMacValue=\(sha)&TradeAmt=1", true),
-      ("", false),
-    ]
-    for (body, hasCheckMacValue) in refused {
-      #expect(
-        throws: EcpayError.replyNotSigned(
-          merchantID: "2000132", hasCheckMacValue: hasCheckMacValue), "\(body)"
-      ) { try answered(body) }
+    for body in [
+      "MerchantTradeNo=order_abc&TradeStatus=1&CheckMacValue=DEADBEEF",
+      "MerchantTradeNo=order_abc&TradeStatus=1&CheckMacValue=",
+      "MerchantTradeNo=order_abc&TradeStatus=1&CheckMacValue=\(md5)",
+      "MerchantTradeNo=order_abc&TradeStatus=0&CheckMacValue=\(sha)",
+      "MerchantTradeNo=order_abc&TradeStatus=1&CheckMacValue=\(sha)&TradeAmt=1",
+    ] {
+      #expect(throws: EcpayError.replyNotSigned(merchantID: "2000132"), "\(body)") {
+        try answered(body)
+      }
+    }
+    // with no CheckMacValue it is not ECPay's at all, whatever else it says
+    for body in ["MerchantTradeNo=order_abc&TradeStatus=1", ""] {
+      #expect(throws: EcpayError.notATradeInfoReply(body: body), "\(body)") { try answered(body) }
     }
     let accepted = "MerchantTradeNo=order_abc&TradeStatus=1&CheckMacValue=\(sha)"
     #expect(try answered(accepted).tradeStatus == "1")
@@ -338,7 +336,7 @@ import Testing
     let md5 = checkMacValueFor(
       params: fields, hashKey: stagePaymentKey, hashIV: stagePaymentIV, encryptType: .md5)
     #expect(md5.count == 32)
-    #expect(throws: EcpayError.replyNotSigned(merchantID: "2000132", hasCheckMacValue: true)) {
+    #expect(throws: EcpayError.replyNotSigned(merchantID: "2000132")) {
       try answered(tradeInfoReply(fields, mac: md5))
     }
     let sha = checkMacValueFor(params: fields, hashKey: stagePaymentKey, hashIV: stagePaymentIV)
@@ -357,14 +355,14 @@ import Testing
       var digits = Array(mac)
       digits[position] = digits[position] == "0" ? "1" : "0"
       #expect(
-        throws: EcpayError.replyNotSigned(merchantID: "2000132", hasCheckMacValue: true),
+        throws: EcpayError.replyNotSigned(merchantID: "2000132"),
         "digit \(position)"
       ) {
         try answered(tradeInfoReply(fields, mac: String(digits)))
       }
     }
     for length in [mac + "0", String(mac.dropLast())] {
-      #expect(throws: EcpayError.replyNotSigned(merchantID: "2000132", hasCheckMacValue: true)) {
+      #expect(throws: EcpayError.replyNotSigned(merchantID: "2000132")) {
         try answered(tradeInfoReply(fields, mac: length))
       }
     }

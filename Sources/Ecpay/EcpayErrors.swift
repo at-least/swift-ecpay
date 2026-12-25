@@ -157,9 +157,12 @@ public enum EcpayError: Error, Equatable, Sendable, CustomStringConvertible {
   case unexpectedReply(call: EcpayCall, reason: String, invoice: EcpayInvoiceNamedInReply?)
   /// ECPay says that it issued the invoice of `relateNumber`, and names no number.
   case issuedWithoutNumber(relateNumber: String)
-  /// A QueryTradeInfo reply whose `CheckMacValue` is missing, or is not the one of its fields under the payment keys of
-  /// `merchantID`.
-  case replyNotSigned(merchantID: String, hasCheckMacValue: Bool)
+  /// A QueryTradeInfo reply whose `CheckMacValue` is not the one of its fields under the payment keys of `merchantID`.
+  case replyNotSigned(merchantID: String)
+  /// An answer to QueryTradeInfo with no `CheckMacValue`, which each reply of ECPay's has, with wrong keys too: something
+  /// else answered, as a proxy, the page of a guest network, or a server that the base URL should not name. `body` is what
+  /// it answered with, empty where there was nothing.
+  case notATradeInfoReply(body: String)
   /// A QueryTradeInfo reply ECPay signed, about another trade than the one asked for: `answered`, nil where it names none.
   case replyForAnotherTrade(asked: String, answered: String?)
   /// A reply to `lookUpInvoice` or `voidInvoice` about another invoice than the one asked for: `member` (`RelateNumber` or
@@ -205,8 +208,9 @@ public enum EcpayError: Error, Equatable, Sendable, CustomStringConvertible {
     case .transCode(_, let code, _):
       transCodesOfARefusal.contains(code) ? .refused : .unknown
     case .httpStatus, .httpStatusBodyReadFailed, .responseTooLarge, .notAnEnvelope,
-      .unexpectedReply, .issuedWithoutNumber, .replyNotSigned, .replyForAnotherTrade,
-      .replyForAnotherInvoice, .bodyReadFailed, .noAnswer, .cancelled(_, requestHandedOver: true),
+      .unexpectedReply, .issuedWithoutNumber, .replyNotSigned, .notATradeInfoReply,
+      .replyForAnotherTrade, .replyForAnotherInvoice, .bodyReadFailed, .noAnswer,
+      .cancelled(_, requestHandedOver: true),
       .dataUnreadable(call: .some, _):
       .unknown
     }
@@ -238,8 +242,8 @@ public enum EcpayError: Error, Equatable, Sendable, CustomStringConvertible {
     case .unexpectedReply(let call, let reason, _): (call, [], ["unexpectedReply", reason])
     case .issuedWithoutNumber(let relateNumber):
       (.issue, [], ["issuedWithoutNumber", relateNumber])
-    case .replyNotSigned(let merchantID, let hasCheckMacValue):
-      (.queryTradeInfo, [hasCheckMacValue ? 1 : 0], ["replyNotSigned", merchantID])
+    case .replyNotSigned(let merchantID): (.queryTradeInfo, [], ["replyNotSigned", merchantID])
+    case .notATradeInfoReply(let body): (.queryTradeInfo, [], ["notATradeInfoReply", body])
     case .replyForAnotherTrade(let asked, let answered):
       (.queryTradeInfo, [answered == nil ? 0 : 1], ["replyForAnotherTrade", asked, answered ?? ""])
     case .replyForAnotherInvoice(let call, let member, let asked, let answered):
@@ -292,8 +296,10 @@ public enum EcpayError: Error, Equatable, Sendable, CustomStringConvertible {
       "ecpay \(call.rawValue): in the Data of ECPay's answer\(invoice.map { ", which names \(textOfNamedInvoice($0))," } ?? "") \(reason): ECPay's document says otherwise, so tell https://github.com/at-least/swift-ecpay"
     case .issuedWithoutNumber(let relateNumber):
       "ecpay Issue: ECPay says that it issued the invoice of RelateNumber \(bodyExcerpt(relateNumber)) and names no InvoiceNo"
-    case .replyNotSigned(let merchantID, let hasCheckMacValue):
-      "ecpay QueryTradeInfo: \(hasCheckMacValue ? "the CheckMacValue of ECPay's reply is not the one of its fields under the payment keys" : "ECPay's reply has no CheckMacValue"): check that the payment HashKey and HashIV are those of merchant \(merchantID)\(hasCheckMacValue ? ". Where they are, the checkout form of the trade may have had an & in a CustomField, as an earlier version of this package signed, and ECPay's answer about such a trade can never be read: look the trade up in ECPay's merchant console" : "")"
+    case .replyNotSigned(let merchantID):
+      "ecpay QueryTradeInfo: the CheckMacValue of ECPay's reply is not the one of its fields under the payment keys: check that the payment HashKey and HashIV are those of merchant \(merchantID). Where they are, the checkout form of the trade may have had an & in a CustomField, as an earlier version of this package signed, and ECPay's answer about such a trade can never be read: look the trade up in ECPay's merchant console"
+    case .notATradeInfoReply(let body):
+      "ecpay QueryTradeInfo: the answer is no reply of ECPay's, which has a CheckMacValue, but \(bodyExcerpt(body)): look to what answers at the base URL and to the proxy"
     case .replyForAnotherTrade(let asked, let answered):
       "ecpay QueryTradeInfo: ECPay's signed reply \(answered.map { "is about MerchantTradeNo \(bodyExcerpt($0))" } ?? "names no MerchantTradeNo"), and \(bodyExcerpt(asked)) was asked about: take nothing from it"
     case .replyForAnotherInvoice(let call, let member, let asked, let answered):

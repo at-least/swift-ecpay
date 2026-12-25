@@ -117,7 +117,8 @@ public struct EcpayPaymentClient: Sendable, CustomStringConvertible, CustomDebug
 
   /// Asks ECPay for the state of the trade `merchantTradeNo`, sending `now` as the request's `TimeStamp`. The
   /// reply's `CheckMacValue` is verified with SHA-256 over the fields as received, whatever `EncryptType` the
-  /// reply names; a reply that fails it throws `.replyNotSigned` and none of it is returned. A verified
+  /// reply names; a reply that fails it throws `.replyNotSigned` and none of it is returned. An answer with no
+  /// `CheckMacValue` is not ECPay's, and throws `.notATradeInfoReply` with what answered. A verified
   /// reply that names another `MerchantTradeNo`, or none, throws `.replyForAnotherTrade`. A `merchantTradeNo` that is
   /// empty, longer than 20 characters or has an `&` or an `=` in it is refused before anything is sent.
   ///
@@ -289,10 +290,10 @@ func tradeInfo(
 ) throws(EcpayError) -> EcpayQueryTradeInfoOutput {
   let reply = queryTradeInfoReplyFields(text)
   guard let got = lastParamValue("CheckMacValue", in: reply) else {
-    throw .replyNotSigned(merchantID: merchantID, hasCheckMacValue: false)
+    throw .notATradeInfoReply(body: text)
   }
   guard verifyMac(got: got, params: reply, hashKey: keys.key, hashIV: keys.iv) else {
-    throw .replyNotSigned(merchantID: merchantID, hasCheckMacValue: true)
+    throw .replyNotSigned(merchantID: merchantID)
   }
   let answered = lastParamValue("MerchantTradeNo", in: reply)
   guard let answered, sameBytes(answered, merchantTradeNo) else {

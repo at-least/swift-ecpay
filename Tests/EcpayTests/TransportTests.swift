@@ -232,12 +232,10 @@ import Testing
 }
 
 @Suite struct TransportEdgeTests {
-  @Test func aStatus204WithNoBodyIsAReplyThatSaysNothing() async throws {
+  @Test func aStatus204WithNoBodyIsNoReplyOfECPays() async throws {
     try await withFakeECPay(answering: FakeAnswer(status: 204)) { fake in
       let payment = try paymentClient(fake.origin)
-      await #expect(
-        throws: EcpayError.replyNotSigned(merchantID: "2000132", hasCheckMacValue: false)
-      ) {
+      await #expect(throws: EcpayError.notATradeInfoReply(body: "")) {
         try await payment.queryTradeInfo(merchantTradeNo: "order_x", now: fixedNow)
       }
       let invoice = try invoiceClient(fake.origin)

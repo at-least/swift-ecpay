@@ -496,7 +496,7 @@ private let relateNumberUsed: Int64 = 5_070_357
       }
       Issue.record("the answer about \(name) \(value) was read: \(trade.field(name) ?? "none")")
     } catch let error as EcpayError {
-      #expect(error == .replyNotSigned(merchantID: client.merchantID, hasCheckMacValue: true))
+      #expect(error == .replyNotSigned(merchantID: client.merchantID))
     }
   }
 }

@@ -298,7 +298,7 @@ struct TextComparison: Sendable, CustomTestStringConvertible {
       { .issuedWithoutNumber(relateNumber: $0) },
       { .cryptoFailure($0) }, { .bodyReadFailed(call: .issue, $0) },
       { .notSent(call: .issue, $0) }, { .noAnswer(call: .issue, $0) },
-      { .replyNotSigned(merchantID: $0, hasCheckMacValue: true) },
+      { .replyNotSigned(merchantID: $0) }, { .notATradeInfoReply(body: $0) },
     ]
     #expect(
       wronglyCompared(
@@ -318,7 +318,6 @@ struct TextComparison: Sendable, CustomTestStringConvertible {
           .transCode(call: .invalid, code: 1, message: composed),
           .transCode(call: .issue, code: 2, message: composed),
           .responseTooLarge(call: .invalid, declaredLength: nil),
-          .replyNotSigned(merchantID: composed, hasCheckMacValue: false),
           .notAnEnvelope(call: .invalid, body: composed),
           .unexpectedReply(call: .invalid, reason: composed, invoice: nil),
           .unexpectedReply(
