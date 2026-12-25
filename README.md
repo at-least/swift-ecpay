@@ -389,22 +389,25 @@ number.
 ## Development
 
 ```sh
-one-gate test
+swift build --build-tests
+swift test --filter '^EcpayTests\.'
 ```
 
-`one-gate` is [OneGate](https://github.com/at-least/one-gate)'s command, whose README says how to install it. On Linux and
-on a Mac it holds the files to OneGate's standard, builds with warnings as errors and runs the unit tests. Last come
-the tests that call ECPay's stage hosts, which need the network: Linux runs all of the stage tests, and a Mac only the
-query of an unknown trade, which issues no invoice and shows that macOS trusts the certificate of ECPay's host. The
-gate skips them, and says so, when none of the files that `one-gate.json` lists for them has changed; in a fresh clone,
-`one-gate test --all` runs them. When ECPay's stage hosts cannot be reached the gate fails, and each test that met it
-says so.
+The first builds the package and its tests, with warnings as errors. The second runs the unit tests, on Linux and on a Mac,
+and sends nothing to ECPay. Keep its filter: a `swift test` without one runs the stage tests too.
 
-This runs all of the stage tests on a Mac, where they issue and void invoices too:
+The project's own gate is [OneGate](https://github.com/at-least/one-gate)'s, which holds the files to its standard, builds and
+runs the unit tests. Two of its steps, which `one-gate.json` names, then send to ECPay's stage, each where a file that is
+listed for it has changed:
 
-```sh
-swift test --no-parallel --filter '^EcpayStageTests\.'
-```
+- `stage`, on Linux, runs all of the stage tests: they issue and void invoices, make trades that nobody pays and ask about
+  them, as said above.
+- `stage-certificate`, on a Mac, asks about an unknown trade as each of the two published merchants. It issues nothing, and
+  shows that macOS trusts the certificate of ECPay's host.
+
+Those two are for the project's own runs, as everyone who tests with ECPay shares its stage merchants and their invoice
+numbers. A change of yours needs the two commands above alone, and not `one-gate test`, which would run one of those steps.
+Where ECPay's stage hosts cannot be reached the gate fails, and each test that met it says so.
 
 ## License
 

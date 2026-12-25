@@ -81,7 +81,11 @@ form body's order.
   the same, `StageInvoiceMayStand` is thrown: it names the RelateNumber, and the invoice where an answer told its
   number, for a person to void by hand.
 - ECPay's stage is asked by GitHub's daily run, by one run by hand before a tag (`gh workflow run gate.yml`), and by the
-  gate of a landing whose change the stage step reads. Nothing else runs the stage tests.
+  gate of a landing whose change the step `stage` reads. The Mac's gate of a landing whose change the step
+  `stage-certificate` reads asks it too: about an unknown trade, once as each of the two published merchants, and issues
+  nothing.
+- Nothing else sends to ECPay at all, neither to stage nor to production: no look at the code, no proof and no script of
+  anybody's. What is to be asked of stage becomes a stage test, which the next of the runs above runs.
 - A run that failed is not started again by hand on the same day unless the user says so.
 - README's version line goes into the landing of the change that becomes the version, so that one run serves both.
 - A test that has to hold on a Mac too issues nothing and stands in `StageCertificateTests`, which the gate runs there.
