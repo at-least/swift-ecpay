@@ -1,4 +1,8 @@
+import AsyncHTTPClient
 import Foundation
+import NIOCore
+import NIOPosix
+import NIOSSL
 import Testing
 
 @testable import Ecpay
@@ -191,6 +195,40 @@ import Testing
       }
       #expect(error?.requestOutcome == .notSent, "\(String(describing: error))")
       #expect(fake.received.isEmpty)
+    }
+  }
+
+  @Test func eachErrorOfAConnectionThatWasNotMadeSaysThatNothingWasSentAndNoOtherDoes() async {
+    // NIO makes this one itself alone, where a connection by name is refused
+    let refused = await #expect(throws: NIOConnectionError.self) {
+      try await ClientBootstrap(group: MultiThreadedEventLoopGroup.singleton)
+        .connect(host: "127.0.0.1", port: 1).get().close()
+    }
+    var notMade: [any Error] = [
+      HTTPClientError.connectTimeout, HTTPClientError.getConnectionFromPoolTimeout,
+      HTTPClientError.httpProxyHandshakeTimeout, HTTPClientError.invalidProxyResponse,
+      HTTPClientError.proxyAuthenticationRequired, HTTPClientError.tlsHandshakeTimeout,
+      NIOSSLError.handshakeFailed(.noError), NIOSSLExtraError.failedToValidateHostname,
+    ]
+    if let refused { notMade.append(refused) }
+    for error in notMade {
+      #expect(
+        saysNothingWasSent(error), "\(error) comes before the request goes out, and was not said to"
+      )
+    }
+    let mayHaveComeAfter: [any Error] = [
+      HTTPClientError.remoteConnectionClosed, HTTPClientError.readTimeout,
+      HTTPClientError.writeTimeout, HTTPClientError.deadlineExceeded, HTTPClientError.cancelled,
+      HTTPClientError.uncleanShutdown, HTTPClientError.requestStreamCancelled,
+      NIOSSLError.uncleanShutdown, ChannelError.ioOnClosedChannel, ChannelError.eof,
+      IOError(errnoCode: ECONNREFUSED, reason: "connect"),
+      IOError(errnoCode: ECONNRESET, reason: "read"),
+    ]
+    for error in mayHaveComeAfter {
+      #expect(
+        !saysNothingWasSent(error),
+        "\(error) may come after the request went out, and was said not to"
+      )
     }
   }
 

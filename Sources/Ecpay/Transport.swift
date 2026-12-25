@@ -44,7 +44,10 @@ private func timedOut(_ url: URL, bound: Duration) -> TransportError {
 /// `IOError` of ECONNREFUSED, which it gives where a URL whose host is an address in numbers refuses: NIO gives whatever
 /// error the system holds for a socket, and that of one that stood may be this one too. ECPay's hosts, and any proxy, are
 /// connected to by name, whose refusal is a `NIOConnectionError`.
-private func saysNothingWasSent(_ error: any Error) -> Bool {
+///
+/// `eachErrorOfAConnectionThatWasNotMadeSaysThatNothingWasSentAndNoOtherDoes` holds each of them: an error that is wrongly
+/// one of these is thrown as `.notSent`, and a program then takes it that ECPay issued nothing.
+func saysNothingWasSent(_ error: any Error) -> Bool {
   switch error {
   case is NIOConnectionError: true
   case let error as HTTPClientError:
