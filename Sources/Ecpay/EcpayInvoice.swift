@@ -426,8 +426,7 @@ public struct EcpayLooseValue: Equatable, Sendable {
 /// (發票作廢狀態) `1:已作廢時 0:未作廢`. It says each by itself, and not what the one is where the other says that the invoice
 /// does not stand, nor which of the two counts then: so each pair of them is a case of its own.
 public enum EcpayInvoiceStanding: Equatable, Sendable {
-  /// Issued, and neither voided nor cancelled: `IIS_Issue_Status` 1 and `IIS_Invalid_Status` 0. It is the one case in
-  /// which the invoice is good.
+  /// Issued, and neither voided nor cancelled: `IIS_Issue_Status` 1 and `IIS_Invalid_Status` 0.
   case stands
   /// Voided (作廢), as `voidInvoice` does it, and not cancelled: `IIS_Issue_Status` 1 and `IIS_Invalid_Status` 1.
   case voided
