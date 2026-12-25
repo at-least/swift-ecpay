@@ -923,6 +923,31 @@ import Testing
     }
   }
 
+  @Test func theLastOfTwoStatusesOfOneNameCountsInTheFindingAndInTheErrorAlike() throws {
+    for (statuses, standing) in [
+      (
+        #""IIS_Invalid_Status":"0","IIS_Issue_Status":"1","IIS_Invalid_Status":"1""#, .voided
+      ),
+      (#""IIS_Issue_Status":"1","IIS_Invalid_Status":"0","IIS_Issue_Status":"0""#, .cancelled),
+      (#""IIS_Issue_Status":"x","IIS_Invalid_Status":"0","IIS_Issue_Status":"1""#, .stands),
+    ] as [(String, EcpayInvoiceStanding)] {
+      let answer =
+        #"{"RtnCode":1,"IIS_Relate_Number":"o1","IIS_Number":"AB12345678",\#(statuses)"#
+      let found = try decodeLookUpInvoiceOutput(
+        parseJSON("\(answer)}".utf8), askedFor: .relateNumber("o1"))
+      #expect(found.finding == .invoice(standing), "\(statuses)")
+      #expect(
+        throws: EcpayError.unexpectedReply(
+          call: .getIssue, reason: "Items is a string, where an array or null was wanted",
+          invoice: .theOneTheCallWasAbout(
+            invoiceNo: "AB12345678", invoiceDate: nil, standing: standing)), "\(statuses)"
+      ) {
+        try decodeLookUpInvoiceOutput(
+          parseJSON(#"\#(answer),"Items":"x"}"#.utf8), askedFor: .relateNumber("o1"))
+      }
+    }
+  }
+
   @Test func aLookUpThatFindsNoInvoiceSaysNothingOfOneThatStandsWhateverItsStatuses() throws {
     for statuses in [
       "", #","IIS_Issue_Status":"1","IIS_Invalid_Status":"0""#, #","IIS_Issue_Status":"x""#,
