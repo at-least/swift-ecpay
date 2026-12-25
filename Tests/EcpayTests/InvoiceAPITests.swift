@@ -850,7 +850,8 @@ import Testing
         Issue.record("\(members) ended with \(String(describing: ended))")
         continue
       }
-      #expect(!reason.contains("made-up-buyer") && !reason.contains("734"), "\(reason)")
+      #expect(!reason.contains("made-up-buyer"), "\(reason)")
+      #expect(!reason.contains("734"), "\(reason)")
     }
   }
 
