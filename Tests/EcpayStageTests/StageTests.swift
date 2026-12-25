@@ -478,7 +478,7 @@ private let relateNumberUsed: Int64 = 5_070_357
     let tradeNo = uniqueNumber("SF")
     let form = formOfSignedTexts(
       client: client, tradeNo: tradeNo, changed: (name: name, value: value))
-    #expect(throws: EcpayError.self) { try client.checkMacValue(form) }
+    #expect(throws: EcpayInputError.self) { try client.checkMacValue(form) }
     let page = try await checkoutPage(client: client, form: form)
     #expect(page.contains(tradeNo) == (code == nil), "\(visibleText(page))")
     if let code {

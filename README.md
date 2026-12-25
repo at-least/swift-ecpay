@@ -63,9 +63,9 @@ Each client takes a `platformID`: the platform (特約合作平台商) a merchan
 
 For a program that stands in for ECPay in its own tests, the keys sign and encrypt as ECPay does:
 `EcpayPaymentKeys.checkMacValue(_:encryptType:)`, and `EcpayInvoiceKeys.encryptData(json:)` and `decryptData(_:)`. Every
-failure of `decryptData` is one error with one text, so that a sender who is told it learns nothing by it; which step
-failed is in its `stepForServerLog`, for the server's own log alone. The time it takes still differs by that step, so an
-endpoint that strangers can reach makes sure who the sender is before it decrypts anything.
+failure of `decryptData` is an `EcpayUnreadableData` with one text, so that a sender who is told it learns nothing by it;
+which step failed is in its `stepForServerLog`, for the server's own log alone. The time it takes still differs by that
+step, so an endpoint that strangers can reach makes sure who the sender is before it decrypts anything.
 
 Nothing else of ECPay's APIs is here: no builder or HTML for the checkout form, no `QueryPaymentInfo`, no
 credit-card actions (`DoAction`), no periodic payments, no reconciliation downloads, none of the other B2C invoice
@@ -336,11 +336,21 @@ func invoicePaidTrade(clients: EcpayClients, order: Order) async throws -> Strin
 }
 ```
 
-### When a call fails
+### When something fails
 
-Every failure is an `EcpayError`. A program tells one from another by its case, never by its text, which changes. Its
-`call` is the call that threw it, an `EcpayCall`, and nil where the error is of no call, as of a callback or of keys. Its
-`requestOutcome` says what is known of the request:
+Each function of the package throws one type of error, so that the compiler knows it in a `catch`:
+
+- `EcpayInputError`: what the program gave to something that is no call cannot be used. The keys and the clients throw it as
+  they are made, and so do `EcpayPaymentClient.checkMacValue(_:)` and `EcpayInvoiceKeys.encryptData(json:)`. It has a text
+  that says what is wrong and how to mend it, for a person, and nothing else to tell one from another by.
+- `EcpayCallbackError`: `verifiedCallback(_:)` refuses the callback. `.repeatsField` is a name that comes twice, `.notSigned`
+  a `CheckMacValue` that is missing or is not the one of the fields, and `.fieldAmbiguous` a sign that the fields were cut
+  anew. Record nothing by any of them.
+- `EcpayUnreadableData`: `decryptData(_:)` cannot read the `Data`.
+- `EcpayError`: a call to ECPay failed: `queryTradeInfo`, `issueInvoice`, `voidInvoice` or `lookUpInvoice`.
+
+A program tells one `EcpayError` or `EcpayCallbackError` from another by its case, never by its text, which changes. The
+`call` of an `EcpayError` is the call that threw it, an `EcpayCall`. Its `requestOutcome` says what is known of the request:
 
 - `.notSent`: ECPay got nothing. What the error names is mended, and the call is made again.
 - `.refused`: ECPay said no, and its code and message say why. A RelateNumber that ECPay has already taken is refused too,
@@ -375,9 +385,9 @@ that ECPay found or issued none.
 
 `requestOutcome` is `.unknown` for each of them.
 
-An error's `description` names ECPay's call, what was found, what was wanted and the fix. It never holds a key, and text
-ECPay answered with has its control characters escaped and is cut at 512 characters, so one error stays one bounded log
-line.
+An error's `description` names ECPay's call, where it is a call's, what was found, what was wanted and the fix. It never
+holds a key, and text ECPay answered with has its control characters escaped and is cut at 512 characters, so one error
+stays one bounded log line.
 
 ECPay refuses some invoice requests by a `TransCode`, with status 500: 104 for a `Timestamp` more than ten minutes off, and
 110 for `Data` it does not take. Of 110 ECPay's message says what to mend: a member of the `Data`, where it names one, as

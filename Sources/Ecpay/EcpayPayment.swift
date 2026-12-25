@@ -22,7 +22,7 @@ public struct EcpayPaymentClient: Sendable, CustomStringConvertible, CustomDebug
   public init(
     merchantID: String, platformID: String? = nil, keys: EcpayPaymentKeys, urls: EcpayURLs,
     environment: [String: String]
-  ) throws(EcpayError) {
+  ) throws(EcpayInputError) {
     try checkMerchant(merchantID, platformID: platformID)
     try ensureEcpayHTTPS(urls.payment)
     self.merchantID = merchantID
@@ -53,17 +53,16 @@ public struct EcpayPaymentClient: Sendable, CustomStringConvertible, CustomDebug
   /// `StoreID`. A `CustomField` with any other text is signed, though ECPay may give it back as another (see
   /// `EcpayQueryTradeInfoOutput.fields`), and makes no trade of a few, as U+0000 and `]]%3E`: the buyer is then shown
   /// ECPay's error and pays nothing.
-  public func checkMacValue(_ params: [(name: String, value: String)]) throws(EcpayError) -> String
-  {
+  public func checkMacValue(
+    _ params: [(name: String, value: String)]
+  ) throws(EcpayInputError) -> String {
     let merchants = params.filter { sameBytes($0.name, "MerchantID") }.map(\.value)
     guard !merchants.isEmpty else {
-      throw .validation(
-        call: nil,
+      throw EcpayInputError(
         "the form to sign has no MerchantID: add the client's own, \(merchantID), to its fields")
     }
     for other in merchants where !sameBytes(other, merchantID) {
-      throw .validation(
-        call: nil,
+      throw EcpayInputError(
         "the MerchantID of the form to sign is \(bodyExcerpt(other)): make it the client's own, \(merchantID), or sign with a client of that merchant"
       )
     }
@@ -77,7 +76,7 @@ public struct EcpayPaymentClient: Sendable, CustomStringConvertible, CustomDebug
   /// decoded fields of its body, and are not to be read themselves. The `CheckMacValue` is the SHA-256 one of the other
   /// fields under the payment keys: an `EncryptType` field is never obeyed, as a callback cannot choose MD5 for itself.
   ///
-  /// Throws `.callbackRepeatsField` where a name comes twice, and `.callbackNotSigned` where the `CheckMacValue` is
+  /// Throws `.repeatsField` where a name comes twice, and `.notSigned` where the `CheckMacValue` is
   /// missing or another. A right one does not prove that ECPay sent the fields, as `checkMacValue(_:)` signs your own forms
   /// with the same keys, nor that they are about your order: compare the merchant and the trade with your own record, and
   /// mark the order paid only once `queryTradeInfo(merchantTradeNo:now:)` answers that it is, and with what amount.
@@ -85,7 +84,7 @@ public struct EcpayPaymentClient: Sendable, CustomStringConvertible, CustomDebug
   /// ECPay signs the fields joined as `name=value&name=value` with nothing escaped, and in lowercase, so that whoever has
   /// one signed callback can cut the same text into other fields: a trade and an amount out of a `CustomField1`, or no
   /// `SimulatePaid`, as it now stands in `RtnMsg`. Your own checkout forms are signed with the same keys, and the buyer has
-  /// each with its `CheckMacValue`: a `RtnCode` of 1 can be cut out of a `Remark`. `.callbackFieldAmbiguous` refuses what
+  /// each with its `CheckMacValue`: a `RtnCode` of 1 can be cut out of a `Remark`. `.fieldAmbiguous` refuses what
   /// such a cut needs: a name with `&` or `=` in it, a name that is ECPay's but for its letter case, a value with `&`, one
   /// of ECPay's names and `=` in it, and `TotalAmount`, which every checkout form has and no callback, as a name and in a
   /// value. Any other `&` passes in the `CustomField`s, in `RtnMsg` and in a field whose name is not ECPay's, and is
@@ -106,20 +105,20 @@ public struct EcpayPaymentClient: Sendable, CustomStringConvertible, CustomDebug
   /// The letter case of a value is not signed: `Order1` may have been sent as `ORDER1`.
   public func verifiedCallback(
     _ params: [(name: String, value: String)]
-  ) throws(EcpayError) -> EcpayCallback {
+  ) throws(EcpayCallbackError) -> EcpayCallback {
     var names: Set<[UInt8]> = []
     for param in params where !names.insert(Array(param.name.utf8)).inserted {
-      throw .callbackRepeatsField(name: param.name)
+      throw .repeatsField(name: param.name)
     }
     guard let got = lastParamValue("CheckMacValue", in: params) else {
-      throw .callbackNotSigned(merchantID: merchantID, hasCheckMacValue: false)
+      throw .notSigned(merchantID: merchantID, hasCheckMacValue: false)
     }
     guard verifyMac(got: got, params: params, hashKey: keys.key, hashIV: keys.iv) else {
-      throw .callbackNotSigned(merchantID: merchantID, hasCheckMacValue: true)
+      throw .notSigned(merchantID: merchantID, hasCheckMacValue: true)
     }
     for param in params {
       if let reason = ambiguity(name: param.name, value: param.value) {
-        throw .callbackFieldAmbiguous(name: param.name, reason: reason)
+        throw .fieldAmbiguous(name: param.name, reason: reason)
       }
     }
     return EcpayCallback(fields: params.filter { !sameBytes($0.name, "CheckMacValue") })
@@ -168,8 +167,9 @@ public struct EcpayPaymentClient: Sendable, CustomStringConvertible, CustomDebug
     if let platformID {
       params.append((name: "PlatformID", value: platformID))
     }
-    params.append((name: "CheckMacValue", value: try checkMacValue(params)))
-    let url = try ensureEcpayHTTPS(joinEcpayURL(urls.payment, action: "QueryTradeInfo/V5"))
+    params.append(
+      (name: "CheckMacValue", value: keys.checkMacValue(params, encryptType: .sha256)))
+    let url = try urlOfAction("QueryTradeInfo/V5", under: urls.payment, for: .queryTradeInfo)
     let body = try await sender.send(
       call: .queryTradeInfo, body: Data(formEncoded(params).utf8),
       contentType: "application/x-www-form-urlencoded", to: url)
@@ -219,25 +219,22 @@ private let customFieldNames = ["CustomField1", "CustomField2", "CustomField3", 
 ///
 /// A name in other letter case needs no refusal: stage read neither `customField1` nor `storeid`, and made no trade of a
 /// form with either, whatever its value (10100050), as it made none of a form with the made-up field `Remarks2`.
-private func checkCheckoutField(name: String, value: String) throws(EcpayError) {
+private func checkCheckoutField(name: String, value: String) throws(EcpayInputError) {
   if sameBytes(name, "StoreID") {
     guard value.utf8.allSatisfy({ isAlphaNum($0) || $0 == UInt8(ascii: "/") }) else {
-      throw .validation(
-        call: nil,
+      throw EcpayInputError(
         "the StoreID of the form to sign is \(bodyExcerpt(value)), and ECPay makes no trade of a form whose StoreID has any other character than A to Z, a to z, 0 to 9 and /: write it with letters and digits"
       )
     }
   }
   guard customFieldNames.contains(where: { sameBytes($0, name) }) else { return }
   if value.utf8.contains(UInt8(ascii: "&")) {
-    throw .validation(
-      call: nil,
+    throw EcpayInputError(
       "the \(name) of the form to sign has an & in it, so that ECPay's answer about the trade could not be read afterwards: ECPay writes the & there as it is, where it cannot be told from the one between two fields. Take the & out of the \(name)"
     )
   }
   if let (escape, character) = firstDotNetEscape(in: value, of: ["&", "<"]) {
-    throw .validation(
-      call: nil,
+    throw EcpayInputError(
       "the \(name) of the form to sign has \(escape) in it, which ECPay decodes to \(character): ECPay may make no trade of such a form, or its answer about the trade could not be read afterwards. Take the \(escape) out of the \(name)"
     )
   }

@@ -22,15 +22,15 @@ let fixedNowUnixSeconds: Int64 = 1_788_753_600
 /// host is never proxied) and any other host not at all.
 let deadProxyEnvironment = ["HTTPS_PROXY": "http://127.0.0.1:1"]
 
-func stagePaymentKeys() throws(EcpayError) -> EcpayPaymentKeys {
+func stagePaymentKeys() throws(EcpayInputError) -> EcpayPaymentKeys {
   try EcpayPaymentKeys(key: stagePaymentKey, iv: stagePaymentIV)
 }
 
-func samplePaymentKeys() throws(EcpayError) -> EcpayPaymentKeys {
+func samplePaymentKeys() throws(EcpayInputError) -> EcpayPaymentKeys {
   try EcpayPaymentKeys(key: samplePaymentKey, iv: samplePaymentIV)
 }
 
-func stageInvoiceKeys() throws(EcpayError) -> EcpayInvoiceKeys {
+func stageInvoiceKeys() throws(EcpayInputError) -> EcpayInvoiceKeys {
   try EcpayInvoiceKeys(key: stageInvoiceKey, iv: stageInvoiceIV)
 }
 
@@ -39,7 +39,7 @@ func stageInvoiceKeys() throws(EcpayError) -> EcpayInvoiceKeys {
 func paymentClient(
   _ paymentURL: String, merchantID: String = stageMerchantID, platformID: String? = nil,
   keys: EcpayPaymentKeys? = nil
-) throws(EcpayError) -> EcpayPaymentClient {
+) throws(EcpayInputError) -> EcpayPaymentClient {
   // `??` would lose the type of what stagePaymentKeys throws
   let used = if let keys { keys } else { try stagePaymentKeys() }
   return try EcpayPaymentClient(
@@ -51,7 +51,7 @@ func paymentClient(
 /// The other way, for the invoice API.
 func invoiceClient(
   _ invoiceURL: String, merchantID: String = stageMerchantID, platformID: String? = nil
-) throws(EcpayError) -> EcpayInvoiceClient {
+) throws(EcpayInputError) -> EcpayInvoiceClient {
   try EcpayInvoiceClient(
     merchantID: merchantID, platformID: platformID, keys: stageInvoiceKeys(),
     urls: EcpayURLs(payment: "not the invoice API's", invoice: invoiceURL),
@@ -150,6 +150,6 @@ struct LookUpFoundNoInvoice: Error {
 }
 
 /// The error of `Data`, in the answer to `call`, that could not be read for what is wrong at `step`.
-func unreadable(_ call: EcpayCall?, _ step: EcpayUnreadableData.Step) -> EcpayError {
+func unreadable(_ call: EcpayCall, _ step: EcpayUnreadableData.Step) -> EcpayError {
   .dataUnreadable(call: call, EcpayUnreadableData(stepForServerLog: step))
 }

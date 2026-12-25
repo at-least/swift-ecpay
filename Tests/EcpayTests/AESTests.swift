@@ -11,7 +11,7 @@ import Testing
 private let sampleKey = Array("A123456789012345".utf8)
 private let sampleIV = Array("B123456789012345".utf8)
 
-private func sampleInvoiceKeys() throws(EcpayError) -> EcpayInvoiceKeys {
+private func sampleInvoiceKeys() throws(EcpayInputError) -> EcpayInvoiceKeys {
   try EcpayInvoiceKeys(key: "A123456789012345", iv: "B123456789012345")
 }
 
@@ -152,14 +152,13 @@ private func rawBlock(_ block: [UInt8]) throws -> String {
   @Test func encryptDataRefusesTextThatIsNotJSON() throws {
     let keys = try stageInvoiceKeys()
     #expect(
-      throws: EcpayError.validation(
-        call: nil, "the text to encrypt is not JSON (malformed): give the text of one JSON value")
+      throws: EcpayInputError(
+        "the text to encrypt is not JSON (malformed): give the text of one JSON value")
     ) {
       try keys.encryptData(json: "MerchantID=2000132")
     }
     #expect(
-      throws: EcpayError.validation(
-        call: nil,
+      throws: EcpayInputError(
         "the text to encrypt is not JSON (trailingContent): give the text of one JSON value")
     ) {
       try keys.encryptData(json: "{} {}")
@@ -197,15 +196,17 @@ private func rawBlock(_ block: [UInt8]) throws -> String {
     ]
     var said: Set<String> = []
     for (data, step) in faulty {
-      let error = try #require(throws: EcpayError.self) { try keys.decryptData(data) }
-      #expect(error == unreadable(nil, step), "\(data)")
-      var dumped = ""
-      dump(error, to: &dumped)
+      let error = try #require(throws: EcpayUnreadableData.self) { try keys.decryptData(data) }
+      #expect(error.stepForServerLog == step, "\(data)")
+      let ofACall = EcpayError.dataUnreadable(call: .getIssue, error)
       said.insert(
-        [
-          error.description, String(reflecting: error), dumped, "\((error as any Error))",
-          error.localizedDescription,
-        ].joined(separator: "\n"))
+        [error, ofACall].map { (error: any Error) in
+          var dumped = ""
+          dump(error, to: &dumped)
+          return [
+            "\(error)", String(reflecting: error), dumped, error.localizedDescription,
+          ].joined(separator: "\n")
+        }.joined(separator: "\n"))
     }
     #expect(said.count == 1, "\(said)")
   }

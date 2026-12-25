@@ -6,13 +6,12 @@ import Testing
 @Suite struct ClientTests {
   // ecpay-rs tests/client_construction.rs: new_refuses_an_empty_merchant_id.
   @Test func eachClientNeedsAMerchantIDAndTakesNoEmptyPlatformID() {
-    let noMerchant = EcpayError.validation(
-      call: nil, "the MerchantID is empty: give the merchant's own, as 2000132")
+    let noMerchant = EcpayInputError(
+      "the MerchantID is empty: give the merchant's own, as 2000132")
     let url = "http://127.0.0.1:1"
     #expect(throws: noMerchant) { try paymentClient(url, merchantID: "") }
     #expect(throws: noMerchant) { try invoiceClient(url, merchantID: "") }
-    let noPlatform = EcpayError.validation(
-      call: nil,
+    let noPlatform = EcpayInputError(
       "the PlatformID is empty: give nil for a merchant that calls for itself, or the platform's own"
     )
     #expect(throws: noPlatform) { try paymentClient(url, platformID: "") }
@@ -89,8 +88,8 @@ import Testing
       ),
     ]
     for (key, iv, faults) in refused {
-      func want(_ family: String) -> EcpayError {
-        .validation(call: nil, faults.replacingOccurrences(of: "{family}", with: family) + fix)
+      func want(_ family: String) -> EcpayInputError {
+        EcpayInputError(faults.replacingOccurrences(of: "{family}", with: family) + fix)
       }
       #expect(throws: want("payment")) { try EcpayPaymentKeys(key: key, iv: iv) }
       #expect(throws: want("invoice")) { try EcpayInvoiceKeys(key: key, iv: iv) }
@@ -129,16 +128,15 @@ import Testing
     }
   }
 
-  private func notHTTPS(_ quoted: String) -> EcpayError {
-    .validation(
-      call: nil,
+  private func notHTTPS(_ quoted: String) -> EcpayInputError {
+    EcpayInputError(
       "the base URL \(quoted) is not https, and nothing signed is sent to it: write it as https://host/path; http:// is for a loopback host alone (127.0.0.1, localhost, ::1)"
     )
   }
 
   /// What the rule itself and each of the two clients throw for the base URL `url`, nil where one takes it.
-  private func refusals(of url: String) -> [EcpayError?] {
-    func refusal(_ make: () throws(EcpayError) -> Void) -> EcpayError? {
+  private func refusals(of url: String) -> [EcpayInputError?] {
+    func refusal(_ make: () throws(EcpayInputError) -> Void) -> EcpayInputError? {
       do {
         try make()
         return nil
@@ -147,15 +145,14 @@ import Testing
       }
     }
     return [
-      refusal { () throws(EcpayError) in _ = try ensureEcpayHTTPS(url) },
-      refusal { () throws(EcpayError) in _ = try paymentClient(url) },
-      refusal { () throws(EcpayError) in _ = try invoiceClient(url) },
+      refusal { () throws(EcpayInputError) in _ = try ensureEcpayHTTPS(url) },
+      refusal { () throws(EcpayInputError) in _ = try paymentClient(url) },
+      refusal { () throws(EcpayInputError) in _ = try invoiceClient(url) },
     ]
   }
 
   @Test func aURLWithAnAtSignAnywhereIsRefusedByAnErrorThatDoesNotRepeatIt() {
-    let atSign = EcpayError.validation(
-      call: nil,
+    let atSign = EcpayInputError(
       "the base URL has an @ in it, and is not repeated here as what stands before that may be a password: write it as https://host/path"
     )
     for refused in [
@@ -197,8 +194,8 @@ import Testing
       "https://", "https:///Cashier/", "https://:443/Cashier/", "HTTPS://",
       custom.payment, custom.invoice,
     ] {
-      let want = EcpayError.validation(
-        call: nil, "the base URL \"\(hostless)\" names no host: write it as https://host/path"
+      let want = EcpayInputError(
+        "the base URL \"\(hostless)\" names no host: write it as https://host/path"
       )
       #expect(throws: want, "\(hostless)") {
         try paymentClient(hostless)
@@ -280,12 +277,11 @@ import Testing
           ).description
         }
       ),
-      ("callbackRepeatsField", { EcpayError.callbackRepeatsField(name: $0).description }),
+      ("repeatsField", { EcpayCallbackError.repeatsField(name: $0).description }),
       (
-        "callbackFieldAmbiguous",
-        { EcpayError.callbackFieldAmbiguous(name: $0, reason: "r").description }
+        "fieldAmbiguous",
+        { EcpayCallbackError.fieldAmbiguous(name: $0, reason: "r").description }
       ),
-      ("unsupportedEncryptType", { EcpayError.unsupportedEncryptType($0).description }),
     ]
     for (name, render) in renderings {
       #expect(render("boom").contains(#" "boom""#), "\(name)")
@@ -304,7 +300,6 @@ import Testing
 
   /// Each case of `EcpayError`, with its text and what it says of the request.
   private let everyError: [(error: EcpayError, text: String, outcome: EcpayRequestOutcome)] = [
-    (.validation(call: nil, "v"), "ecpay: v", .notSent),
     (.validation(call: .issue, "v"), "ecpay Issue: v", .notSent),
     (
       .api(call: .issue, code: 2, message: "m"),
@@ -492,43 +487,13 @@ import Testing
       .unknown
     ),
     (
-      .callbackRepeatsField(name: "a\n"),
-      #"ecpay callback: the field "a\n" comes more than once, and ECPay gives each name once: take it as forged and record nothing"#,
-      .notSent
-    ),
-    (
-      .callbackNotSigned(merchantID: "2000132", hasCheckMacValue: true),
-      "ecpay callback: the CheckMacValue is not the one of its fields under the payment keys: record nothing; it is forged, or, if ECPay sent it, check that the payment HashKey and HashIV are those of merchant 2000132",
-      .notSent
-    ),
-    (
-      .callbackNotSigned(merchantID: "2000132", hasCheckMacValue: false),
-      "ecpay callback: there is no CheckMacValue: record nothing; it is forged, or, if ECPay sent it, check that the payment HashKey and HashIV are those of merchant 2000132",
-      .notSent
-    ),
-    (
-      .callbackFieldAmbiguous(name: "a\n", reason: "r"),
-      #"ecpay callback: the CheckMacValue is right for these fields and for others, by the field "a\n": r. ECPay signs the fields joined with & and = and escapes neither, so that they may have been cut anew: record nothing, ask ECPay about the trade with queryTradeInfo, and sign checkout forms with EcpayPaymentClient.checkMacValue(_:), which lets no CustomField have such a text"#,
-      .notSent
-    ),
-    (
-      .unsupportedEncryptType("2"),
-      #"ecpay: the EncryptType of the form to sign is "2": make it 1 for SHA-256 or 0 for MD5"#,
-      .notSent
-    ),
-    (
       .dataUnreadable(call: .getIssue, EcpayUnreadableData(stepForServerLog: .padding)),
       "ecpay GetIssue: the Data of ECPay's answer cannot be read with the invoice keys: check that the invoice HashKey and HashIV are the merchant's own. The call changes nothing at ECPay, and may be made again. This error does not say that there is no invoice: issue and void nothing by what it leaves unsaid",
       .unknown
     ),
     (
-      .dataUnreadable(call: nil, EcpayUnreadableData(stepForServerLog: .padding)),
-      "ecpay: the Data cannot be read with the invoice keys: it has to be what ECPay encrypts for the merchant of these keys",
-      .notSent
-    ),
-    (
-      .cryptoFailure("r"),
-      "ecpay: the encryption library failed on a request that is right (r): tell https://github.com/at-least/swift-ecpay",
+      .cryptoFailure(call: .issue, "r"),
+      "ecpay Issue: the encryption library failed on a request that is right (r): tell https://github.com/at-least/swift-ecpay",
       .notSent
     ),
     (
@@ -553,14 +518,71 @@ import Testing
     ),
   ]
 
+  private let everyCallbackError: [(error: EcpayCallbackError, text: String)] = [
+    (
+      .repeatsField(name: "a\n"),
+      #"ecpay callback: the field "a\n" comes more than once, and ECPay gives each name once: take it as forged and record nothing"#
+    ),
+    (
+      .notSigned(merchantID: "2000132", hasCheckMacValue: true),
+      "ecpay callback: the CheckMacValue is not the one of its fields under the payment keys: record nothing; it is forged, or, if ECPay sent it, check that the payment HashKey and HashIV are those of merchant 2000132"
+    ),
+    (
+      .notSigned(merchantID: "2000132", hasCheckMacValue: false),
+      "ecpay callback: there is no CheckMacValue: record nothing; it is forged, or, if ECPay sent it, check that the payment HashKey and HashIV are those of merchant 2000132"
+    ),
+    (
+      .fieldAmbiguous(name: "a\n", reason: "r"),
+      #"ecpay callback: the CheckMacValue is right for these fields and for others, by the field "a\n": r. ECPay signs the fields joined with & and = and escapes neither, so that they may have been cut anew: record nothing, ask ECPay about the trade with queryTradeInfo, and sign checkout forms with EcpayPaymentClient.checkMacValue(_:), which lets no CustomField have such a text"#
+    ),
+  ]
+
   /// A change of an error's text is seen here. A program tells errors apart by their case, so that a text may change.
   @Test func everyErrorHasItsExactText() {
+    for (error, want) in everyCallbackError {
+      #expect(error.description == want)
+    }
+    #expect(EcpayInputError("v").description == "ecpay: v")
+    // what `encryptData` throws where the library fails, which no key or text that it takes makes it do
+    #expect(
+      EcpayInputError(EncryptionFailure(reason: "r").fault).description
+        == "ecpay: the encryption library failed on a request that is right (r): tell https://github.com/at-least/swift-ecpay"
+    )
+    #expect(
+      EcpayUnreadableData(stepForServerLog: .padding).description
+        == "ecpay: the Data cannot be read with the invoice keys: it has to be what ECPay encrypts for the merchant of these keys"
+    )
     for (error, want, _) in everyError {
       #expect(error.description == want)
     }
   }
 
-  @Test func everyErrorHasTheCallThatItsTextNamesAndNoneWhereItIsOfNoCall() {
+  // The compiler holds this test: a function that throws another type, or any, does not compile here.
+  @Test func eachFunctionThrowsTheOneTypeOfItsErrors() throws {
+    typealias Fields = [(name: String, value: String)]
+    let payment = try paymentClient("http://127.0.0.1:1")
+    let invoice = try invoiceClient("http://127.0.0.1:1")
+    let _: (String, String) throws(EcpayInputError) -> EcpayPaymentKeys = {
+      (key, iv) throws(EcpayInputError) in try EcpayPaymentKeys(key: key, iv: iv)
+    }
+    let _: (String, String) throws(EcpayInputError) -> EcpayInvoiceKeys = {
+      (key, iv) throws(EcpayInputError) in try EcpayInvoiceKeys(key: key, iv: iv)
+    }
+    let _: (Fields) throws(EcpayInputError) -> String = payment.checkMacValue
+    let _: (String) throws(EcpayInputError) -> String = invoice.keys.encryptData(json:)
+    let _: (String) throws(EcpayUnreadableData) -> String = invoice.keys.decryptData
+    let _: (Fields) throws(EcpayCallbackError) -> EcpayCallback = payment.verifiedCallback
+    let _: (String, Date) async throws(EcpayError) -> EcpayQueryTradeInfoOutput =
+      payment.queryTradeInfo
+    let _: (EcpayIssueInvoiceInput, Date) async throws(EcpayError) -> EcpayIssueInvoiceOutput =
+      invoice.issueInvoice
+    let _: (EcpayVoidInvoiceInput, Date) async throws(EcpayError) -> EcpayVoidInvoiceOutput =
+      invoice.voidInvoice
+    let _: (EcpayLookUpInvoiceQuery, Date) async throws(EcpayError) -> EcpayLookUpInvoiceOutput =
+      invoice.lookUpInvoice
+  }
+
+  @Test func everyErrorOfACallHasTheCallThatItsTextNames() {
     let calls = [EcpayCall.queryTradeInfo, .issue, .invalid, .getIssue]
     for (error, text, _) in everyError {
       #expect(error.call == calls.first { text.hasPrefix("ecpay \($0.rawValue): ") }, "\(error)")
@@ -568,7 +590,6 @@ import Testing
     for call in calls {
       #expect(everyError.contains { $0.error.call == call }, "\(call)")
     }
-    #expect(everyError.contains { $0.error.call == nil })
   }
 
   @Test func anUnknownOutcomesTextSaysWhatIsNotToBeSentBeforeTheInvoiceIsLookedUp() {
@@ -594,12 +615,24 @@ import Testing
       contentsOf: URL(filePath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
         .deletingLastPathComponent().appending(path: "Sources/Ecpay/EcpayErrors.swift"),
       encoding: .utf8)
-    let declared = try #require(
-      source.components(separatedBy: "public enum EcpayError:").last?
-        .components(separatedBy: "\n  public ").first)
-    let cases = Set(declared.matches(of: #/\n  case (\w+)\(/#).map { String($0.output.1) })
-    let held = Set(everyError.compactMap { Mirror(reflecting: $0.error).children.first?.label })
-    #expect(cases.count > 20)
-    #expect(cases == held, "everyError has an error of each case of EcpayError")
+    func cases(of type: String) throws -> Set<String> {
+      let declared = try #require(
+        source.components(separatedBy: "public enum \(type):").last?
+          .components(separatedBy: "\n  public ").first)
+      return Set(declared.matches(of: #/\n  case (\w+)\(/#).map { String($0.output.1) })
+    }
+    func held(_ errors: [any Error]) -> Set<String> {
+      Set(errors.compactMap { Mirror(reflecting: $0).children.first?.label })
+    }
+    let ofACall = try cases(of: "EcpayError")
+    #expect(ofACall.count > 15)
+    #expect(
+      ofACall == held(everyError.map(\.error)), "everyError has an error of each case of EcpayError"
+    )
+    let ofACallback = try cases(of: "EcpayCallbackError")
+    #expect(ofACallback.count > 2)
+    #expect(
+      ofACallback == held(everyCallbackError.map(\.error)),
+      "everyCallbackError has an error of each case of EcpayCallbackError")
   }
 }

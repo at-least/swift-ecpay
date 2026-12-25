@@ -11,7 +11,7 @@ public enum EcpayEncryptType: Equatable, Sendable {
 /// The hash the `EncryptType` among `params` chooses: `1`, or none, is SHA-256, `0` MD5, and any other text is refused.
 func parseEncryptType(
   from params: [(name: String, value: String)]
-) throws(EcpayError) -> EcpayEncryptType {
+) throws(EcpayInputError) -> EcpayEncryptType {
   var chosen = EcpayEncryptType.sha256
   for param in params where sameBytes(param.name, "EncryptType") {
     if sameBytes(param.value, "1") {
@@ -19,7 +19,9 @@ func parseEncryptType(
     } else if sameBytes(param.value, "0") {
       chosen = .md5
     } else {
-      throw .unsupportedEncryptType(param.value)
+      throw EcpayInputError(
+        "the EncryptType of the form to sign is \(bodyExcerpt(param.value)): make it 1 for SHA-256 or 0 for MD5"
+      )
     }
   }
   return chosen
@@ -87,10 +89,20 @@ func checkMacValuePreimage(
   return dotNetURLEncode(raw).lowercased()
 }
 
+/// The encryption library failed on a text and keys that are right. The `fault` is what an error of either kind says of it:
+/// an `EcpayError` where a call was encrypting its request, an `EcpayInputError` where a program encrypts a text itself.
+struct EncryptionFailure: Error {
+  let reason: String
+
+  var fault: String {
+    "the encryption library failed on a request that is right (\(reason)): tell https://github.com/at-least/swift-ecpay"
+  }
+}
+
 /// `plaintext` under AES-CBC with PKCS7 padding, as standard base64.
 func ecpayAESEncrypt(
   plaintext: [UInt8], keys: EcpayInvoiceKeys
-) throws(EcpayError) -> String {
+) throws(EncryptionFailure) -> String {
   let padLen = 16 - (plaintext.count % 16)
   var padded = plaintext
   padded.append(contentsOf: repeatElement(UInt8(padLen), count: padLen))
@@ -100,25 +112,20 @@ func ecpayAESEncrypt(
     ciphertext = try AES._CBC.encrypt(
       padded, using: SymmetricKey(data: Array(keys.key.utf8)), iv: ivValue, noPadding: true)
   } catch {
-    throw .cryptoFailure(String(describing: error))
+    throw EncryptionFailure(reason: String(describing: error))
   }
   return ciphertext.base64EncodedString()
-}
-
-/// The step of reading invoice `Data` that failed, on its way to an `EcpayError.dataUnreadable`.
-struct UnreadableStep: Error, Equatable {
-  let step: EcpayUnreadableData.Step
-
-  init(_ step: EcpayUnreadableData.Step) { self.step = step }
 }
 
 /// Reverses `ecpayAESEncrypt` into text.
 func ecpayAESDecrypt(
   ciphertext: String, keys: EcpayInvoiceKeys
-) throws(UnreadableStep) -> String {
-  guard let decoded = decodeStrictStandardBase64(ciphertext) else { throw UnreadableStep(.base64) }
+) throws(EcpayUnreadableData) -> String {
+  guard let decoded = decodeStrictStandardBase64(ciphertext) else {
+    throw EcpayUnreadableData(stepForServerLog: .base64)
+  }
   guard !decoded.isEmpty && decoded.count % 16 == 0 else {
-    throw UnreadableStep(.length)
+    throw EcpayUnreadableData(stepForServerLog: .length)
   }
   let plainData: Data
   do {
@@ -126,24 +133,24 @@ func ecpayAESDecrypt(
     plainData = try AES._CBC.decrypt(
       decoded, using: SymmetricKey(data: Array(keys.key.utf8)), iv: ivValue, noPadding: true)
   } catch {
-    throw UnreadableStep(.cipher)
+    throw EcpayUnreadableData(stepForServerLog: .cipher)
   }
   let plain = Array(plainData)
   let padByte = plain[plain.count - 1]
   let padLen = Int(padByte)
   guard padLen >= 1 && padLen <= 16 && padLen <= plain.count else {
-    throw UnreadableStep(.padding)
+    throw EcpayUnreadableData(stepForServerLog: .padding)
   }
   var diff: UInt8 = 0
   for byte in plain[(plain.count - padLen)...] {
     diff |= byte ^ padByte
   }
   guard diff == 0 else {
-    throw UnreadableStep(.padding)
+    throw EcpayUnreadableData(stepForServerLog: .padding)
   }
   let unpadded = Array(plain[..<(plain.count - padLen)])
   guard isValidUTF8(unpadded) else {
-    throw UnreadableStep(.utf8)
+    throw EcpayUnreadableData(stepForServerLog: .utf8)
   }
   return String(decoding: unpadded, as: UTF8.self)
 }
@@ -151,40 +158,28 @@ func ecpayAESDecrypt(
 /// Encrypts JSON text into an invoice `Data` field: `phpURLEncode`, then AES.
 func ecpayEncryptJSONText(
   _ json: String, keys: EcpayInvoiceKeys
-) throws(EcpayError) -> String {
+) throws(EncryptionFailure) -> String {
   try ecpayAESEncrypt(plaintext: Array(phpURLEncode(json).utf8), keys: keys)
 }
 
 /// Decrypts an invoice `Data` field into the JSON text it carries and that text's value.
-private func readData(
+func ecpayDecryptJSON(
   _ ciphertext: String, keys: EcpayInvoiceKeys
-) throws(UnreadableStep) -> (json: String, value: JSONValue) {
+) throws(EcpayUnreadableData) -> (json: String, value: JSONValue) {
   let decrypted = try ecpayAESDecrypt(ciphertext: ciphertext, keys: keys)
   let json: String
   do {
     json = try queryUnescapeStrict(decrypted)
   } catch {
     switch error {
-    case .invalidEscape: throw UnreadableStep(.urlEscape)
-    case .invalidUTF8: throw UnreadableStep(.utf8)
+    case .invalidEscape: throw EcpayUnreadableData(stepForServerLog: .urlEscape)
+    case .invalidUTF8: throw EcpayUnreadableData(stepForServerLog: .utf8)
     }
   }
   do {
     return (json: json, value: try parseJSON(json.utf8))
   } catch {
-    throw UnreadableStep(.json)
-  }
-}
-
-/// The JSON text that `ciphertext`, the `Data` of the answer to `call`, or of nobody's where that is nil, carries, and that
-/// text's value.
-func ecpayDecryptJSON(
-  _ ciphertext: String, of call: EcpayCall?, keys: EcpayInvoiceKeys
-) throws(EcpayError) -> (json: String, value: JSONValue) {
-  do {
-    return try readData(ciphertext, keys: keys)
-  } catch {
-    throw .dataUnreadable(call: call, EcpayUnreadableData(stepForServerLog: error.step))
+    throw EcpayUnreadableData(stepForServerLog: .json)
   }
 }
 

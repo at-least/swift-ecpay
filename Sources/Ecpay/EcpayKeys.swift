@@ -9,7 +9,7 @@ public struct EcpayPaymentKeys: Equatable, Sendable, CustomStringConvertible,
   /// Throws where the HashKey or the HashIV is empty, or of a length that `EcpayInvoiceKeys` does not take either. These keys
   /// only sign, which a key of any length can: the check is there to find one that was cut short. The error names each part
   /// that is at fault and never its value.
-  public init(key: String, iv: String) throws(EcpayError) {
+  public init(key: String, iv: String) throws(EcpayInputError) {
     try checkKeys(family: "payment", key: key, iv: iv)
     self.key = key
     self.iv = iv
@@ -39,7 +39,7 @@ public struct EcpayInvoiceKeys: Equatable, Sendable, CustomStringConvertible,
 
   /// Throws where the HashKey or the HashIV is empty or of a length AES does not take. The error names each part that is
   /// at fault and never its value.
-  public init(key: String, iv: String) throws(EcpayError) {
+  public init(key: String, iv: String) throws(EcpayInputError) {
     try checkKeys(family: "invoice", key: key, iv: iv)
     self.key = key
     self.iv = iv
@@ -51,31 +51,34 @@ public struct EcpayInvoiceKeys: Equatable, Sendable, CustomStringConvertible,
 
   /// Encrypts `json`, the text of one JSON value, into the `Data` field of an invoice request or reply. The text
   /// is encrypted as given, so the member order and spacing it has are the ones ECPay reads. Text that is not JSON
-  /// throws `.validation`.
-  public func encryptData(json: String) throws(EcpayError) -> String {
+  /// throws, and so does a failure of the encryption library.
+  public func encryptData(json: String) throws(EcpayInputError) -> String {
     do {
       _ = try parseJSON(json.utf8)
     } catch {
-      throw .validation(
-        call: nil, "the text to encrypt is not JSON (\(error)): give the text of one JSON value")
+      throw EcpayInputError(
+        "the text to encrypt is not JSON (\(error)): give the text of one JSON value")
     }
-    return try ecpayEncryptJSONText(json, keys: self)
+    do {
+      return try ecpayEncryptJSONText(json, keys: self)
+    } catch {
+      throw EcpayInputError(error.fault)
+    }
   }
 
   /// Decrypts the `Data` field of an invoice request or reply into the JSON text it carries.
   ///
-  /// Whatever is wrong with `ciphertext`, the error is `.dataUnreadable` with one text. Which step failed is in its
-  /// `stepForServerLog`, for this server's own log alone. The time the call takes still differs by the step that failed,
+  /// Whatever is wrong with `ciphertext`, the error has one text. Which step failed is in its `stepForServerLog`, for this server's own log alone. The time the call takes still differs by the step that failed,
   /// and who measures that over many tries may learn what the text keeps from them. An endpoint that strangers can reach
   /// therefore makes sure who the sender is before it decrypts what they sent, and does not rely on the one text alone.
-  public func decryptData(_ ciphertext: String) throws(EcpayError) -> String {
-    try ecpayDecryptJSON(ciphertext, of: nil, keys: self).json
+  public func decryptData(_ ciphertext: String) throws(EcpayUnreadableData) -> String {
+    try ecpayDecryptJSON(ciphertext, keys: self).json
   }
 }
 
 /// Refuses a HashKey or a HashIV that is empty or of a length AES does not take, naming each that is. ECPay's payment keys
 /// are held to the same lengths as its invoice keys, though no AES is done with them.
-private func checkKeys(family: String, key: String, iv: String) throws(EcpayError) {
+private func checkKeys(family: String, key: String, iv: String) throws(EcpayInputError) {
   var faults: [String] = []
   let parts = [
     (name: "HashKey", bytes: key.utf8.count, wanted: [16, 24, 32], words: "16, 24 or 32"),
@@ -88,8 +91,7 @@ private func checkKeys(family: String, key: String, iv: String) throws(EcpayErro
         : "the \(family) \(part.name) is \(part.bytes) bytes long and is to be \(part.words)")
   }
   guard faults.isEmpty else {
-    throw .validation(
-      call: nil,
+    throw EcpayInputError(
       "\(faults.joined(separator: ", and ")): copy it whole from ECPay's merchant console (廠商後台)")
   }
 }

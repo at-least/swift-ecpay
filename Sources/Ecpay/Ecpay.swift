@@ -52,26 +52,23 @@ func isLoopbackHost(_ host: String) -> Bool {
 /// byte by byte (nothing after a bracketed address but a port), and from the URL as Foundation parses it, which is the
 /// host the request is dialed to.
 @discardableResult
-func ensureEcpayHTTPS(_ urlString: String) throws(EcpayError) -> URL {
+func ensureEcpayHTTPS(_ urlString: String) throws(EcpayInputError) -> URL {
   let text = Array(urlString.utf8)
   let parsed = URL(string: urlString)
   if text.contains(UInt8(ascii: "@")) {
-    throw .validation(
-      call: nil,
+    throw EcpayInputError(
       "the base URL has an @ in it, and is not repeated here as what stands before that may be a password: write it as https://host/path"
     )
   }
   if text.contains(UInt8(ascii: "?")) || text.contains(UInt8(ascii: "#")) {
-    throw .validation(
-      call: nil,
+    throw EcpayInputError(
       "the base URL \(quotedURL(urlString)) has a query or a fragment after it: write it as https://host/path"
     )
   }
   let lowerPrefix = urlString.prefix(8).lowercased()
   if lowerPrefix.hasPrefix("https://") {
     guard let parsed, let host = parsed.host, !host.isEmpty else {
-      throw .validation(
-        call: nil,
+      throw EcpayInputError(
         "the base URL \(quotedURL(urlString)) names no host: write it as https://host/path")
     }
     return parsed
@@ -82,8 +79,7 @@ func ensureEcpayHTTPS(_ urlString: String) throws(EcpayError) -> URL {
   {
     return parsed
   }
-  throw .validation(
-    call: nil,
+  throw EcpayInputError(
     "the base URL \(quotedURL(urlString)) is not https, and nothing signed is sent to it: write it as https://host/path; http:// is for a loopback host alone (\(loopbackHosts.joined(separator: ", ")))"
   )
 }
@@ -134,19 +130,30 @@ func joinEcpayURL(_ base: String, action: String) -> String {
   return base + action
 }
 
+/// The URL that `call` posts to: `action` under `base`, which is held to the rule of `ensureEcpayHTTPS` once more as a request
+/// is about to go there.
+func urlOfAction(
+  _ action: String, under base: String, for call: EcpayCall
+) throws(EcpayError) -> URL {
+  do {
+    return try ensureEcpayHTTPS(joinEcpayURL(base, action: action))
+  } catch {
+    throw .validation(call: call, error.fault)
+  }
+}
+
 /// The whole seconds since 1970 at `date`, as ECPay's `TimeStamp` and `Timestamp` take them.
 func unixSeconds(_ date: Date) -> Int64 {
   Int64(date.timeIntervalSince1970.rounded(.down))
 }
 
 /// Refuses the names no client can send as: an empty `MerchantID`, and an empty `PlatformID` where none is nil.
-func checkMerchant(_ merchantID: String, platformID: String?) throws(EcpayError) {
+func checkMerchant(_ merchantID: String, platformID: String?) throws(EcpayInputError) {
   guard !merchantID.isEmpty else {
-    throw .validation(call: nil, "the MerchantID is empty: give the merchant's own, as 2000132")
+    throw EcpayInputError("the MerchantID is empty: give the merchant's own, as 2000132")
   }
   guard platformID != "" else {
-    throw .validation(
-      call: nil,
+    throw EcpayInputError(
       "the PlatformID is empty: give nil for a merchant that calls for itself, or the platform's own"
     )
   }

@@ -26,7 +26,7 @@ public enum EcpayCall: String, Equatable, Sendable {
 
 /// What is known of the request of a call that failed.
 public enum EcpayRequestOutcome: Equatable, Sendable {
-  /// ECPay got nothing: the call failed before a request went out, or it is one that sends none.
+  /// ECPay got nothing: the call failed before a request went out.
   case notSent
   /// ECPay got the request and did not do what it asks. `issueInvoice` with a `RelateNumber` that ECPay took before is
   /// refused too, and the invoice that took it may stand: look it up with `lookUpInvoice(.relateNumber(_:))` before you
@@ -126,7 +126,11 @@ public enum EcpayInvoiceNamedInReply: Equatable, Sendable {
 /// How invoice `Data` could not be read, of which its text, `dump` and a mirror say nothing: they are the same whichever
 /// step failed, so that a program that hands an error to whoever sent the `Data` tells them nothing by it. The time that
 /// the reading took may still tell them: `EcpayInvoiceKeys.decryptData` says what an endpoint does about that.
-public struct EcpayUnreadableData: Equatable, Sendable, CustomStringConvertible, CustomReflectable {
+///
+/// `EcpayInvoiceKeys.decryptData` throws it, and a call whose answer has such `Data` has it in `EcpayError.dataUnreadable`.
+public struct EcpayUnreadableData: Error, Equatable, Sendable, CustomStringConvertible,
+  CustomReflectable
+{
   /// The step of the reading that failed, the first of these in the order they stand.
   public enum Step: String, Equatable, Sendable {
     /// It is no standard base64 (RFC 4648) with its padding, or has a line break in it.
@@ -148,18 +152,74 @@ public struct EcpayUnreadableData: Equatable, Sendable, CustomStringConvertible,
   /// of it.
   public let stepForServerLog: Step
 
-  public var description: String { "unreadable Data" }
+  public var description: String {
+    "ecpay: the Data cannot be read with the invoice keys: it has to be what ECPay encrypts for the merchant of these keys"
+  }
   public var customMirror: Mirror { Mirror(self, children: []) }
 }
 
-/// What the clients and the keys throw. A program tells one error from another by its case, never by its text, which
-/// is for a person and changes. A case keeps the whole text ECPay answered with; `description` quotes it, escapes
-/// what is not printable in it and cuts it at the length README.md says, so a hostile answer can neither forge a log
-/// line nor flood a log.
+/// What a program gave cannot be used: keys, a client's merchant, platform or base URL, a form to sign, a text to encrypt.
+/// It is never a call's: that throws an `EcpayError`.
+///
+/// Its `description` says what is wrong and how to mend it, for a person who reads it, and is all that there is to it. It
+/// never holds a key, and quotes a text that was given as `EcpayError` does.
+public struct EcpayInputError: Error, Equatable, Sendable, CustomStringConvertible {
+  /// What is wrong and how to mend it.
+  let fault: String
+
+  init(_ fault: String) { self.fault = fault }
+
+  public var description: String { "ecpay: \(fault)" }
+
+  public static func == (a: Self, b: Self) -> Bool { sameBytes(a.fault, b.fault) }
+}
+
+/// Why `EcpayPaymentClient.verifiedCallback(_:)` refuses a callback. Whichever it is, record nothing by the callback, and
+/// tell its sender nothing of which it was. A program tells one from another by its case, never by its text, which is for a
+/// person and changes; the text quotes a field's name as `EcpayError` does an answer.
+public enum EcpayCallbackError: Error, Equatable, Sendable, CustomStringConvertible {
+  /// Two fields have the name `name`, which may be `CheckMacValue` too: ECPay gives each name once.
+  case repeatsField(name: String)
+  /// The `CheckMacValue` is missing, or is not the one of the fields under the payment keys of `merchantID`: ECPay did not
+  /// send the callback, or the keys are not that merchant's.
+  case notSigned(merchantID: String, hasCheckMacValue: Bool)
+  /// The `CheckMacValue` is right, and right for other fields too: the text of the field `name`, for `reason`, may be another
+  /// field's. `verifiedCallback` says how. `reason` holds nothing of the field's value.
+  case fieldAmbiguous(name: String, reason: String)
+
+  public static func == (a: Self, b: Self) -> Bool {
+    switch (a, b) {
+    case (.repeatsField(let a), .repeatsField(let b)): sameBytes(a, b)
+    case (
+      .notSigned(let merchantA, let hasCheckMacValueA),
+      .notSigned(let merchantB, let hasCheckMacValueB)
+    ):
+      sameBytes(merchantA, merchantB) && hasCheckMacValueA == hasCheckMacValueB
+    case (.fieldAmbiguous(let nameA, let reasonA), .fieldAmbiguous(let nameB, let reasonB)):
+      sameBytes(nameA, nameB) && sameBytes(reasonA, reasonB)
+    case (.repeatsField, _), (.notSigned, _), (.fieldAmbiguous, _): false
+    }
+  }
+
+  public var description: String {
+    switch self {
+    case .repeatsField(let name):
+      "ecpay callback: the field \(bodyExcerpt(name)) comes more than once, and ECPay gives each name once: take it as forged and record nothing"
+    case .notSigned(let merchantID, let hasCheckMacValue):
+      "ecpay callback: \(hasCheckMacValue ? "the CheckMacValue is not the one of its fields under the payment keys" : "there is no CheckMacValue"): record nothing; it is forged, or, if ECPay sent it, check that the payment HashKey and HashIV are those of merchant \(merchantID)"
+    case .fieldAmbiguous(let name, let reason):
+      "ecpay callback: the CheckMacValue is right for these fields and for others, by the field \(bodyExcerpt(name)): \(reason). ECPay signs the fields joined with & and = and escapes neither, so that they may have been cut anew: record nothing, ask ECPay about the trade with queryTradeInfo, and sign checkout forms with EcpayPaymentClient.checkMacValue(_:), which lets no CustomField have such a text"
+    }
+  }
+}
+
+/// What a call to ECPay throws: `queryTradeInfo`, `issueInvoice`, `voidInvoice` and `lookUpInvoice`. A program tells one
+/// error from another by its case, never by its text, which is for a person and changes. A case keeps the whole text ECPay
+/// answered with; `description` quotes it, escapes what is not printable in it and cuts it at the length README.md says, so a
+/// hostile answer can neither forge a log line nor flood a log.
 public enum EcpayError: Error, Equatable, Sendable, CustomStringConvertible {
-  /// What the program gave cannot be used; `call` is the call it was given to, nil where it was given to none (keys, a
-  /// client, a form to sign).
-  case validation(call: EcpayCall?, String)
+  /// What the program gave to the call cannot be used, and nothing was sent.
+  case validation(call: EcpayCall, String)
   /// ECPay refused what an invoice call asks: `issueInvoice` or `voidInvoice` with a `RtnCode` other than 1, or
   /// `lookUpInvoice` with one that is neither 1, an invoice, nor 2, none. After `lookUpInvoice` it does not say that there
   /// is no invoice, whatever `message` says: issue and void nothing by it, and look to what the code and the message name.
@@ -204,22 +264,11 @@ public enum EcpayError: Error, Equatable, Sendable, CustomStringConvertible {
   /// `InvoiceNo`) is what the call named it by, and `answered` the reply's own, nil where that of a look-up by
   /// `RelateNumber` has none. A look-up by number whose reply gives no number is `.unexpectedReply`.
   case replyForAnotherInvoice(call: EcpayCall, member: String, asked: String, answered: String?)
-  /// A callback with two fields of the name `name`, `CheckMacValue` too: ECPay gives each name once.
-  case callbackRepeatsField(name: String)
-  /// A callback whose `CheckMacValue` is missing, or is not the one of its fields under the payment keys of `merchantID`:
-  /// ECPay did not send it, or the keys are not that merchant's.
-  case callbackNotSigned(merchantID: String, hasCheckMacValue: Bool)
-  /// A callback whose `CheckMacValue` is right, and right for other fields too: the text of the field `name`, for `reason`,
-  /// may be another field's. `verifiedCallback` says how. `reason` holds nothing of the field's value.
-  case callbackFieldAmbiguous(name: String, reason: String)
-  /// A form to sign whose `EncryptType` is there and is neither `0` nor `1`.
-  case unsupportedEncryptType(String)
-  /// Invoice `Data` that is not what ECPay encrypts under the invoice keys: of the answer to `call`, or, where that
-  /// is nil, the text that `decryptData` was given. Its text is the same whatever is wrong and holds nothing of the
-  /// `Data`.
-  case dataUnreadable(call: EcpayCall?, EcpayUnreadableData)
-  /// The encryption library failed on a request that is right.
-  case cryptoFailure(String)
+  /// The `Data` of the answer to an invoice call is not what ECPay encrypts under the invoice keys. The text is the same
+  /// whatever is wrong and holds nothing of the `Data`.
+  case dataUnreadable(call: EcpayCall, EcpayUnreadableData)
+  /// The encryption library failed on the request of an invoice call, which is right, and nothing was sent.
+  case cryptoFailure(call: EcpayCall, String)
   case bodyReadFailed(call: EcpayCall, String)
   /// Not one byte of the request went out: the proxy of the environment cannot be used, or no connection was made.
   case notSent(call: EcpayCall, String)
@@ -232,27 +281,21 @@ public enum EcpayError: Error, Equatable, Sendable, CustomStringConvertible {
   /// before the request was given to the HTTP client; where it is true the request may have gone out.
   case cancelled(call: EcpayCall, requestHandedOver: Bool)
 
-  /// The call that threw the error, nil where the error is of none: of keys, of a client as it is made, of a form to sign, of
-  /// a callback, or of the text that `decryptData` was given. That of `.cryptoFailure` is nil too, though a call of
-  /// `EcpayInvoiceClient` may have thrown it: it says nothing of which.
-  public var call: EcpayCall? { parts.call }
+  /// The call that threw the error.
+  public var call: EcpayCall { parts.call }
 
   /// What is known of the request once a call has failed. Each case of `EcpayRequestOutcome` says what it asks for before the
   /// call is made again.
   public var requestOutcome: EcpayRequestOutcome {
     switch self {
-    case .validation, .notSent, .cancelled(_, requestHandedOver: false), .cryptoFailure,
-      .unsupportedEncryptType, .callbackRepeatsField, .callbackNotSigned, .callbackFieldAmbiguous,
-      .dataUnreadable(call: nil, _):
-      .notSent
+    case .validation, .notSent, .cancelled(_, requestHandedOver: false), .cryptoFailure: .notSent
     case .api: .refused
     case .transCode(_, let code, _):
       transCodesOfARefusal.contains(code) ? .refused : .unknown
     case .httpStatus, .httpStatusBodyReadFailed, .responseTooLarge, .notAnEnvelope,
       .unexpectedReply, .issuedWithoutNumber, .replyNotSigned, .notATradeInfoReply,
       .replyForAnotherTrade, .replyForAnotherInvoice, .bodyReadFailed, .noAnswer,
-      .cancelled(_, requestHandedOver: true),
-      .dataUnreadable(call: .some, _):
+      .cancelled(_, requestHandedOver: true), .dataUnreadable:
       .unknown
     }
   }
@@ -269,7 +312,7 @@ public enum EcpayError: Error, Equatable, Sendable, CustomStringConvertible {
 
   /// All that tells one error from another: its call, its numbers, and its texts, of which the first is the name of its
   /// case. The invoice of an `unexpectedReply` is left out, as `==` compares it by its own.
-  private var parts: (call: EcpayCall?, numbers: [Int64?], texts: [String]) {
+  private var parts: (call: EcpayCall, numbers: [Int64?], texts: [String]) {
     switch self {
     case .validation(let call, let message): (call, [], ["validation", message])
     case .api(let call, let code, let message): (call, [code], ["api", message])
@@ -292,15 +335,9 @@ public enum EcpayError: Error, Equatable, Sendable, CustomStringConvertible {
         call, [answered == nil ? 0 : 1],
         ["replyForAnotherInvoice", member, asked, answered ?? ""]
       )
-    case .callbackRepeatsField(let name): (nil, [], ["callbackRepeatsField", name])
-    case .callbackNotSigned(let merchantID, let hasCheckMacValue):
-      (nil, [hasCheckMacValue ? 1 : 0], ["callbackNotSigned", merchantID])
-    case .callbackFieldAmbiguous(let name, let reason):
-      (nil, [], ["callbackFieldAmbiguous", name, reason])
-    case .unsupportedEncryptType(let type): (nil, [], ["unsupportedEncryptType", type])
     case .dataUnreadable(let call, let data):
       (call, [], ["dataUnreadable", data.stepForServerLog.rawValue])
-    case .cryptoFailure(let reason): (nil, [], ["cryptoFailure", reason])
+    case .cryptoFailure(let call, let reason): (call, [], ["cryptoFailure", reason])
     case .bodyReadFailed(let call, let reason): (call, [], ["bodyReadFailed", reason])
     case .notSent(let call, let reason): (call, [], ["notSent", reason])
     case .noAnswer(let call, let reason): (call, [], ["noAnswer", reason])
@@ -310,14 +347,14 @@ public enum EcpayError: Error, Equatable, Sendable, CustomStringConvertible {
   }
 
   public var description: String {
-    guard requestOutcome == .unknown, let call else { return statement }
+    guard requestOutcome == .unknown else { return statement }
     return "\(statement). \(call.afterAnUnknownOutcome)"
   }
 
   private var statement: String {
     switch self {
     case .validation(let call, let message):
-      "ecpay\(call.map { " " + $0.rawValue } ?? ""): \(message)"
+      "ecpay \(call.rawValue): \(message)"
     case .api(let call, let code, let message):
       "ecpay \(call.rawValue): ECPay refused it with RtnCode \(code) and says \(bodyExcerpt(message)): look to what that names\(call == .getIssue ? ". This error does not say that there is no invoice: only the .noInvoice that lookUpInvoice returns does" : "")"
     case .httpStatus(let call, let status, let body):
@@ -345,22 +382,10 @@ public enum EcpayError: Error, Equatable, Sendable, CustomStringConvertible {
       "ecpay QueryTradeInfo: ECPay's signed reply \(answered.map { "is about MerchantTradeNo \(bodyExcerpt($0))" } ?? "names no MerchantTradeNo"), and \(bodyExcerpt(asked)) was asked about: take nothing from it"
     case .replyForAnotherInvoice(let call, let member, let asked, let answered):
       "ecpay \(call.rawValue): ECPay's reply \(answered.map { "is about the invoice of \(member) \(bodyExcerpt($0))" } ?? "names no \(member)"), and \(bodyExcerpt(asked)) was asked about: take nothing from it"
-    case .callbackRepeatsField(let name):
-      "ecpay callback: the field \(bodyExcerpt(name)) comes more than once, and ECPay gives each name once: take it as forged and record nothing"
-    case .callbackNotSigned(let merchantID, let hasCheckMacValue):
-      "ecpay callback: \(hasCheckMacValue ? "the CheckMacValue is not the one of its fields under the payment keys" : "there is no CheckMacValue"): record nothing; it is forged, or, if ECPay sent it, check that the payment HashKey and HashIV are those of merchant \(merchantID)"
-    case .callbackFieldAmbiguous(let name, let reason):
-      "ecpay callback: the CheckMacValue is right for these fields and for others, by the field \(bodyExcerpt(name)): \(reason). ECPay signs the fields joined with & and = and escapes neither, so that they may have been cut anew: record nothing, ask ECPay about the trade with queryTradeInfo, and sign checkout forms with EcpayPaymentClient.checkMacValue(_:), which lets no CustomField have such a text"
-    case .unsupportedEncryptType(let n):
-      "ecpay: the EncryptType of the form to sign is \(bodyExcerpt(n)): make it 1 for SHA-256 or 0 for MD5"
     case .dataUnreadable(let call, _):
-      if let call {
-        "ecpay \(call.rawValue): the Data of ECPay's answer cannot be read with the invoice keys: check that the invoice HashKey and HashIV are the merchant's own"
-      } else {
-        "ecpay: the Data cannot be read with the invoice keys: it has to be what ECPay encrypts for the merchant of these keys"
-      }
-    case .cryptoFailure(let reason):
-      "ecpay: the encryption library failed on a request that is right (\(reason)): tell https://github.com/at-least/swift-ecpay"
+      "ecpay \(call.rawValue): the Data of ECPay's answer cannot be read with the invoice keys: check that the invoice HashKey and HashIV are the merchant's own"
+    case .cryptoFailure(let call, let reason):
+      "ecpay \(call.rawValue): \(EncryptionFailure(reason: reason).fault)"
     case .bodyReadFailed(let call, let reason):
       "ecpay \(call.rawValue): the answer broke off: \(reason)"
     case .notSent(let call, let reason):

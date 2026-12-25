@@ -4,7 +4,7 @@ import Testing
 
 /// What becomes of an invoice after a failure, from values alone: nothing here sends a request.
 @Suite struct StageCleanUpTests {
-  private let bodyFailure = EcpayError.validation(call: nil, "what the test failed with")
+  private let bodyFailure = EcpayInputError("what the test failed with")
   private let voidFailure = EcpayError.api(
     call: .invalid, code: 5_070_999, message: "what the void failed with")
   private let first = StageInvoice(no: "AB12345678", issuedAt: "2026-12-24 07:30:00")
@@ -140,7 +140,7 @@ import Testing
 
   @Test func anIssueThatWasNeverSentGoesOnAsItIsAndNothingIsLookedUp() async throws {
     for unsent in [
-      EcpayError.validation(call: .issue, "SalesAmount"), .validation(call: nil, "HashKey"),
+      EcpayError.validation(call: .issue, "SalesAmount"), .cryptoFailure(call: .issue, "r"),
       .cancelled(call: .issue, requestHandedOver: false),
     ] {
       #expect(try await errorWithNoLookUp(after: unsent) == unsent)

@@ -54,6 +54,10 @@ struct TextComparison: Sendable, CustomTestStringConvertible {
       EcpayError.api(call: .issue, code: 0, message: $0)
         != EcpayError.api(call: .issue, code: 0, message: "1")
     },
+    TextComparison("EcpayInputError") { EcpayInputError($0) != EcpayInputError("1") },
+    TextComparison("EcpayCallbackError") {
+      EcpayCallbackError.repeatsField(name: $0) != EcpayCallbackError.repeatsField(name: "1")
+    },
     TextComparison("EcpayInvoiceNamedInReply") {
       EcpayInvoiceNamedInReply.theOneTheCallWasAbout(
         EcpayPartlyReadInvoice(invoiceNo: $0, invoiceDate: $0, standing: nil))
@@ -297,7 +301,7 @@ struct TextComparison: Sendable, CustomTestStringConvertible {
 
   @Test func anErrorIsEqualOnlyToTheSameCaseWithTheSameBytes() {
     let withText: [(String) -> EcpayError] = [
-      { .validation(call: nil, $0) }, { .api(call: .issue, code: 1, message: $0) },
+      { .validation(call: .getIssue, $0) }, { .api(call: .issue, code: 1, message: $0) },
       { .httpStatus(call: .issue, status: 500, body: $0) },
       { .httpStatusBodyReadFailed(call: .issue, status: 500, reason: $0) },
       { .transCode(call: .issue, code: 1, message: $0) },
@@ -307,10 +311,6 @@ struct TextComparison: Sendable, CustomTestStringConvertible {
       { .replyForAnotherInvoice(call: .issue, member: $0, asked: "", answered: "") },
       { .replyForAnotherInvoice(call: .issue, member: "", asked: $0, answered: "") },
       { .replyForAnotherInvoice(call: .issue, member: "", asked: "", answered: $0) },
-      { .callbackRepeatsField(name: $0) }, { .unsupportedEncryptType($0) },
-      { .callbackNotSigned(merchantID: $0, hasCheckMacValue: true) },
-      { .callbackFieldAmbiguous(name: $0, reason: "") },
-      { .callbackFieldAmbiguous(name: "", reason: $0) },
       { .unexpectedReply(call: .issue, reason: $0, invoice: nil) },
       {
         .unexpectedReply(
@@ -334,7 +334,7 @@ struct TextComparison: Sendable, CustomTestStringConvertible {
           invoice: .theOneTheCallWasAboutWithNoNumber(invoiceDate: $0, standing: nil))
       },
       { .issuedWithoutNumber(relateNumber: $0) },
-      { .cryptoFailure($0) }, { .bodyReadFailed(call: .issue, $0) },
+      { .cryptoFailure(call: .issue, $0) }, { .bodyReadFailed(call: .issue, $0) },
       { .notSent(call: .issue, $0) }, { .noAnswer(call: .issue, $0) },
       { .replyNotSigned(merchantID: $0) }, { .notATradeInfoReply(body: $0) },
     ]
@@ -375,11 +375,24 @@ struct TextComparison: Sendable, CustomTestStringConvertible {
           .cancelled(call: .issue, requestHandedOver: true),
           .cancelled(call: .invalid, requestHandedOver: true),
           .cancelled(call: .issue, requestHandedOver: false),
-          .callbackNotSigned(merchantID: composed, hasCheckMacValue: false),
-          .dataUnreadable(call: nil, EcpayUnreadableData(stepForServerLog: .padding)),
+          .cryptoFailure(call: .invalid, composed),
+          .dataUnreadable(call: .getIssue, EcpayUnreadableData(stepForServerLog: .padding)),
           .dataUnreadable(call: .issue, EcpayUnreadableData(stepForServerLog: .padding)),
-          .dataUnreadable(call: nil, EcpayUnreadableData(stepForServerLog: .json)),
+          .dataUnreadable(call: .getIssue, EcpayUnreadableData(stepForServerLog: .json)),
         ]) == [])
+  }
+
+  @Test func anErrorOfNoCallIsEqualOnlyToTheSameCaseWithTheSameBytes() {
+    #expect(wronglyCompared([EcpayInputError(composed), EcpayInputError(decomposed)]) == [])
+    #expect(
+      wronglyCompared([
+        EcpayCallbackError.repeatsField(name: composed), .repeatsField(name: decomposed),
+        .notSigned(merchantID: composed, hasCheckMacValue: true),
+        .notSigned(merchantID: decomposed, hasCheckMacValue: true),
+        .notSigned(merchantID: composed, hasCheckMacValue: false),
+        .fieldAmbiguous(name: composed, reason: ""), .fieldAmbiguous(name: decomposed, reason: ""),
+        .fieldAmbiguous(name: "", reason: composed), .fieldAmbiguous(name: "", reason: decomposed),
+      ]) == [])
   }
 
   @Test func aJSONValueIsEqualOnlyToTheSameKindWithTheSameBytes() {

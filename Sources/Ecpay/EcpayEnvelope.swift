@@ -21,7 +21,11 @@ func decodeEnvelope(
   case .string(let text): data = text
   case .some: throw .notAnEnvelope(call: call, body: body)
   }
-  return try ecpayDecryptJSON(data, of: call, keys: keys).value
+  do {
+    return try ecpayDecryptJSON(data, keys: keys).value
+  } catch {
+    throw .dataUnreadable(call: call, error)
+  }
 }
 
 /// The `TransCode`s by which ECPay refuses a request and does nothing of what it asks: 104 for a `Timestamp` more than ten

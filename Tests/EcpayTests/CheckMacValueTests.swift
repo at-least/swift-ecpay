@@ -20,7 +20,7 @@ private func asSampleMerchant(_ params: [(String, String)]) -> [(name: String, v
 /// What `verifiedCallback` throws for `fields`, nil where it verifies them.
 private func refusal(
   of fields: [(name: String, value: String)], by client: EcpayPaymentClient
-) -> EcpayError? {
+) -> EcpayCallbackError? {
   do {
     _ = try client.verifiedCallback(fields)
     return nil
@@ -29,9 +29,9 @@ private func refusal(
   }
 }
 
-private let forged = EcpayError.callbackNotSigned(
+private let forged = EcpayCallbackError.notSigned(
   merchantID: sampleMerchantID, hasCheckMacValue: true)
-private let unsigned = EcpayError.callbackNotSigned(
+private let unsigned = EcpayCallbackError.notSigned(
   merchantID: sampleMerchantID, hasCheckMacValue: false)
 
 @Suite struct CheckMacValueTests {
@@ -234,10 +234,12 @@ private let unsigned = EcpayError.callbackNotSigned(
       #expect(try client.checkMacValue(form + named(encryptType)) == want, "\(encryptType)")
     }
     for other in ["", "2", "-1", "99", "sha256", "01", "+1", " 1", "1.0", "\u{FF11}"] {
-      #expect(throws: EcpayError.unsupportedEncryptType(other)) {
+      let refused = EcpayInputError(
+        "the EncryptType of the form to sign is \"\(other)\": make it 1 for SHA-256 or 0 for MD5")
+      #expect(throws: refused) {
         try client.checkMacValue(form + named([("EncryptType", other)]))
       }
-      #expect(throws: EcpayError.unsupportedEncryptType(other)) {
+      #expect(throws: refused) {
         try client.checkMacValue(
           named([("EncryptType", other)]) + form + named([("EncryptType", "1")]))
       }
@@ -247,15 +249,13 @@ private let unsigned = EcpayError.callbackNotSigned(
   @Test func aFormOfAnotherMerchantOrOfNoneIsNotSigned() throws {
     let client = try sampleClient()
     #expect(
-      throws: EcpayError.validation(
-        call: nil,
+      throws: EcpayInputError(
         "the form to sign has no MerchantID: add the client's own, 3002607, to its fields")
     ) {
       try client.checkMacValue(named([("MerchantTradeNo", "x"), ("merchantid", "3002607")]))
     }
     for other in ["2000132", "", "3002607 "] {
-      let refused = EcpayError.validation(
-        call: nil,
+      let refused = EcpayInputError(
         "the MerchantID of the form to sign is \"\(other)\": make it the client's own, 3002607, or sign with a client of that merchant"
       )
       let form = named([("MerchantTradeNo", "x"), ("MerchantID", other)])
@@ -301,7 +301,7 @@ private let unsigned = EcpayError.callbackNotSigned(
       ("TradeDate", "2025/01/01 12:00:00"), ("SimulatePaid", "0"),
     ])
     let mac = "2AB536D86AFF8E1086744D59175040A32538C96B1C28C4135B551BD728E913B8"
-    func refusalOfFields(with extra: [(String, String)]) -> EcpayError? {
+    func refusalOfFields(with extra: [(String, String)]) -> EcpayCallbackError? {
       refusal(of: fields + named(extra), by: client)
     }
     #expect(refusalOfFields(with: [("CheckMacValue", mac)]) == nil)
@@ -386,11 +386,11 @@ private let unsigned = EcpayError.callbackNotSigned(
     #expect(refusal(of: signed, by: client) == nil)
     for name in ["MerchantTradeNo", "CheckMacValue"] {
       let second = named([(name, "another")])
-      #expect(refusal(of: second + signed, by: client) == .callbackRepeatsField(name: name))
-      #expect(refusal(of: signed + second, by: client) == .callbackRepeatsField(name: name))
+      #expect(refusal(of: second + signed, by: client) == .repeatsField(name: name))
+      #expect(refusal(of: signed + second, by: client) == .repeatsField(name: name))
       // the same value once more is refused too
       let again = signed.filter { $0.name == name }
-      #expect(refusal(of: signed + again, by: client) == .callbackRepeatsField(name: name))
+      #expect(refusal(of: signed + again, by: client) == .repeatsField(name: name))
     }
   }
 
@@ -398,7 +398,9 @@ private let unsigned = EcpayError.callbackNotSigned(
   // keys of 2000132: one value for the fields ECPay signed and for the fields cut out of them.
 
   /// What a client of 2000132 throws for `fields` with `mac` beside them, nil where it verifies them.
-  private func refusalOfStages(_ fields: [(String, String)], mac: String) throws -> EcpayError? {
+  private func refusalOfStages(_ fields: [(String, String)], mac: String) throws
+    -> EcpayCallbackError?
+  {
     refusal(
       of: named(fields + [("CheckMacValue", mac)]), by: try paymentClient("http://127.0.0.1:1"))
   }
@@ -423,12 +425,12 @@ private let unsigned = EcpayError.callbackNotSigned(
     ]
     #expect(
       try refusalOfStages(cut, mac: mac)
-        == .callbackFieldAmbiguous(
+        == .fieldAmbiguous(
           name: "N", reason: "its value has &CustomField2= in it, as the start of another field"))
     // the callback that ECPay did sign is refused as well: nothing in it tells the two apart
     #expect(
       try refusalOfStages(signed, mac: mac)
-        == .callbackFieldAmbiguous(
+        == .fieldAmbiguous(
           name: "CustomField1",
           reason: "its value has &MerchantID= in it, as the start of another field"))
   }
@@ -443,7 +445,7 @@ private let unsigned = EcpayError.callbackNotSigned(
     for hidden in ["ok&SimulatePaid=1", "ok&simulatepaid=1", "OK&SIMULATEPAID=1"] {
       #expect(
         try refusalOfStages(trade + [("RtnMsg", hidden)], mac: mac)
-          == .callbackFieldAmbiguous(
+          == .fieldAmbiguous(
             name: "RtnMsg",
             reason: "its value has &SimulatePaid= in it, as the start of another field"),
         "\(hidden)")
@@ -459,7 +461,7 @@ private let unsigned = EcpayError.callbackNotSigned(
     for name in ["simulatepaid", "SIMULATEPAID", "Simulatepaid"] {
       #expect(
         try refusalOfStages(trade + [(name, "1")], mac: mac)
-          == .callbackFieldAmbiguous(name: name, reason: "ECPay writes that name SimulatePaid"))
+          == .fieldAmbiguous(name: name, reason: "ECPay writes that name SimulatePaid"))
     }
   }
 
@@ -473,7 +475,7 @@ private let unsigned = EcpayError.callbackNotSigned(
     for (name, fields) in cuts {
       #expect(
         try refusalOfStages(start + fields, mac: mac)
-          == .callbackFieldAmbiguous(
+          == .fieldAmbiguous(
             name: name, reason: "its name has an & or an = in it, which no name of ECPay's has"))
     }
   }
@@ -505,7 +507,7 @@ private let unsigned = EcpayError.callbackNotSigned(
       let hidden = start + [("z", "&ReturnURL=https://a.example/&\(amount)=300&TradeDesc=d")]
       #expect(
         try refusalOfStages(hidden, mac: macOfThatForm)
-          == .callbackFieldAmbiguous(
+          == .fieldAmbiguous(
             name: "z",
             reason: "its value has &TotalAmount= in it, as the start of another field"),
         "\(amount)")
@@ -513,7 +515,7 @@ private let unsigned = EcpayError.callbackNotSigned(
       let form = [(amount, "300")] + formWithAHostileRemark.filter { $0.0 != "TotalAmount" }
       #expect(
         try refusalOfStages(form, mac: macOfThatForm)
-          == .callbackFieldAmbiguous(
+          == .fieldAmbiguous(
             name: amount,
             reason: "a checkout form has a field of that name, and no callback of ECPay's has"),
         "\(amount)")
@@ -533,7 +535,7 @@ private let unsigned = EcpayError.callbackNotSigned(
     #expect(
       try refusalOfStages(
         trade + [("SimulatePaid", "1&staed=0"), ("stage", "0"), ("stast", "0")], mac: mac)
-        == .callbackFieldAmbiguous(
+        == .fieldAmbiguous(
           name: "SimulatePaid",
           reason: "its value has an & in it, which no SimulatePaid of ECPay's has"))
   }
@@ -607,7 +609,7 @@ private let unsigned = EcpayError.callbackNotSigned(
   ]
 
   /// What a client of 2000132 throws for `fields` once they are signed with its keys, nil where it verifies them.
-  private func refusalOnceSigned(_ fields: [(String, String)]) throws -> EcpayError? {
+  private func refusalOnceSigned(_ fields: [(String, String)]) throws -> EcpayCallbackError? {
     let mac = checkMacValueFor(
       params: named(fields), hashKey: stagePaymentKey, hashIV: stagePaymentIV)
     return try refusalOfStages(fields, mac: mac)
@@ -618,14 +620,14 @@ private let unsigned = EcpayError.callbackNotSigned(
       for hidden in [name, name.lowercased(), name.uppercased()] {
         #expect(
           try refusalOnceSigned([("ItemName", "x&\(hidden)=1")])
-            == .callbackFieldAmbiguous(
+            == .fieldAmbiguous(
               name: "ItemName",
               reason: "its value has &\(name)= in it, as the start of another field"), "\(hidden)")
       }
       for other in [name.lowercased(), name.uppercased()] {
         #expect(
           try refusalOnceSigned([(other, "1")])
-            == .callbackFieldAmbiguous(name: other, reason: "ECPay writes that name \(name)"))
+            == .fieldAmbiguous(name: other, reason: "ECPay writes that name \(name)"))
       }
     }
   }
@@ -638,7 +640,7 @@ private let unsigned = EcpayError.callbackNotSigned(
         try refusalOnceSigned([(name, "1&staed=0")])
           == (freeText.contains(name)
             ? nil
-            : .callbackFieldAmbiguous(
+            : .fieldAmbiguous(
               name: name, reason: "its value has an & in it, which no \(name) of ECPay's has")),
         "\(name)")
     }
@@ -718,8 +720,7 @@ private let unsigned = EcpayError.callbackNotSigned(
     let client = try paymentClient("http://127.0.0.1:1")
     for value in ["a & b", "&", "x&TradeAmt=1", "x&CustomField1a=y", "x&amp;y", "%26&"] {
       #expect(
-        throws: EcpayError.validation(
-          call: nil,
+        throws: EcpayInputError(
           "the \(name) of the form to sign has an & in it, so that ECPay's answer about the trade could not be read afterwards: ECPay writes the & there as it is, where it cannot be told from the one between two fields. Take the & out of the \(name)"
         ), "\(value)"
       ) { try client.checkMacValue(named(formToSign + [(name, value)])) }
@@ -730,8 +731,7 @@ private let unsigned = EcpayError.callbackNotSigned(
       ("%3c", "%3c", "<"), ("%u003cb", "%u003c", "<"), ("%41%3C%26", "%3C", "<"),
     ] {
       #expect(
-        throws: EcpayError.validation(
-          call: nil,
+        throws: EcpayInputError(
           "the \(name) of the form to sign has \(escape) in it, which ECPay decodes to \(character): ECPay may make no trade of such a form, or its answer about the trade could not be read afterwards. Take the \(escape) out of the \(name)"
         ), "\(value)"
       ) { try client.checkMacValue(named(formToSign + [(name, value)])) }
@@ -742,8 +742,7 @@ private let unsigned = EcpayError.callbackNotSigned(
     let client = try paymentClient("http://127.0.0.1:1")
     for value in ["x&y", "x%26y", "x=y", "x+y", "x%", "x-y", "x y", "測", "\u{E9}", "\u{FF11}"] {
       #expect(
-        throws: EcpayError.validation(
-          call: nil,
+        throws: EcpayInputError(
           "the StoreID of the form to sign is \"\(value)\", and ECPay makes no trade of a form whose StoreID has any other character than A to Z, a to z, 0 to 9 and /: write it with letters and digits"
         ), "\(value)"
       ) { try client.checkMacValue(named(formToSign + [("StoreID", value)])) }

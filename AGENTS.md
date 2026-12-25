@@ -41,8 +41,10 @@ form body's order.
 
 ## Errors
 
-- A program tells `EcpayError`s apart by their case, never by their text. `everyErrorHasItsExactText` is there
-  to show a change of a text, and no program is asked before one is made.
+- A function throws one type of error, and `eachFunctionThrowsTheOneTypeOfItsErrors` holds which. A program tells one
+  `EcpayError` or `EcpayCallbackError` from another by its case, never by its text; an `EcpayInputError` has a text alone, as
+  nobody who gets one has anything to do but read it. `everyErrorHasItsExactText` is there to show a change of a text, and no
+  program is asked before one is made.
 - A text names ECPay's call, what was found, what was wanted and the fix, and, where ECPay may have done what was
   asked, how to find out before it is sent again. What ECPay or anybody else wrote stands in it as
   `bodyExcerpt` writes it, and by nothing else.

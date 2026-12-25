@@ -16,7 +16,7 @@ public struct EcpayInvoiceClient: Sendable, CustomStringConvertible, CustomDebug
   public init(
     merchantID: String, platformID: String? = nil, keys: EcpayInvoiceKeys, urls: EcpayURLs,
     environment: [String: String]
-  ) throws(EcpayError) {
+  ) throws(EcpayInputError) {
     try checkMerchant(merchantID, platformID: platformID)
     try ensureEcpayHTTPS(urls.invoice)
     self.merchantID = merchantID
@@ -98,9 +98,14 @@ public struct EcpayInvoiceClient: Sendable, CustomStringConvertible, CustomDebug
   private func callInvoiceAPI(
     _ call: EcpayCall, payload: JSONValue, now: Date
   ) async throws(EcpayError) -> JSONValue {
-    let url = try ensureEcpayHTTPS(joinEcpayURL(urls.invoice, action: call.rawValue))
-    let encryptedData = try ecpayEncryptJSONText(
-      String(decoding: payload.bytes(), as: UTF8.self), keys: keys)
+    let url = try urlOfAction(call.rawValue, under: urls.invoice, for: call)
+    let encryptedData: String
+    do {
+      encryptedData = try ecpayEncryptJSONText(
+        String(decoding: payload.bytes(), as: UTF8.self), keys: keys)
+    } catch {
+      throw .cryptoFailure(call: call, error.reason)
+    }
     let envelope = JSONValue.object([
       // ECPay's documents have a merchant that calls for itself leave it empty
       .init("PlatformID", .string(platformID ?? "")),
