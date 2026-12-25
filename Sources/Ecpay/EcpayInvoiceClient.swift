@@ -119,7 +119,7 @@ public struct EcpayInvoiceClient: Sendable, CustomStringConvertible, CustomDebug
         contentType: "application/json; charset=utf-8", to: url)
     } catch {
       if case .httpStatus(_, _, let body) = error,
-        let refusal = refusalBeforeReading(body, of: call)
+        let refusal = refusalByTransCode(body, of: call)
       {
         throw refusal
       }

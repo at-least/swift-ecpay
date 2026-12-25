@@ -429,7 +429,7 @@ import Testing
     }
   }
 
-  @Test func aTransCodeIsARefusalWithStatus200OnlyWhereECPayIsKnownToHaveReadNothing() async throws
+  @Test func aTransCodeIsARefusalWithStatus200OnlyWhereECPayIsKnownToHaveDoneNothing() async throws
   {
     let outcomes: [(code: Int64, outcome: EcpayRequestOutcome)] = [
       (104, .refused), (110, .refused), (-1, .unknown), (0, .unknown), (2, .unknown),
@@ -447,7 +447,7 @@ import Testing
     }
   }
 
-  @Test func anAnswerWithAStatusOtherThan2xxIsARefusalOnlyWithATransCodeOfARequestECPayDidNotRead()
+  @Test func anAnswerWithAStatusOtherThan2xxIsARefusalOnlyWithATransCodeThatIsKnownToBeOne()
     async throws
   {
     let calls: [EcpayCall] = [.issue, .invalid, .getIssue]

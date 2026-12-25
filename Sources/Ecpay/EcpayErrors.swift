@@ -34,8 +34,7 @@ public enum EcpayRequestOutcome: Equatable, Sendable {
   /// whatever ECPay's message: only an answer with `RtnCode` 2 does, and that is returned.
   case refused
   /// ECPay may have done what the request asks: no answer came, or one that cannot be read whole or is about something else,
-  /// or one with status 500 or another that is not 2xx, or one with a `TransCode` that is not known to say that ECPay read
-  /// nothing. After `issueInvoice` and `voidInvoice` the invoice may be issued or voided: look it up before you send the
+  /// or one with status 500 or another that is not 2xx, or one with a `TransCode` that is not known to be a refusal. After `issueInvoice` and `voidInvoice` the invoice may be issued or voided: look it up before you send the
   /// same again. `queryTradeInfo` and `lookUpInvoice` change nothing at ECPay, and can be made again. A look-up that failed
   /// does not say that there is no invoice: issue and void nothing by what it leaves unsaid.
   case unknown
@@ -134,9 +133,12 @@ public enum EcpayError: Error, Equatable, Sendable, CustomStringConvertible {
   case httpStatus(call: EcpayCall, status: Int, body: String)
   case httpStatusBodyReadFailed(call: EcpayCall, status: Int, reason: String)
   case responseTooLarge(call: EcpayCall, declaredLength: Int64?)
-  /// ECPay answered an invoice request with a `TransCode` other than 1. With 104, a `Timestamp` more than ten minutes off,
-  /// and 110, `Data` it cannot decrypt, it refused the request before it read it, whatever HTTP status it said that with.
-  /// Of any other `code` that is not known, and `requestOutcome` is `.unknown`.
+  /// ECPay answered an invoice request with a `TransCode` other than 1. With 104 and 110 it refused the request and did
+  /// nothing, whatever HTTP status it said that with: 104 is a `Timestamp` more than ten minutes off, and 110 is `Data`
+  /// that ECPay does not take. Of 110, `message` tells which of two it is: where it names a member of the `Data`, as in
+  /// "The parameter [Data] decrypt fail. InvoiceDate 格式錯誤", ECPay read the `Data` and does not take what that member
+  /// has; where it names none, ECPay could not decrypt the `Data`, and the keys are not those of the `MerchantID`. Of any
+  /// other `code` it is not known whether ECPay did what was asked, and `requestOutcome` is `.unknown`.
   case transCode(call: EcpayCall, code: Int64, message: String)
   case notAnEnvelope(call: EcpayCall, body: String)
   /// The `Data` of an invoice reply is not what ECPay's document says: `reason` names the member, and not its
@@ -201,7 +203,7 @@ public enum EcpayError: Error, Equatable, Sendable, CustomStringConvertible {
       .notSent
     case .api: .refused
     case .transCode(_, let code, _):
-      transCodesOfARequestNotRead.contains(code) ? .refused : .unknown
+      transCodesOfARefusal.contains(code) ? .refused : .unknown
     case .httpStatus, .httpStatusBodyReadFailed, .responseTooLarge, .notAnEnvelope,
       .unexpectedReply, .issuedWithoutNumber, .replyNotSigned, .replyForAnotherTrade,
       .replyForAnotherInvoice, .bodyReadFailed, .noAnswer, .cancelled(_, requestHandedOver: true),
@@ -280,10 +282,10 @@ public enum EcpayError: Error, Equatable, Sendable, CustomStringConvertible {
     case .responseTooLarge(let call, let declared):
       "ecpay \(call.rawValue): the answer is \(overTheLimit(declared)), and no answer of ECPay's is: look to what answers at the base URL and to the proxy"
     case .transCode(let call, let code, let message)
-    where !transCodesOfARequestNotRead.contains(code):
+    where !transCodesOfARefusal.contains(code):
       "ecpay \(call.rawValue): ECPay answered with TransCode \(code), where 1 was wanted, and says \(bodyExcerpt(message)): look to what that names"
     case .transCode(let call, let code, let message):
-      "ecpay \(call.rawValue): ECPay refused the request before it read its Data, with TransCode \(code), and says \(bodyExcerpt(message)): check the invoice HashKey and HashIV, the MerchantID and this machine's clock"
+      "ecpay \(call.rawValue): ECPay refused the request with TransCode \(code) and says \(bodyExcerpt(message)): \(code == 104 ? "its Timestamp is more than ten minutes off, so set this machine's clock right and give the call the present time as now" : "where that names a member of the Data beside Data itself, as InvoiceDate, mend what the call was given for it; where it names none, ECPay could not decrypt the Data, so check that the invoice HashKey and HashIV are those of the MerchantID")"
     case .notAnEnvelope(let call, let body):
       "ecpay \(call.rawValue): the answer is no envelope of ECPay's, which is a JSON object with a TransCode, but \(bodyExcerpt(body)): look to what answers at the base URL and to the proxy"
     case .unexpectedReply(let call, let reason, let invoice):

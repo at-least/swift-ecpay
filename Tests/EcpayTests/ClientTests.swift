@@ -326,12 +326,15 @@ import Testing
     ),
     (
       .transCode(call: .invalid, code: 104, message: "m"),
-      #"ecpay Invalid: ECPay refused the request before it read its Data, with TransCode 104, and says "m": check the invoice HashKey and HashIV, the MerchantID and this machine's clock"#,
+      #"ecpay Invalid: ECPay refused the request with TransCode 104 and says "m": its Timestamp is more than ten minutes off, so set this machine's clock right and give the call the present time as now"#,
       .refused
     ),
     (
-      .transCode(call: .issue, code: 110, message: "m"),
-      #"ecpay Issue: ECPay refused the request before it read its Data, with TransCode 110, and says "m": check the invoice HashKey and HashIV, the MerchantID and this machine's clock"#,
+      // stage's own message, of 2026-12-25, for the InvoiceDate 20261225
+      .transCode(
+        call: .getIssue, code: 110,
+        message: "The parameter [Data] decrypt fail. InvoiceDate 格式錯誤"),
+      #"ecpay GetIssue: ECPay refused the request with TransCode 110 and says "The parameter [Data] decrypt fail. InvoiceDate 格式錯誤": where that names a member of the Data beside Data itself, as InvoiceDate, mend what the call was given for it; where it names none, ECPay could not decrypt the Data, so check that the invoice HashKey and HashIV are those of the MerchantID"#,
       .refused
     ),
     (

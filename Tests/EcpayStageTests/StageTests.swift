@@ -294,7 +294,29 @@ private let relateNumberUsed: Int64 = 5_070_357
         == #"{"RtnCode":2,"RtnMsg":"查無發票資料，請重新確認"}"#)
   }
 
-  @Test func stageRefusesDataEncryptedWithOtherKeysBeforeItReadsIt() async throws {
+  @Test func stageRefusesAnInvoiceDateWithNoSeparatorsWithTransCode110AndNamesTheMember()
+    async throws
+  {
+    let client = try stageInvoiceClient.get()
+    do {
+      let answer = try await client.lookUpInvoice(
+        .invoice(no: "ZZ00000000", date: "20261225"), now: Date())
+      Issue.record("stage took the InvoiceDate 20261225: \(answer.rtnCode) \(answer.rtnMsg)")
+    } catch {
+      switch error {
+      case .notSent(_, let reason), .noAnswer(_, let reason):
+        throw StageUnreachable(reason: reason)
+      case .transCode(.getIssue, let code, let message):
+        #expect(code == 110)
+        // the text of `.transCode` says that ECPay names the member it does not take
+        #expect(message.contains("InvoiceDate"), "\(message)")
+      default:
+        throw error
+      }
+    }
+  }
+
+  @Test func stageRefusesDataEncryptedWithOtherKeysWithTransCode110AndNamesNoMember() async throws {
     let client = try stageInvoiceClientWithOtherKeys.get()
     do {
       let answer = try await client.lookUpInvoice(.relateNumber(uniqueNumber("SK")), now: Date())
@@ -306,13 +328,14 @@ private let relateNumberUsed: Int64 = 5_070_357
       case .transCode(.getIssue, let code, let message):
         #expect(code == 110)
         #expect(message.contains("decrypt"), "\(message)")
+        #expect(!message.contains("RelateNumber"), "\(message)")
       default:
         throw error
       }
     }
   }
 
-  @Test func stageRefusesATimestampOf2020WithTransCode104BeforeItReadsTheData() async throws {
+  @Test func stageRefusesATimestampOf2020WithTransCode104() async throws {
     let client = try stageInvoiceClient.get()
     let longPast = Date(timeIntervalSince1970: 1_600_000_000)
     do {

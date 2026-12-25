@@ -153,7 +153,7 @@ import Testing
     #expect(end.error is StageUnreachable)
   }
 
-  @Test func aRefusalBeforeTheDataIsReadGoesOnAsItIsAndNothingIsLookedUp() async throws {
+  @Test func aRefusalByTransCodeGoesOnAsItIsAndNothingIsLookedUp() async throws {
     for code in [104, 110] as [Int64] {
       let refused = EcpayError.transCode(call: .issue, code: code, message: "m")
       #expect(try await errorWithNoLookUp(after: refused) == refused)

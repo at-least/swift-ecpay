@@ -24,16 +24,18 @@ func decodeEnvelope(
   return try ecpayDecryptJSON(data, of: call, keys: keys).value
 }
 
-/// The `TransCode`s by which ECPay refuses a request before it reads it: 104 for a `Timestamp` more than ten minutes off,
-/// 110 for `Data` it cannot decrypt. No other `TransCode` is known to say that nothing was read.
-let transCodesOfARequestNotRead: Set<Int64> = [104, 110]
+/// The `TransCode`s by which ECPay refuses a request and does nothing of what it asks: 104 for a `Timestamp` more than ten
+/// minutes off, and 110 for `Data` it does not take. That is `Data` it cannot decrypt, and also `Data` it decrypted with a
+/// member it cannot read, which its message then names: stage answered an `InvoiceDate` of `20261225` with "The parameter
+/// [Data] decrypt fail. InvoiceDate 格式錯誤" on 2026-12-25. No other `TransCode` is known to say that nothing was done.
+let transCodesOfARefusal: Set<Int64> = [104, 110]
 
-/// ECPay's refusal of a request to `call` that it did not read, where `body`, that of an answer with a status other than
-/// 2xx, says so; nil where it does not, and ECPay may have done what the request asks. Stage sends it so, with status 500
-/// and the envelope as the body.
-func refusalBeforeReading(_ body: String, of call: EcpayCall) -> EcpayError? {
+/// ECPay's refusal of a request to `call` by one of `transCodesOfARefusal`, where `body`, that of an answer with a status
+/// other than 2xx, says so; nil where it does not, and ECPay may have done what the request asks. Stage sends it so, with
+/// status 500 and the envelope as the body.
+func refusalByTransCode(_ body: String, of call: EcpayCall) -> EcpayError? {
   guard let envelope = parseEnvelope(body),
-    transCodesOfARequestNotRead.contains(envelope.transCode)
+    transCodesOfARefusal.contains(envelope.transCode)
   else { return nil }
   return .transCode(call: call, code: envelope.transCode, message: envelope.transMsg)
 }
