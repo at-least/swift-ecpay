@@ -250,6 +250,24 @@ import Testing
         "replyForAnotherTrade",
         { EcpayError.replyForAnotherTrade(asked: "a", answered: $0).description }
       ),
+      (
+        "invoiceNo",
+        {
+          EcpayError.unexpectedReply(
+            call: .getIssue, reason: "r",
+            invoice: .theOneTheCallWasAbout(invoiceNo: $0, invoiceDate: "d", standing: .stands)
+          ).description
+        }
+      ),
+      (
+        "invoiceDate",
+        {
+          EcpayError.unexpectedReply(
+            call: .getIssue, reason: "r",
+            invoice: .theOneTheCallWasAbout(invoiceNo: "n", invoiceDate: $0, standing: .stands)
+          ).description
+        }
+      ),
       ("callbackRepeatsField", { EcpayError.callbackRepeatsField(name: $0).description }),
       (
         "callbackFieldAmbiguous",
@@ -334,8 +352,49 @@ import Testing
     (
       .unexpectedReply(
         call: .issue, reason: "InvoiceDate is a number",
-        invoice: .theOneTheCallWasAbout(invoiceNo: "AB12345678\n")),
+        invoice: .theOneTheCallWasAbout(
+          invoiceNo: "AB12345678\n", invoiceDate: nil, standing: nil)),
       #"ecpay Issue: in the Data of ECPay's answer, which names invoice "AB12345678\n", the one the call was about, InvoiceDate is a number: ECPay's document says otherwise, so tell https://github.com/at-least/swift-ecpay. ECPay may have issued the invoice: look it up with lookUpInvoice(.relateNumber(_:)) before you send again"#,
+      .unknown
+    ),
+    (
+      .unexpectedReply(
+        call: .getIssue, reason: "Items is a string",
+        invoice: .theOneTheCallWasAbout(
+          invoiceNo: "AB12345678", invoiceDate: "2024-01-02\n", standing: .stands)),
+      #"ecpay GetIssue: in the Data of ECPay's answer, which names invoice "AB12345678" of "2024-01-02\n", the one the call was about, and says that it stands, Items is a string: ECPay's document says otherwise, so tell https://github.com/at-least/swift-ecpay. The call changes nothing at ECPay, and may be made again"#,
+      .unknown
+    ),
+    (
+      .unexpectedReply(
+        call: .getIssue, reason: "Items is a string",
+        invoice: .theOneTheCallWasAbout(
+          invoiceNo: "AB12345678", invoiceDate: "2024-01-02\n", standing: .voided)),
+      #"ecpay GetIssue: in the Data of ECPay's answer, which names invoice "AB12345678" of "2024-01-02\n", the one the call was about, and says that it was voided (作廢), Items is a string: ECPay's document says otherwise, so tell https://github.com/at-least/swift-ecpay. The call changes nothing at ECPay, and may be made again"#,
+      .unknown
+    ),
+    (
+      .unexpectedReply(
+        call: .getIssue, reason: "Items is a string",
+        invoice: .theOneTheCallWasAbout(
+          invoiceNo: "AB12345678", invoiceDate: nil, standing: .cancelled)),
+      #"ecpay GetIssue: in the Data of ECPay's answer, which names invoice "AB12345678", the one the call was about, and says that it was cancelled (註銷), Items is a string: ECPay's document says otherwise, so tell https://github.com/at-least/swift-ecpay. The call changes nothing at ECPay, and may be made again"#,
+      .unknown
+    ),
+    (
+      .unexpectedReply(
+        call: .getIssue, reason: "Items is a string",
+        invoice: .theOneTheCallWasAbout(
+          invoiceNo: "AB12345678", invoiceDate: nil, standing: .cancelledAndVoided)),
+      #"ecpay GetIssue: in the Data of ECPay's answer, which names invoice "AB12345678", the one the call was about, and says that it was cancelled (註銷) and voided (作廢), Items is a string: ECPay's document says otherwise, so tell https://github.com/at-least/swift-ecpay. The call changes nothing at ECPay, and may be made again"#,
+      .unknown
+    ),
+    (
+      .unexpectedReply(
+        call: .getIssue, reason: "Items is a string",
+        invoice: .theOneTheCallWasAbout(
+          invoiceNo: "AB12345678", invoiceDate: "2024-01-02\n", standing: nil)),
+      #"ecpay GetIssue: in the Data of ECPay's answer, which names invoice "AB12345678" of "2024-01-02\n", the one the call was about, Items is a string: ECPay's document says otherwise, so tell https://github.com/at-least/swift-ecpay. The call changes nothing at ECPay, and may be made again"#,
       .unknown
     ),
     (

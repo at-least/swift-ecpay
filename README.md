@@ -298,13 +298,17 @@ Every failure is an `EcpayError`. A program tells one from another by its case, 
   invoice: look it up with `lookUpInvoice` before you send again. `queryTradeInfo` and `lookUpInvoice` change nothing at
   ECPay, and can be made again.
 
-`EcpayError.unexpectedReply` is an answer that cannot be read whole. Where it names an invoice, the error has the number,
-and says by a value whether that invoice is the one the call was about:
+`EcpayError.unexpectedReply` is an answer that cannot be read whole, or one with an invoice that does not say whether it
+stands. Where it names an invoice, the error has the number, and says by a value whether that invoice is the one the call
+was about:
 
 - `.theOneTheCallWasAbout`: ECPay said that the call was done, and what could not be read is another part of its answer.
   After `issueInvoice` the number is the one ECPay says it issued. After `lookUpInvoice` it is the invoice that was asked
-  about, which may be voided or cancelled, and the error does not say so. Before a program relies on it, it looks the
-  invoice up again, and where that fails the same way, somebody looks in ECPay's merchant console.
+  about, which may be voided or cancelled. Beside the number it has what else the answer gave, each nil where it did not:
+  `invoiceDate`, whose first ten characters are the date that `voidInvoice` and a look-up by number take, and, after
+  `lookUpInvoice`, `standing`, the same value as in a look-up that is read whole. Where `standing` is nil after a look-up,
+  a program does not rely on the invoice: it looks it up again, and where that fails the same way, somebody looks in
+  ECPay's merchant console.
 - `.notKnownToBeTheOneTheCallWasAbout`: ECPay's code could not be read, or says that there is no invoice, or what the
   look-up named the invoice by could not be read. Take no number from it. After `issueInvoice` or `voidInvoice`, look the
   invoice up; a look-up may be made again, and where it fails the same way, look in ECPay's merchant console.

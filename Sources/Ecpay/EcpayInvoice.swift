@@ -689,34 +689,35 @@ private func wireFloatValue(
   }
 }
 
+/// The text of the member `name` of `value`, nil where it is missing, empty or no string.
+private func textThatIsThere(_ name: String, in value: JSONValue) -> String? {
+  guard case .string(let text)? = value.member(name), !text.isEmpty else { return nil }
+  return text
+}
+
 /// The members of one object in the decrypted `Data` that ECPay answered `call` with, each read as the kind ECPay's
 /// document says. An error names the member and the kind it has, and never the value, which may be a buyer's.
 private struct ReplyMembers {
   let call: EcpayCall
   let object: JSONValue
-  /// The number of the invoice that the answer names, nil where it names none.
-  let invoiceNo: String?
-  /// Whether the answer is known to be about the invoice of the call. The decoder of `Issue` sets it once it has read the
-  /// `RtnCode` as 1, and that of `GetIssue` once it has also read that what the call named the invoice by is the same.
-  var isAboutTheInvoiceOfTheCall: Bool
+  /// The invoice that the answer names, nil where it names none, as every error of a member carries it, by what has been
+  /// read when the error is thrown: so an answer that cannot be read whole does not lose an invoice that stands.
+  private(set) var namedInvoice: EcpayInvoiceNamedInReply?
   /// What stands before a member's name in an error: nothing, or the item it is a member of.
   let owner: String
 
   init(_ value: JSONValue, of call: EcpayCall) throws(EcpayError) {
-    let name = call == .getIssue ? "IIS_Number" : "InvoiceNo"
-    var invoiceNo: String?
-    if case .string(let number)? = value.member(name), !number.isEmpty { invoiceNo = number }
+    let invoiceNo = textThatIsThere(call == .getIssue ? "IIS_Number" : "InvoiceNo", in: value)
     try self.init(
-      value, of: call, invoiceNo: invoiceNo, isAboutTheInvoiceOfTheCall: false, owner: "")
+      value, of: call,
+      namedInvoice: invoiceNo.map { .notKnownToBeTheOneTheCallWasAbout(invoiceNo: $0) }, owner: "")
   }
 
   private init(
-    _ value: JSONValue, of call: EcpayCall, invoiceNo: String?, isAboutTheInvoiceOfTheCall: Bool,
-    owner: String
+    _ value: JSONValue, of call: EcpayCall, namedInvoice: EcpayInvoiceNamedInReply?, owner: String
   ) throws(EcpayError) {
     self.call = call
-    self.invoiceNo = invoiceNo
-    self.isAboutTheInvoiceOfTheCall = isAboutTheInvoiceOfTheCall
+    self.namedInvoice = namedInvoice
     self.owner = owner
     object = value
     guard case .object = value else {
@@ -724,13 +725,19 @@ private struct ReplyMembers {
     }
   }
 
-  /// The invoice as every error of a member carries it, by what has been read when the error is thrown, so that an answer
-  /// that cannot be read whole does not lose the number of an invoice that stands.
-  private var namedInvoice: EcpayInvoiceNamedInReply? {
-    guard let invoiceNo else { return nil }
-    return isAboutTheInvoiceOfTheCall
-      ? .theOneTheCallWasAbout(invoiceNo: invoiceNo)
-      : .notKnownToBeTheOneTheCallWasAbout(invoiceNo: invoiceNo)
+  /// Has each error from here on say that the invoice is the one the call was about, with the date and the standing that the
+  /// answer gives of it. The decoder of `Issue` calls it once it has read the `RtnCode` as 1, and that of `GetIssue` once it
+  /// has also read that what the call named the invoice by is the same: before each member that may be of another kind, so
+  /// that the error has the two wherever they stand in the answer.
+  mutating func takeTheInvoiceForTheOneOfTheCall() {
+    guard case .notKnownToBeTheOneTheCallWasAbout(let invoiceNo)? = namedInvoice else { return }
+    namedInvoice = .theOneTheCallWasAbout(
+      invoiceNo: invoiceNo,
+      invoiceDate: textThatIsThere(
+        call == .getIssue ? "IIS_Create_Date" : "InvoiceDate", in: object),
+      standing: call == .getIssue
+        ? EcpayInvoiceStanding(
+          issueStatus: loose("IIS_Issue_Status"), invalidStatus: loose("IIS_Invalid_Status")) : nil)
   }
 
   /// ECPay's `RtnCode`, which every answer has: 1 for done, and any other for refused.
@@ -816,8 +823,7 @@ private struct ReplyMembers {
 
   private func item(_ value: JSONValue, position: Int) throws(EcpayError) -> EcpayInvoiceItem {
     let members = try ReplyMembers(
-      value, of: call, invoiceNo: invoiceNo,
-      isAboutTheInvoiceOfTheCall: isAboutTheInvoiceOfTheCall, owner: "item \(position) of Items")
+      value, of: call, namedInvoice: namedInvoice, owner: "item \(position) of Items")
     return EcpayInvoiceItem(
       itemSeq: try members.int64("ItemSeq"),
       itemName: try members.string("ItemName"),
@@ -862,7 +868,7 @@ func decodeIssueInvoiceOutput(
   guard rtnCode == 1 else {
     throw .api(call: .issue, code: rtnCode, message: members.rtnMsg())
   }
-  members.isAboutTheInvoiceOfTheCall = true
+  members.takeTheInvoiceForTheOneOfTheCall()
   let invoiceNo = try members.string("InvoiceNo")
   guard !invoiceNo.isEmpty else { throw .issuedWithoutNumber(relateNumber: relateNumber) }
   return EcpayIssueInvoiceOutput(
@@ -924,7 +930,7 @@ func decodeLookUpInvoiceOutput(
         to: .getIssue, isAbout: asked, member: "InvoiceNo",
         answered: try members.string("IIS_Number"))
     }
-    members.isAboutTheInvoiceOfTheCall = true
+    members.takeTheInvoiceForTheOneOfTheCall()
     try members.requireOneOrZero("IIS_Issue_Status")
     try members.requireOneOrZero("IIS_Invalid_Status")
   }

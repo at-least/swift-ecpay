@@ -52,8 +52,12 @@ struct TextComparison: Sendable, CustomTestStringConvertible {
         != EcpayError.api(call: .issue, code: 0, message: "1")
     },
     TextComparison("EcpayInvoiceNamedInReply") {
-      EcpayInvoiceNamedInReply.theOneTheCallWasAbout(invoiceNo: $0)
-        != EcpayInvoiceNamedInReply.theOneTheCallWasAbout(invoiceNo: "1")
+      EcpayInvoiceNamedInReply.theOneTheCallWasAbout(invoiceNo: $0, invoiceDate: $0, standing: nil)
+        != .theOneTheCallWasAbout(invoiceNo: "1", invoiceDate: "1", standing: nil)
+    },
+    TextComparison("EcpayInvoiceNamedInReply.invoiceDate") {
+      EcpayInvoiceNamedInReply.theOneTheCallWasAbout(invoiceNo: "", invoiceDate: $0, standing: nil)
+        != .theOneTheCallWasAbout(invoiceNo: "", invoiceDate: "1", standing: nil)
     },
     TextComparison("EcpayIssueInvoiceInput") { text in
       blankIssueInput { $0.customerName = text } != blankIssueInput { $0.customerName = "1" }
@@ -209,8 +213,17 @@ struct TextComparison: Sendable, CustomTestStringConvertible {
   @Test func anInvoiceNamedInAReplyIsEqualOnlyToTheSameCaseWithTheSameBytes() {
     #expect(
       wronglyCompared([
-        EcpayInvoiceNamedInReply.theOneTheCallWasAbout(invoiceNo: composed),
-        .theOneTheCallWasAbout(invoiceNo: decomposed),
+        EcpayInvoiceNamedInReply.theOneTheCallWasAbout(
+          invoiceNo: composed, invoiceDate: composed, standing: .stands),
+        .theOneTheCallWasAbout(invoiceNo: decomposed, invoiceDate: composed, standing: .stands),
+        .theOneTheCallWasAbout(invoiceNo: composed, invoiceDate: decomposed, standing: .stands),
+        .theOneTheCallWasAbout(invoiceNo: composed, invoiceDate: "", standing: .stands),
+        .theOneTheCallWasAbout(invoiceNo: composed, invoiceDate: nil, standing: .stands),
+        .theOneTheCallWasAbout(invoiceNo: composed, invoiceDate: composed, standing: .voided),
+        .theOneTheCallWasAbout(invoiceNo: composed, invoiceDate: composed, standing: .cancelled),
+        .theOneTheCallWasAbout(
+          invoiceNo: composed, invoiceDate: composed, standing: .cancelledAndVoided),
+        .theOneTheCallWasAbout(invoiceNo: composed, invoiceDate: composed, standing: nil),
         .notKnownToBeTheOneTheCallWasAbout(invoiceNo: composed),
         .notKnownToBeTheOneTheCallWasAbout(invoiceNo: decomposed),
       ]) == [])
@@ -261,7 +274,13 @@ struct TextComparison: Sendable, CustomTestStringConvertible {
       { .unexpectedReply(call: .issue, reason: $0, invoice: nil) },
       {
         .unexpectedReply(
-          call: .issue, reason: "", invoice: .theOneTheCallWasAbout(invoiceNo: $0))
+          call: .issue, reason: "",
+          invoice: .theOneTheCallWasAbout(invoiceNo: $0, invoiceDate: nil, standing: nil))
+      },
+      {
+        .unexpectedReply(
+          call: .issue, reason: "",
+          invoice: .theOneTheCallWasAbout(invoiceNo: "", invoiceDate: $0, standing: nil))
       },
       {
         .unexpectedReply(
@@ -294,7 +313,11 @@ struct TextComparison: Sendable, CustomTestStringConvertible {
           .notAnEnvelope(call: .invalid, body: composed),
           .unexpectedReply(call: .invalid, reason: composed, invoice: nil),
           .unexpectedReply(
-            call: .issue, reason: composed, invoice: .theOneTheCallWasAbout(invoiceNo: "")),
+            call: .issue, reason: composed,
+            invoice: .theOneTheCallWasAbout(invoiceNo: "", invoiceDate: nil, standing: nil)),
+          .unexpectedReply(
+            call: .issue, reason: composed,
+            invoice: .theOneTheCallWasAbout(invoiceNo: "", invoiceDate: nil, standing: .voided)),
           .unexpectedReply(
             call: .issue, reason: composed,
             invoice: .notKnownToBeTheOneTheCallWasAbout(invoiceNo: "")),

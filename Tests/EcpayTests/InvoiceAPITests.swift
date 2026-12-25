@@ -186,7 +186,8 @@ import Testing
     #expect(nulls.iisNumber == "")
     #expect(nulls.items == nil)
 
-    let found = EcpayInvoiceNamedInReply.theOneTheCallWasAbout(invoiceNo: "AB12345678")
+    let found = EcpayInvoiceNamedInReply.theOneTheCallWasAbout(
+      invoiceNo: "AB12345678", invoiceDate: nil, standing: .stands)
     let refusals: [(json: String, reason: String, invoice: EcpayInvoiceNamedInReply?)] = [
       (#"{"rtncode":1}"#, "RtnCode is missing, where a whole number was wanted", nil),
       (#"{"RtnCode":null}"#, "RtnCode is null, where a whole number was wanted", nil),
@@ -591,7 +592,8 @@ import Testing
   @Test func aLookUpsErrorSaysWhetherItsInvoiceIsKnownToBeTheOneAskedAbout() throws {
     let byRelateNumber = EcpayLookUpInvoiceQuery.relateNumber("o1")
     let byNumber = EcpayLookUpInvoiceQuery.invoice(no: "AB12345678", date: "2024-01-02")
-    let known = EcpayInvoiceNamedInReply.theOneTheCallWasAbout(invoiceNo: "AB12345678")
+    let known = EcpayInvoiceNamedInReply.theOneTheCallWasAbout(
+      invoiceNo: "AB12345678", invoiceDate: nil, standing: .stands)
     let notKnown = EcpayInvoiceNamedInReply.notKnownToBeTheOneTheCallWasAbout(
       invoiceNo: "AB12345678")
     let relateNumberIsANumber =
@@ -655,17 +657,49 @@ import Testing
     }
   }
 
-  @Test func anIssuedInvoiceIsTheOneOfTheCallThoughALaterMemberIsOfAnotherKind() async throws {
-    for (member, reason) in [
-      (#""InvoiceDate":5"#, "InvoiceDate is a number, where a string or null was wanted"),
-      (#""RandomNumber":6866"#, "RandomNumber is a number, where a string or null was wanted"),
-    ] {
+  @Test func anIssuedInvoicesErrorHasItsDateWhereTheAnswerGaveItAsAString() async throws {
+    let date = "2024-01-02 15:04:05"
+    for (member, reason, invoiceDate) in [
+      (
+        #""InvoiceDate":5"#, "InvoiceDate is a number, where a string or null was wanted", nil
+      ),
+      (
+        #""InvoiceDate":5,"RandomNumber":"6866""#,
+        "InvoiceDate is a number, where a string or null was wanted", nil
+      ),
+      (
+        #""RandomNumber":6866,"InvoiceDate":"\#(date)""#,
+        "RandomNumber is a number, where a string or null was wanted", date
+      ),
+      (
+        #""InvoiceDate":"\#(date)","RandomNumber":6866"#,
+        "RandomNumber is a number, where a string or null was wanted", date
+      ),
+      (
+        #""InvoiceDate":"","RandomNumber":6866"#,
+        "RandomNumber is a number, where a string or null was wanted", nil
+      ),
+      (
+        #""InvoiceDate":null,"RandomNumber":6866"#,
+        "RandomNumber is a number, where a string or null was wanted", nil
+      ),
+      (
+        #""RandomNumber":6866"#, "RandomNumber is a number, where a string or null was wanted", nil
+      ),
+      // these are members of an answer to GetIssue
+      (
+        #""RandomNumber":6866,"IIS_Create_Date":"\#(date)","IIS_Issue_Status":"1","IIS_Invalid_Status":"0""#,
+        "RandomNumber is a number, where a string or null was wanted", nil
+      ),
+    ] as [(String, String, String?)] {
       let ended = try await errors(
         answering: encryptedEnvelope(json: #"{\#(member),"RtnCode":1,"InvoiceNo":"AB12345678"}"#))
       #expect(
         ended.first
           == .unexpectedReply(
-            call: .issue, reason: reason, invoice: .theOneTheCallWasAbout(invoiceNo: "AB12345678")))
+            call: .issue, reason: reason,
+            invoice: .theOneTheCallWasAbout(
+              invoiceNo: "AB12345678", invoiceDate: invoiceDate, standing: nil)), "\(member)")
       #expect(ended.first??.requestOutcome == .unknown)
     }
   }
@@ -781,6 +815,75 @@ import Testing
         }
         #expect(found == "\(member) \(reason), where 1 or 0 was wanted", "\(json)")
         #expect(ended?.requestOutcome == .unknown)
+      }
+    }
+  }
+
+  @Test func aLookUpsErrorHasTheDateAndTheStandingWhereverTheyStandInTheAnswer() throws {
+    let faults: [(json: String, reason: String)] = [
+      (#""Items":"x""#, "Items is a string, where an array or null was wanted"),
+      (
+        #""Items":[{"ItemPrice":"5"}]"#,
+        "ItemPrice of item 1 of Items is a string, where a finite number or null was wanted"
+      ),
+      (
+        #""ChannelPartner":1"#, "ChannelPartner is a number, where a string or null was wanted"
+      ),
+      (#""QRCode_Right":1"#, "QRCode_Right is a number, where a string or null was wanted"),
+    ]
+    let standings: [(json: String, standing: EcpayInvoiceStanding)] = [
+      (#""IIS_Issue_Status":"1","IIS_Invalid_Status":0"#, .stands),
+      (#""IIS_Issue_Status":1,"IIS_Invalid_Status":"1""#, .voided),
+      (#""IIS_Issue_Status":"0","IIS_Invalid_Status":"0""#, .cancelled),
+      (#""IIS_Issue_Status":0,"IIS_Invalid_Status":1"#, .cancelledAndVoided),
+    ]
+    let date = #""IIS_Create_Date":"2024-01-02 15:04:05""#
+    let about = #""RtnCode":1,"IIS_Relate_Number":"o1","IIS_Number":"AB12345678""#
+    for (fault, reason) in faults {
+      for (statuses, standing) in standings {
+        for json in [
+          "{\(about),\(date),\(statuses),\(fault)}", "{\(fault),\(statuses),\(date),\(about)}",
+        ] {
+          #expect(
+            throws: EcpayError.unexpectedReply(
+              call: .getIssue, reason: reason,
+              invoice: .theOneTheCallWasAbout(
+                invoiceNo: "AB12345678", invoiceDate: "2024-01-02 15:04:05", standing: standing)),
+            "\(json)"
+          ) {
+            try decodeLookUpInvoiceOutput(parseJSON(json.utf8), askedFor: .relateNumber("o1"))
+          }
+        }
+      }
+    }
+  }
+
+  @Test func aLookUpsErrorHasEachOfTheDateAndTheStandingThatCanBeReadWithoutTheOther() throws {
+    let cases: [(json: String, reason: String, date: String?, standing: EcpayInvoiceStanding?)] = [
+      (
+        #""IIS_Create_Date":5,"IIS_Issue_Status":"1","IIS_Invalid_Status":"1""#,
+        "IIS_Create_Date is a number, where a string or null was wanted", nil, .voided
+      ),
+      (
+        #""IIS_Create_Date":"d","IIS_Issue_Status":"1""#,
+        "IIS_Invalid_Status is missing, where 1 or 0 was wanted", "d", nil
+      ),
+      // that it was voided says neither whether it was cancelled
+      (
+        #""IIS_Create_Date":"d","IIS_Issue_Status":"2","IIS_Invalid_Status":"1""#,
+        "IIS_Issue_Status is a string that is neither 1 nor 0, where 1 or 0 was wanted", "d", nil
+      ),
+    ]
+    for (members, reason, date, standing) in cases {
+      let json =
+        #"{"RtnCode":1,"IIS_Relate_Number":"o1","IIS_Number":"AB12345678",\#(members)}"#
+      #expect(
+        throws: EcpayError.unexpectedReply(
+          call: .getIssue, reason: reason,
+          invoice: .theOneTheCallWasAbout(
+            invoiceNo: "AB12345678", invoiceDate: date, standing: standing)), "\(json)"
+      ) {
+        try decodeLookUpInvoiceOutput(parseJSON(json.utf8), askedFor: .relateNumber("o1"))
       }
     }
   }
