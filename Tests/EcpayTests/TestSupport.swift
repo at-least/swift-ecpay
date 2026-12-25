@@ -137,6 +137,14 @@ let slowestTextAsAString: String = {
     .joined()
 }()
 
+/// The invoice `number` of `day`, whatever the two texts are: `EcpayInvoiceNumberAndDayTests` alone is about which of them a
+/// program can give.
+func numberAndDay(
+  _ number: String = "AB12345678", _ day: String = "2024-01-02"
+) -> EcpayInvoiceNumberAndDay {
+  EcpayInvoiceNumberAndDay(uncheckedNumber: number, day: day)
+}
+
 /// The invoice of `output`, where the look-up is to have found one.
 func foundInvoice(in output: EcpayLookUpInvoiceOutput) throws -> EcpayFoundInvoice {
   guard case .invoice(let found) = output else {

@@ -22,14 +22,6 @@ func blankIssueInput(
   return input
 }
 
-func blankVoidInput(
-  _ change: (inout EcpayVoidInvoiceInput) -> Void = { _ in }
-) -> EcpayVoidInvoiceInput {
-  var input = EcpayVoidInvoiceInput(invoiceNo: "", invoiceDate: "", reason: "")
-  change(&input)
-  return input
-}
-
 func blankIssueOutput(
   _ change: (inout EcpayIssueInvoiceOutput) -> Void = { _ in }
 ) -> EcpayIssueInvoiceOutput {

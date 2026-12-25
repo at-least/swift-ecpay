@@ -40,9 +40,9 @@ import Testing
           == EcpayIssueInvoiceOutput(
             rtnCode: 1, rtnMsg: "開立發票成功", invoiceNo: "AB12345678",
             invoiceDate: "2024-01-02 15:04:05", randomNumber: "1234"))
-      let invalidInput = EcpayVoidInvoiceInput(
-        invoiceNo: "AB12345678", invoiceDate: "2024-01-02", reason: "註銷訂單")
-      let voided = try await client.voidInvoice(invalidInput, now: fixedNow)
+      // the day of the answer's InvoiceDate, 2024-01-02 15:04:05, is what goes to ECPay
+      let voided = try await client.voidInvoice(
+        #require(issued.numberAndDay), reason: "註銷訂單", now: fixedNow)
       #expect(voided == EcpayVoidInvoiceOutput(rtnCode: 1, rtnMsg: "作廢成功", invoiceNo: "AB12345678"))
 
       let requests = fake.received
@@ -250,7 +250,7 @@ import Testing
         try await client.issueInvoice(blankIssueInput(), now: fixedNow)
       }
       await #expect(throws: EcpayError.api(call: .invalid, code: 2, message: "mock rejection")) {
-        try await client.voidInvoice(blankVoidInput(), now: fixedNow)
+        try await client.voidInvoice(numberAndDay(), reason: "r", now: fixedNow)
       }
       let queried = try await client.lookUpInvoice(.relateNumber("o1"), now: fixedNow)
       #expect(queried == .noInvoice(message: "mock rejection"))
@@ -365,6 +365,57 @@ import Testing
   }
 }
 
+@Suite struct EcpayInvoiceNumberAndDayTests {
+  @Test func theDayIsTheOneThatADayOrADayAndATimeBeginsWithInEitherOfECPaysFormats() {
+    for (issuedAt, day) in [
+      ("2024-01-02", "2024-01-02"), ("2024-01-02 15:04:05", "2024-01-02"),
+      ("2024/01/02", "2024/01/02"), ("2024/01/02 15:04:05", "2024/01/02"),
+      ("2024-01-02 ", "2024-01-02"),
+    ] {
+      let invoice = EcpayInvoiceNumberAndDay(number: "AB12345678", issuedAt: issuedAt)
+      #expect(invoice == numberAndDay("AB12345678", day), "\(issuedAt)")
+    }
+  }
+
+  @Test func noNumberOrNoDayThatStandsAloneIsNoInvoice() {
+    #expect(EcpayInvoiceNumberAndDay(number: "", issuedAt: "2024-01-02") == nil)
+    for issuedAt in [
+      "", " ", "20240102", "20240102 15:04:05", "2024-1-2", "2024-1-2 15:04", "2024-01-0",
+      "2024-01-021", "2024-01-02T15:04:05", "2024-01-02\u{301}", "2024-01-02\t15:04:05",
+      " 2024-01-02", "2024-01/02", "2024.01.02", "2024 01 02", "02-01-2024", "aaaa-bb-cc",
+      "２０２４-01-02",
+    ] {
+      #expect(
+        EcpayInvoiceNumberAndDay(number: "AB12345678", issuedAt: issuedAt) == nil,
+        "\(issuedAt.debugDescription)")
+    }
+  }
+
+  @Test func whatECPayAnswersAboutAnInvoiceGivesItAsItIsVoidedAndLookedUp() {
+    for (date, day) in [
+      ("2024-01-02 15:04:05", "2024-01-02"), ("2024/01/02 15:04:05", "2024/01/02"), ("", nil),
+      ("d", nil),
+    ] as [(String, String?)] {
+      let want = day.map { numberAndDay("AB12345678", $0) }
+      let issued = blankIssueOutput {
+        $0.invoiceNo = "AB12345678"
+        $0.invoiceDate = date
+      }
+      #expect(issued.numberAndDay == want, "\(date)")
+      let found = blankFoundInvoice {
+        $0.iisNumber = "AB12345678"
+        $0.iisCreateDate = date
+      }
+      #expect(found.numberAndDay == want, "\(date)")
+      let read = EcpayPartlyReadInvoice(
+        invoiceNo: "AB12345678", invoiceDate: date, standing: nil)
+      #expect(read.numberAndDay == want, "\(date)")
+    }
+    let undated = EcpayPartlyReadInvoice(invoiceNo: "AB12345678", invoiceDate: nil, standing: nil)
+    #expect(undated.numberAndDay == nil)
+  }
+}
+
 @Suite struct InvoiceReplyTests {
   /// What each of the three calls throws when ECPay answers `body` with `status`, nil for one that takes it: an `Issue` of
   /// the RelateNumber o1, an `Invalid` of the invoice AB12345678 and a `GetIssue` of o1.
@@ -383,8 +434,7 @@ import Testing
         try await client.issueInvoice(blankIssueInput(), now: fixedNow)
       }
       let invalid = await error { () async throws(EcpayError) in
-        try await client.voidInvoice(
-          blankVoidInput { $0.invoiceNo = "AB12345678" }, now: fixedNow)
+        try await client.voidInvoice(numberAndDay(), reason: "r", now: fixedNow)
       }
       let lookUpInvoice = await error { () async throws(EcpayError) in
         try await client.lookUpInvoice(.relateNumber("o1"), now: fixedNow)
@@ -543,7 +593,7 @@ import Testing
     let unnamed = try encryptedEnvelope(json: #"{"RtnCode":1,"RtnMsg":{"a":1},"InvoiceNo":null}"#)
     try await withFakeECPay(answering: FakeAnswer(body: unnamed)) { fake in
       let voided = try await invoiceClient(fake.origin).voidInvoice(
-        blankVoidInput(), now: fixedNow)
+        numberAndDay(), reason: "r", now: fixedNow)
       #expect(
         voided
           == blankVoidOutput {
@@ -657,7 +707,7 @@ import Testing
 
   @Test func aLookUpsErrorSaysWhetherItsInvoiceIsKnownToBeTheOneAskedAbout() throws {
     let byRelateNumber = EcpayLookUpInvoiceQuery.relateNumber("o1")
-    let byNumber = EcpayLookUpInvoiceQuery.invoice(no: "AB12345678", date: "2024-01-02")
+    let byNumber = EcpayLookUpInvoiceQuery.invoice(numberAndDay())
     let known = EcpayInvoiceNamedInReply.theOneTheCallWasAbout(
       EcpayPartlyReadInvoice(invoiceNo: "AB12345678", invoiceDate: nil, standing: .stands))
     let notKnown = EcpayInvoiceNamedInReply.notKnownToBeTheOneTheCallWasAbout(
@@ -990,7 +1040,7 @@ import Testing
   }
 
   @Test(arguments: [
-    EcpayLookUpInvoiceQuery.relateNumber("o1"), .invoice(no: "AB12345678", date: "2024-01-02"),
+    EcpayLookUpInvoiceQuery.relateNumber("o1"), .invoice(numberAndDay()),
   ])
   func aLookUpThatFindsAnInvoiceAndDoesNotGiveItsNumberIsAnErrorThatSaysWhatIsKnownOfIt(
     _ query: EcpayLookUpInvoiceQuery
@@ -1058,7 +1108,7 @@ import Testing
       #","IIS_Number":5,"Items":[{"ItemPrice":"5"}]"#,
     ] {
       for query in [
-        EcpayLookUpInvoiceQuery.relateNumber("o1"), .invoice(no: "AB12345678", date: "2024-01-02"),
+        EcpayLookUpInvoiceQuery.relateNumber("o1"), .invoice(numberAndDay()),
       ] {
         let none = try decodeLookUpInvoiceOutput(
           parseJSON(#"{"RtnCode":2,"RtnMsg":"查無發票資料"\#(beside)}"#.utf8), askedFor: query)
@@ -1075,7 +1125,7 @@ import Testing
       let client = try invoiceClient(fake.origin)
       let out = try foundInvoice(
         in: await client.lookUpInvoice(
-          .invoice(no: "AB12345678", date: "2024-01-02"), now: fixedNow))
+          .invoice(numberAndDay()), now: fixedNow))
       #expect(out.iisNumber == "AB12345678")
       let sent = try #require(fake.received.first)
       guard case .string(let data)? = try parseJSON(sent.body).member("Data") else {
@@ -1112,7 +1162,7 @@ import Testing
     }
     let reply =
       #"{"RtnCode":1,"IIS_Relate_Number":"Ord1","IIS_Number":"AB12345678","IIS_Issue_Status":"1","IIS_Invalid_Status":"0"}"#
-    let byNumber = EcpayLookUpInvoiceQuery.invoice(no: "AB12345678", date: "2024-01-02")
+    let byNumber = EcpayLookUpInvoiceQuery.invoice(numberAndDay())
     #expect(
       try foundInvoice(in: asked(.relateNumber("Ord1"), answered: reply)).iisNumber == "AB12345678")
     // by ECPay's document of Issue, 123abc456 and 123ABC456 are one RelateNumber
@@ -1129,7 +1179,7 @@ import Testing
       throws: EcpayError.replyForAnotherInvoice(
         call: .getIssue, member: "InvoiceNo", asked: "AB12345679", answered: "AB12345678")
     ) {
-      try asked(.invoice(no: "AB12345679", date: "2024-01-02"), answered: reply)
+      try asked(.invoice(numberAndDay("AB12345679")), answered: reply)
     }
     // another invoice's reply is refused for that, whatever else is wrong with it
     #expect(
@@ -1158,8 +1208,7 @@ import Testing
       try await withFakeECPay(answering: FakeAnswer(body: try encryptedEnvelope(json: json))) {
         fake in
         try await invoiceClient(fake.origin).voidInvoice(
-          EcpayVoidInvoiceInput(invoiceNo: no, invoiceDate: "2024-01-02", reason: "r"),
-          now: fixedNow)
+          numberAndDay(no), reason: "r", now: fixedNow)
       }
     }
     let reply = #"{"RtnCode":1,"InvoiceNo":"AB12345678"}"#
@@ -1172,23 +1221,31 @@ import Testing
     }
   }
 
-  @Test func aQueryWithAnEmptyTextIsRefusedBeforeItIsSent() async throws {
-    let refusals: [(EcpayLookUpInvoiceQuery, String)] = [
-      (.relateNumber(""), "the RelateNumber is empty: give the one the invoice was issued with"),
-      (.invoice(no: "", date: "2024-01-02"), "the InvoiceNo is empty: give the invoice's number"),
-      (
-        .invoice(no: "AB12345678", date: ""),
-        "the InvoiceDate is empty: give the day the invoice was issued, yyyy-MM-dd"
-      ),
-    ]
+  @Test func aLookUpOfNoRelateNumberAndAVoidingForNoReasonAreRefusedBeforeTheyAreSent() async throws
+  {
     try await withFakeECPay(answering: FakeAnswer(status: 500)) { fake in
       let client = try invoiceClient(fake.origin)
-      for (query, reason) in refusals {
-        await #expect(throws: EcpayError.validation(call: .getIssue, reason)) {
-          try await client.lookUpInvoice(query, now: fixedNow)
-        }
+      await #expect(
+        throws: EcpayError.validation(
+          call: .getIssue,
+          "the RelateNumber is empty: give the one the invoice was issued with")
+      ) {
+        try await client.lookUpInvoice(.relateNumber(""), now: fixedNow)
+      }
+      await #expect(
+        throws: EcpayError.validation(
+          call: .invalid,
+          "the Reason is empty: give why the invoice is voided, in 20 characters at most")
+      ) {
+        try await client.voidInvoice(numberAndDay(), reason: "", now: fixedNow)
       }
       #expect(fake.received.isEmpty)
+      // one that is too long is ECPay's to refuse
+      await #expect(throws: EcpayError.self) {
+        try await client.voidInvoice(
+          numberAndDay(), reason: "a reason of 21 chars.", now: fixedNow)
+      }
+      #expect(fake.received.map(\.path) == ["/Invalid"])
     }
   }
 
@@ -1214,9 +1271,7 @@ import Testing
       let client = try invoiceClient(fake.origin)
       let keys = try stageInvoiceKeys()
       _ = try await client.voidInvoice(
-        EcpayVoidInvoiceInput(
-          invoiceNo: "AB12345678", invoiceDate: "2024-01-02", reason: "a~b c+d"),
-        now: fixedNow)
+        numberAndDay(), reason: "a~b c+d", now: fixedNow)
       _ = try await client.issueInvoice(
         blankIssueInput { $0.items = [blankItem { $0.itemName = "x ~ y+z%20" }] }, now: fixedNow)
       var sent: [String] = []

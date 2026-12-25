@@ -62,19 +62,24 @@ public struct EcpayInvoiceClient: Sendable, CustomStringConvertible, CustomDebug
     return try decodeIssueInvoiceOutput(reply)
   }
 
-  /// Voids a B2C invoice by ECPay's `Invalid` (作廢發票), sending `now` as the request's `Timestamp`. A `RtnCode` other than 1
-  /// throws `.api`, and a reply that names another invoice than `input` `.replyForAnotherInvoice`.
+  /// Voids `invoice` by ECPay's `Invalid` (作廢發票), sending `now` as the request's `Timestamp`. The invoice is the
+  /// `numberAndDay` of what `issueInvoice` or `lookUpInvoice` gave. A `RtnCode` other than 1 throws `.api`, and a reply that
+  /// names another invoice `.replyForAnotherInvoice`.
+  ///
+  /// `reason` has at most 20 characters: an empty one throws `.validation` and nothing is sent, and a longer one is ECPay's to
+  /// refuse, which it does with RtnCode 2009005.
   ///
   /// After an error whose `requestOutcome` is `.unknown`, as when no answer came, ECPay may have voided the invoice:
-  /// look it up with `lookUpInvoice`, by `.invoice(no:date:)`, both of which `input` has, or by `.relateNumber(_:)`, before
-  /// you send again. The `standing` of the invoice that is found says whether it is voided.
+  /// look it up with `lookUpInvoice`, by `.invoice(_:)` with the same `invoice`, or by `.relateNumber(_:)`, before you send
+  /// again. The `standing` of the invoice that is found says whether it is voided.
   @discardableResult
   public func voidInvoice(
-    _ input: EcpayVoidInvoiceInput, now: Date
+    _ invoice: EcpayInvoiceNumberAndDay, reason: String, now: Date
   ) async throws(EcpayError) -> EcpayVoidInvoiceOutput {
-    let payload = input.wireJSON(merchantID: merchantID)
+    let payload = try voidInvoiceWireJSON(
+      merchantID: merchantID, invoice: invoice, reason: reason)
     let reply = try await callInvoiceAPI(.invalid, payload: payload, now: now)
-    return try decodeVoidInvoiceOutput(reply, askedFor: input.invoiceNo)
+    return try decodeVoidInvoiceOutput(reply, askedFor: invoice.number)
   }
 
   /// Looks a B2C invoice up by ECPay's `GetIssue` (查詢發票), sending `now` as the request's `Timestamp`. Two answers are

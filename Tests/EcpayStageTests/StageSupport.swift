@@ -172,7 +172,9 @@ struct StageInvoiceMayStand: Error, CustomStringConvertible {
   var description: String {
     let other = known.map { ", unless it is invoice \($0.no), which its own test voids" } ?? ""
     let byHand =
-      invoice.map { "void invoice \($0.no) of \($0.day) with voidInvoice" }
+      invoice.map {
+        "void invoice \($0.no) of \($0.numberAndDay?.day ?? bodyExcerpt($0.issuedAt)) with voidInvoice"
+      }
       ?? "look it up with lookUpInvoice(.relateNumber(\"\(relateNumber)\")) and void what that finds with voidInvoice\(other)"
     let before =
       failure.map { "Before the clean-up the test had thrown: \($0)" }
@@ -185,16 +187,28 @@ struct StageInvoiceMayStand: Error, CustomStringConvertible {
   }
 }
 
-/// An invoice as `Invalid` takes it.
+/// An invoice that stage issued, by the two texts that it gave of it, so that a clean-up names one that it cannot void too.
 struct StageInvoice {
   var no: String
-  /// The day it was issued, `yyyy-MM-dd`.
-  var day: String
+  var issuedAt: String
 
-  /// `issuedAt` is `yyyy-MM-dd HH:mm:ss`.
-  init(no: String, issuedAt: String) {
-    self.no = no
-    day = String(issuedAt.prefix(10))
+  var numberAndDay: EcpayInvoiceNumberAndDay? {
+    EcpayInvoiceNumberAndDay(number: no, issuedAt: issuedAt)
+  }
+
+  /// The invoice as `voidInvoice` takes it.
+  func toVoid() throws(StageInvoiceHasNoDay) -> EcpayInvoiceNumberAndDay {
+    guard let numberAndDay else { throw StageInvoiceHasNoDay(invoice: self) }
+    return numberAndDay
+  }
+}
+
+/// Stage gave the number of an invoice and no day that it was issued on, so that it cannot be voided by the two.
+struct StageInvoiceHasNoDay: Error, CustomStringConvertible {
+  var invoice: StageInvoice
+
+  var description: String {
+    "stage says that invoice \(bodyExcerpt(invoice.no)) was issued at \(bodyExcerpt(invoice.issuedAt)), where a number and a day, yyyy-MM-dd or yyyy/MM/dd, were wanted: look the invoice up for its day"
   }
 }
 
@@ -318,10 +332,9 @@ let voidedAlready: Int64 = 5_070_453
 /// Voids `invoice`. One that is voided already is what was asked for; every other refusal throws.
 private func voidStageInvoice(_ invoice: StageInvoice) async throws {
   let client = try stageInvoiceClient.get()
+  let toVoid = try invoice.toVoid()
   let answer = try await stageAnswer { () async throws(EcpayError) in
-    try await client.voidInvoice(
-      EcpayVoidInvoiceInput(invoiceNo: invoice.no, invoiceDate: invoice.day, reason: "stage test"),
-      now: Date())
+    try await client.voidInvoice(toVoid, reason: "stage test", now: Date())
   }
   if case .refused(_, voidedAlready, _) = answer { return }
   _ = try answer.accepted()

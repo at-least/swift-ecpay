@@ -127,11 +127,9 @@ private func fullIssueInput() -> EcpayIssueInvoiceInput {
 
   // ECPay requires every member of this call, so that its least input and its full one differ by the platform alone.
   @Test func invalidSendsTheBytesOf013WithAndWithoutAPlatform() async throws {
-    let input = EcpayVoidInvoiceInput(
-      invoiceNo: "AB12345678", invoiceDate: "2024-01-02", reason: "a~b c+d 作廢")
     for platformID in [nil, platform] {
       let invalid = try await sentByInvoiceClient(platformID: platformID) {
-        _ = try await $0.voidInvoice(input, now: fixedNow)
+        _ = try await $0.voidInvoice(numberAndDay(), reason: "a~b c+d 作廢", now: fixedNow)
       }
       #expect(invalid.path == "/Invalid")
       #expect(invalid.body == envelope(platformID: platformID, data: invalidData))
@@ -141,7 +139,7 @@ private func fullIssueInput() -> EcpayIssueInvoiceInput {
   @Test func lookUpInvoiceSendsTheBytesOf013InEachModeWithAndWithoutAPlatform() async throws {
     let queries: [(query: EcpayLookUpInvoiceQuery, data: String)] = [
       (.relateNumber("Order_0001"), lookUpInvoiceByRelateNumberData),
-      (.invoice(no: "AB12345678", date: "2024-01-02"), lookUpInvoiceByInvoiceData),
+      (.invoice(numberAndDay()), lookUpInvoiceByInvoiceData),
     ]
     for (query, data) in queries {
       for platformID in [nil, platform] {

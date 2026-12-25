@@ -15,7 +15,7 @@ public enum EcpayCall: String, Equatable, Sendable {
     case .issue:
       "ECPay may have issued the invoice: look it up with lookUpInvoice(.relateNumber(_:)) before you send again"
     case .invalid:
-      "ECPay may have voided the invoice: look it up with lookUpInvoice, by .invoice(no:date:) or .relateNumber(_:), and see by the standing of the invoice it finds whether that is voided, before you send again"
+      "ECPay may have voided the invoice: look it up with lookUpInvoice, by .invoice(_:) or .relateNumber(_:), and see by the standing of the invoice it finds whether that is voided, before you send again"
     case .queryTradeInfo:
       "The call changes nothing at ECPay, and may be made again"
     case .getIssue:
@@ -45,10 +45,9 @@ public enum EcpayRequestOutcome: Equatable, Sendable {
 /// on. The number and the date are ECPay's texts as they came, and never empty.
 public struct EcpayPartlyReadInvoice: Equatable, Sendable {
   public var invoiceNo: String
-  /// When the invoice was issued, `yyyy-MM-dd HH:mm:ss` by ECPay's document: the `InvoiceDate` of an answer to
-  /// `issueInvoice`, and the `IIS_Create_Date` of one to `lookUpInvoice`. Its first ten characters are the date that
-  /// `voidInvoice` and a look-up by number take. It is nil where the answer has none, or an empty one, or one that is no
-  /// string.
+  /// When the invoice was issued. After `issueInvoice` it is the answer's `InvoiceDate`, `yyyy-MM-dd HH:mm:ss` or
+  /// `yyyy/MM/dd HH:mm:ss` by ECPay's document, and after `lookUpInvoice` its `IIS_Create_Date`, `yyyy-MM-dd HH:mm:ss`. It is
+  /// nil where the answer has none, or an empty one, or one that is no string.
   public var invoiceDate: String?
   /// What the answer to a look-up says of whether the invoice stands. Nil says only that the answer did not say it, and never
   /// that there is no invoice: one of its two statuses is missing or is none that ECPay's document names. A program then does
@@ -60,6 +59,12 @@ public struct EcpayPartlyReadInvoice: Equatable, Sendable {
     self.invoiceNo = invoiceNo
     self.invoiceDate = invoiceDate
     self.standing = standing
+  }
+
+  /// The invoice as `voidInvoice` and a look-up by number take it. Nil where the answer gave no `invoiceDate`, or one that
+  /// does not begin with a day.
+  public var numberAndDay: EcpayInvoiceNumberAndDay? {
+    invoiceDate.flatMap { EcpayInvoiceNumberAndDay(number: invoiceNo, issuedAt: $0) }
   }
 
   public static func == (a: Self, b: Self) -> Bool {

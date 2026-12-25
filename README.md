@@ -51,9 +51,13 @@ encrypted as ECPay specifies:
   `ClearanceMark`, `InvType`, `vat`, an item's `ItemTaxType`) are each a type with ECPay's documented values named. What
   ECPay requires of every invoice has no default, with one exception: it requires a `customerEmail` or a `customerPhone`,
   either of the two, so both default to empty, and ECPay refuses an invoice with neither.
-- `EcpayInvoiceClient.voidInvoice(_:now:)`: `Invalid` (作廢發票). A reply that names another invoice than the one to be
-  voided is refused.
-- `EcpayInvoiceClient.lookUpInvoice(_:now:)`: `GetIssue` (查詢發票), by `RelateNumber` or by the invoice's number and date.
+- `EcpayInvoiceClient.voidInvoice(_:reason:now:)`: `Invalid` (作廢發票). It takes the invoice as an
+  `EcpayInvoiceNumberAndDay`, which is the `numberAndDay` of what `issueInvoice` and `lookUpInvoice` give. A program that has
+  stored the two texts makes one of them with `EcpayInvoiceNumberAndDay(number:issuedAt:)`, which cuts the time off and is nil
+  where there is no number or no day. An empty reason is refused before anything is sent, and a reply that names another
+  invoice than the one to be voided is refused too.
+- `EcpayInvoiceClient.lookUpInvoice(_:now:)`: `GetIssue` (查詢發票), by `RelateNumber` or by the invoice's number and day, as
+  `voidInvoice` takes them.
   It returns `.invoice` with the invoice, or `.noInvoice` with ECPay's message where ECPay says that there is none; every
   other answer is an error, and so is a reply with another invoice than the one asked for. The invoice's `standing` says
   whether it stands, was voided (作廢) or was cancelled (註銷); a reply with an invoice that does not say it, or that does not
@@ -369,10 +373,10 @@ does not say whether it stands. Its `invoice` says by a value what the answer te
 - `.theOneTheCallWasAbout`, with an `EcpayPartlyReadInvoice`: ECPay said that the call was done, and what could not be read is
   another part of its answer. After `issueInvoice` it is the invoice that ECPay says it issued, and after `lookUpInvoice` the
   one that was asked about, which may be voided or cancelled. The value has the `invoiceNo`, and what else the answer gave,
-  each nil where it did not: `invoiceDate`, whose first ten characters are the date that `voidInvoice` and a look-up by number
-  take, and, after `lookUpInvoice`, `standing`: whether the invoice stands, was voided or was cancelled. A nil `standing` says
-  that the answer did not say it, and never that there is no invoice: a program then does not rely on the invoice and issues
-  no other. It looks it up again, and where that fails the same way, somebody looks in ECPay's merchant console.
+  each nil where it did not: `invoiceDate`; `numberAndDay`, as `voidInvoice` and a look-up by number take it; and, after
+  `lookUpInvoice`, `standing`: whether the invoice stands, was voided or was cancelled. A nil `standing` says that the answer
+  did not say it, and never that there is no invoice: a program then does not rely on the invoice and issues no other. It
+  looks it up again, and where that fails the same way, somebody looks in ECPay's merchant console.
 - `.theOneTheCallWasAboutWithNoNumber`: ECPay said that it found or issued the invoice, and the answer has no number or one
   that could not be read. It has the same `invoiceDate` and `standing`. There is an invoice, after `issueInvoice` of the
   `RelateNumber` that you gave, so issue no other: look it up, and where that fails the same way, look in ECPay's merchant
@@ -392,11 +396,11 @@ stays one bounded log line.
 
 ECPay refuses some invoice requests by a `TransCode`, with status 500: 104 for a `Timestamp` more than ten minutes off, and
 110 for `Data` it does not take. Of 110 ECPay's message says what to mend: a member of the `Data`, where it names one, as
-an `InvoiceDate` of `20261225`; and where it names none, ECPay could not decrypt the `Data`, and the keys or the merchant
-are wrong. Both codes are `EcpayError.transCode`, `.refused`, as they would be with status 200. An answer with status 200
-and any other `TransCode` but 1 is `EcpayError.transCode` too, and `.unknown`, as nothing says whether ECPay did what was
-asked. Every other answer with a status that is not 2xx is `EcpayError.httpStatus`, and `.unknown`: its `body` is `.text`
-with what the answer said, or `.unread` where that broke off or is over 1 MiB.
+stage did for an `InvoiceDate` of `20261225`; and where it names none, ECPay could not decrypt the `Data`, and the keys
+or the merchant are wrong. Both codes are `EcpayError.transCode`, `.refused`, as they would be with status 200. An
+answer with status 200 and any other `TransCode` but 1 is `EcpayError.transCode` too, and `.unknown`, as nothing says
+whether ECPay did what was asked. Every other answer with a status that is not 2xx is `EcpayError.httpStatus`, and
+`.unknown`: its `body` is `.text` with what the answer said, or `.unread` where that broke off or is over 1 MiB.
 
 ## Hosts
 

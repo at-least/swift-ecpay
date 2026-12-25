@@ -319,9 +319,16 @@ public struct EcpayIssueInvoiceOutput: Equatable, Sendable {
   public var rtnCode: Int64
   public var rtnMsg: String
   public var invoiceNo: String
-  /// `yyyy-MM-dd HH:mm:ss`
+  /// When the invoice was issued, `yyyy-MM-dd HH:mm:ss` or `yyyy/MM/dd HH:mm:ss` by ECPay's document. It is empty where ECPay's
+  /// answer has none.
   public var invoiceDate: String
   public var randomNumber: String
+
+  /// The invoice as `voidInvoice` and a look-up by number take it. Nil where `invoiceDate` does not begin with a day: look
+  /// the invoice up by its `RelateNumber` then, which gives its day.
+  public var numberAndDay: EcpayInvoiceNumberAndDay? {
+    EcpayInvoiceNumberAndDay(number: invoiceNo, issuedAt: invoiceDate)
+  }
 
   // Internal, and with no default: a member the decoder leaves out does not compile.
   init(
@@ -347,37 +354,66 @@ public struct EcpayIssueInvoiceOutput: Equatable, Sendable {
   }
 }
 
-/// What `voidInvoice` sends to ECPay's `Invalid` (作廢發票), whose document (https://developers.ecpay.com.tw/7906/) requires
-/// each member.
-public struct EcpayVoidInvoiceInput: Equatable, Sendable {
-  public var invoiceNo: String
-  /// `yyyy-MM-dd`
-  public var invoiceDate: String
-  /// At most 20 characters: ECPay refuses a longer one with RtnCode 2009005.
-  public var reason: String
+/// An invoice by its number and the day it was issued, as `voidInvoice` and a look-up by number name it to ECPay. What
+/// ECPay answers about an invoice gives it as `numberAndDay`; a program that has stored the two texts makes it of them.
+public struct EcpayInvoiceNumberAndDay: Equatable, Sendable {
+  /// Never empty.
+  public let number: String
+  /// The day as ECPay wrote it, `yyyy-MM-dd` or `yyyy/MM/dd`. ECPay's documents take either
+  /// (https://developers.ecpay.com.tw/7906/ and https://developers.ecpay.com.tw/7923/, read 2026-12-26).
+  public let day: String
 
-  public init(invoiceNo: String, invoiceDate: String, reason: String) {
-    self.invoiceNo = invoiceNo
-    self.invoiceDate = invoiceDate
-    self.reason = reason
+  /// `issuedAt` is a day, or a day and a time behind a space, as ECPay writes them: `2026-12-24`, `2026/12/24 07:30:00`.
+  /// Nil where `number` is empty, or where `issuedAt` does not begin with such a day that stands alone. Whether the calendar
+  /// has the day is not looked at.
+  public init?(number: String, issuedAt: String) {
+    guard !number.isEmpty, let day = dayAtTheStart(of: issuedAt) else { return nil }
+    self.init(uncheckedNumber: number, day: day)
+  }
+
+  /// Looks at neither text: the public initializer has, and a test gives one here that no program can, to say what ECPay or
+  /// this package does with it.
+  init(uncheckedNumber number: String, day: String) {
+    self.number = number
+    self.day = day
   }
 
   public static func == (a: Self, b: Self) -> Bool {
-    sameBytes(a.texts, b.texts)
+    sameBytes(a.number, b.number) && sameBytes(a.day, b.day)
   }
+}
 
-  private var texts: [String] {
-    [invoiceNo, invoiceDate, reason]
+/// The first ten characters of `text` where they are four digits, two and two with a `-` or a `/` twice between them, and
+/// nothing or a space follows; nil for any other text.
+private func dayAtTheStart(of text: String) -> String? {
+  let start = Array(text.utf8.prefix(11))
+  guard start.count == 10 || (start.count == 11 && start[10] == UInt8(ascii: " ")) else {
+    return nil
   }
+  let separator = start[4]
+  guard separator == UInt8(ascii: "-") || separator == UInt8(ascii: "/"), start[7] == separator
+  else { return nil }
+  for (index, byte) in start.prefix(10).enumerated() where index != 4 && index != 7 {
+    guard (UInt8(ascii: "0")...UInt8(ascii: "9")).contains(byte) else { return nil }
+  }
+  return String(decoding: start.prefix(10), as: UTF8.self)
+}
 
-  func wireJSON(merchantID: String) -> JSONValue {
-    .object([
-      .init("MerchantID", .string(merchantID)),
-      .init("InvoiceNo", .string(invoiceNo)),
-      .init("InvoiceDate", .string(invoiceDate)),
-      .init("Reason", .string(reason)),
-    ])
+/// The payload of ECPay's `Invalid` (作廢發票), whose document (https://developers.ecpay.com.tw/7906/) requires each member.
+func voidInvoiceWireJSON(
+  merchantID: String, invoice: EcpayInvoiceNumberAndDay, reason: String
+) throws(EcpayError) -> JSONValue {
+  guard !reason.isEmpty else {
+    throw .validation(
+      call: .invalid,
+      "the Reason is empty: give why the invoice is voided, in 20 characters at most")
   }
+  return .object([
+    .init("MerchantID", .string(merchantID)),
+    .init("InvoiceNo", .string(invoice.number)),
+    .init("InvoiceDate", .string(invoice.day)),
+    .init("Reason", .string(reason)),
+  ])
 }
 
 /// What ECPay's `Invalid` answers `voidInvoice` with.
@@ -500,7 +536,7 @@ public struct EcpayFoundInvoice: Equatable, Sendable {
   public var iisCarrierNum: String
   public var iisLoveCode: String
   public var iisIP: String
-  /// `yyyy-MM-dd HH:mm:ss`
+  /// When the invoice was issued, `yyyy-MM-dd HH:mm:ss` by ECPay's document.
   public var iisCreateDate: String
   /// 1 for an invoice that was issued, and 0 for one that was cancelled (註銷). `standing` says it.
   public var iisIssueStatus: EcpayLooseValue?
@@ -519,6 +555,11 @@ public struct EcpayFoundInvoice: Equatable, Sendable {
   public var posBarCode: String
   public var qrCodeLeft: String
   public var qrCodeRight: String
+
+  /// The invoice as `voidInvoice` and a look-up by number take it. Nil where `iisCreateDate` does not begin with a day.
+  public var numberAndDay: EcpayInvoiceNumberAndDay? {
+    EcpayInvoiceNumberAndDay(number: iisNumber, issuedAt: iisCreateDate)
+  }
 
   // Internal, and with no default: a member the decoder leaves out does not compile.
   init(
@@ -636,14 +677,13 @@ public struct EcpayFoundInvoice: Equatable, Sendable {
 public enum EcpayLookUpInvoiceQuery: Equatable, Sendable {
   /// By the `RelateNumber` it was issued with, whose letters ECPay takes as the same in either case.
   case relateNumber(String)
-  /// By its number and the day it was issued, `yyyy-MM-dd`: the first ten characters of `Issue`'s `InvoiceDate`.
-  case invoice(no: String, date: String)
+  /// By its number and the day it was issued, as `issueInvoice` and `lookUpInvoice` give them in `numberAndDay`.
+  case invoice(EcpayInvoiceNumberAndDay)
 
   public static func == (a: Self, b: Self) -> Bool {
     switch (a, b) {
     case (.relateNumber(let a), .relateNumber(let b)): sameBytes(a, b)
-    case (.invoice(let noA, let dateA), .invoice(let noB, let dateB)):
-      sameBytes(noA, noB) && sameBytes(dateA, dateB)
+    case (.invoice(let a), .invoice(let b)): a == b
     case (.relateNumber, _), (.invoice, _): false
     }
   }
@@ -660,17 +700,9 @@ func lookUpInvoiceWireJSON(
         call: .getIssue, "the RelateNumber is empty: give the one the invoice was issued with")
     }
     members.append(.init("RelateNumber", .string(relateNumber)))
-  case .invoice(let no, let date):
-    guard !no.isEmpty else {
-      throw .validation(call: .getIssue, "the InvoiceNo is empty: give the invoice's number")
-    }
-    guard !date.isEmpty else {
-      throw .validation(
-        call: .getIssue,
-        "the InvoiceDate is empty: give the day the invoice was issued, yyyy-MM-dd")
-    }
-    members.append(.init("InvoiceNo", .string(no)))
-    members.append(.init("InvoiceDate", .string(date)))
+  case .invoice(let invoice):
+    members.append(.init("InvoiceNo", .string(invoice.number)))
+    members.append(.init("InvoiceDate", .string(invoice.day)))
   }
   return .object(members)
 }
@@ -982,10 +1014,10 @@ func decodeLookUpInvoiceOutput(
     try checkReply(
       to: .getIssue, isAbout: asked, member: "RelateNumber",
       answered: try members.string("IIS_Relate_Number"))
-  case .invoice(let asked, _):
+  case .invoice(let asked):
     // One with no number is no other invoice's: `foundInvoice` refuses it, by an error with what the answer does say.
     if let answered = textThatIsThere("IIS_Number", in: value) {
-      try checkReply(to: .getIssue, isAbout: asked, member: "InvoiceNo", answered: answered)
+      try checkReply(to: .getIssue, isAbout: asked.number, member: "InvoiceNo", answered: answered)
     }
   }
   members.takeTheInvoiceForTheOneOfTheCall()

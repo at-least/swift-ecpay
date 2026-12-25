@@ -46,6 +46,23 @@ import Testing
         """)
   }
 
+  @Test func anInvoiceWithNoDayIsNotVoidedAndIsNamedToBeVoidedByHand() async {
+    #expect(throws: Never.self) { try first.toVoid() }
+    let undated = StageInvoice(no: "AB12345678", issuedAt: "")
+    let error = await #expect(throws: StageInvoiceMayStand.self) {
+      try await afterCleanUp(.success(7), relateNumber: "SE1", invoice: undated) {
+        _ = try undated.toVoid()
+      }
+    }
+    #expect(
+      error?.description == """
+        the invoice with RelateNumber SE1 may stand at ECPay's stage and is to be voided by hand: void invoice \
+        AB12345678 of "" with voidInvoice. The clean-up failed: stage says that invoice "AB12345678" was issued at "", \
+        where a number and a day, yyyy-MM-dd or yyyy/MM/dd, were wanted: look the invoice up for its day
+        Nothing was thrown before the clean-up; an expectation that failed is reported on its own.
+        """)
+  }
+
   /// What `issuedOrVoided` throws, nil for nothing, and the numbers of the invoices it voided, where `Issue` throws
   /// `failure` and the look-up answers `found`, or throws `lookUpThrows` where that is nil.
   private func outcome(

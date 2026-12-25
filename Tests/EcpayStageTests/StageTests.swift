@@ -66,7 +66,7 @@ private let relateNumberUsed: Int64 = 5_070_357
         itemTaxType: .dutiable, itemAmount: 25),
     ]
     let issued = try await withStageInvoice(input) { issued in
-      let day = String(issued.invoiceDate.prefix(10))
+      let numberAndDay = try #require(issued.numberAndDay)
       #expect(issued.rtnCode == 1)
       #expect(issued.invoiceNo.count == 10)
       #expect(issued.randomNumber.count == 4)
@@ -87,7 +87,7 @@ private let relateNumberUsed: Int64 = 5_070_357
       #expect(read.items?.map(\.itemPrice) == [37.5, 25])
       #expect(read.items?.map(\.itemAmount) == [75, 25])
 
-      let byNumber = try await foundOnStage(.invoice(no: issued.invoiceNo, date: day))
+      let byNumber = try await foundOnStage(.invoice(numberAndDay))
       #expect(byNumber.iisRelateNumber == relateNumber)
 
       switch try await issueOnStage(
@@ -107,9 +107,7 @@ private let relateNumberUsed: Int64 = 5_070_357
 
       let longReason = try await stageAnswer { () async throws(EcpayError) in
         try await client.voidInvoice(
-          EcpayVoidInvoiceInput(
-            invoiceNo: issued.invoiceNo, invoiceDate: day, reason: "a reason of 21 chars."),
-          now: Date())
+          numberAndDay, reason: "a reason of 21 chars.", now: Date())
       }
       switch longReason {
       case .accepted:
@@ -144,12 +142,9 @@ private let relateNumberUsed: Int64 = 5_070_357
       #expect(message == "B2C開立發票 自訂編號重覆，請重新設定")
     }
 
+    let numberAndDay = try #require(issued.numberAndDay)
     let again = try await stageAnswer { () async throws(EcpayError) in
-      try await client.voidInvoice(
-        EcpayVoidInvoiceInput(
-          invoiceNo: issued.invoiceNo, invoiceDate: String(issued.invoiceDate.prefix(10)),
-          reason: "stage test"),
-        now: Date())
+      try await client.voidInvoice(numberAndDay, reason: "stage test", now: Date())
     }
     switch again {
     case .accepted:
@@ -289,7 +284,8 @@ private let relateNumberUsed: Int64 = 5_070_357
     let client = try stageInvoiceClient.get()
     do {
       let answer = try await client.lookUpInvoice(
-        .invoice(no: "ZZ00000000", date: "20261225"), now: Date())
+        .invoice(EcpayInvoiceNumberAndDay(uncheckedNumber: "ZZ00000000", day: "20261225")),
+        now: Date())
       Issue.record(
         "stage answered GetIssue with the InvoiceDate 20261225 by \(answer), where it was to refuse it with TransCode 110"
       )

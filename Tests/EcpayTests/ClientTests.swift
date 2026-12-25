@@ -481,7 +481,7 @@ import Testing
     ),
     (
       .replyForAnotherInvoice(call: .invalid, member: "InvoiceNo", asked: "a", answered: "b"),
-      #"ecpay Invalid: ECPay's reply is about the invoice of InvoiceNo "b", and "a" was asked about: take nothing from it. ECPay may have voided the invoice: look it up with lookUpInvoice, by .invoice(no:date:) or .relateNumber(_:), and see by the standing of the invoice it finds whether that is voided, before you send again"#,
+      #"ecpay Invalid: ECPay's reply is about the invoice of InvoiceNo "b", and "a" was asked about: take nothing from it. ECPay may have voided the invoice: look it up with lookUpInvoice, by .invoice(_:) or .relateNumber(_:), and see by the standing of the invoice it finds whether that is voided, before you send again"#,
       .unknown
     ),
     (
@@ -574,8 +574,9 @@ import Testing
       payment.queryTradeInfo
     let _: (EcpayIssueInvoiceInput, Date) async throws(EcpayError) -> EcpayIssueInvoiceOutput =
       invoice.issueInvoice
-    let _: (EcpayVoidInvoiceInput, Date) async throws(EcpayError) -> EcpayVoidInvoiceOutput =
-      invoice.voidInvoice
+    let _:
+      (EcpayInvoiceNumberAndDay, String, Date) async throws(EcpayError) -> EcpayVoidInvoiceOutput =
+        invoice.voidInvoice
     let _: (EcpayLookUpInvoiceQuery, Date) async throws(EcpayError) -> EcpayLookUpInvoiceOutput =
       invoice.lookUpInvoice
   }
@@ -601,7 +602,7 @@ import Testing
     }
     #expect(
       EcpayError.noAnswer(call: .invalid, "r").description
-        == "ecpay Invalid: r. ECPay may have voided the invoice: look it up with lookUpInvoice, by .invoice(no:date:) or .relateNumber(_:), and see by the standing of the invoice it finds whether that is voided, before you send again"
+        == "ecpay Invalid: r. ECPay may have voided the invoice: look it up with lookUpInvoice, by .invoice(_:) or .relateNumber(_:), and see by the standing of the invoice it finds whether that is voided, before you send again"
     )
   }
 

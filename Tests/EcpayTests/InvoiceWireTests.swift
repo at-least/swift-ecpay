@@ -72,8 +72,7 @@ let lookUpInvoiceCiphertext =
   @Test func anInvalidPayloadAndAGetIssuePayloadKeepTheirExactBytes() throws {
     #expect(
       text(
-        EcpayVoidInvoiceInput(invoiceNo: "AB12345678", invoiceDate: "2024-01-02", reason: "註銷訂單")
-          .wireJSON(merchantID: "2000132"))
+        try voidInvoiceWireJSON(merchantID: "2000132", invoice: numberAndDay(), reason: "註銷訂單"))
         == #"{"MerchantID":"2000132","InvoiceNo":"AB12345678","InvoiceDate":"2024-01-02","Reason":"註銷訂單"}"#
     )
     #expect(
@@ -82,7 +81,7 @@ let lookUpInvoiceCiphertext =
     #expect(
       text(
         try lookUpInvoiceWireJSON(
-          merchantID: "2000132", query: .invoice(no: "AB12345678", date: "2024-01-02")))
+          merchantID: "2000132", query: .invoice(numberAndDay())))
         == #"{"MerchantID":"2000132","InvoiceNo":"AB12345678","InvoiceDate":"2024-01-02"}"#)
   }
 

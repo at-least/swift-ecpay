@@ -78,9 +78,7 @@ struct TextComparison: Sendable, CustomTestStringConvertible {
     TextComparison("EcpayIssueInvoiceInput") { text in
       blankIssueInput { $0.customerName = text } != blankIssueInput { $0.customerName = "1" }
     },
-    TextComparison("EcpayVoidInvoiceInput") { text in
-      blankVoidInput { $0.reason = text } != blankVoidInput { $0.reason = "1" }
-    },
+    TextComparison("EcpayInvoiceNumberAndDay") { numberAndDay($0, $0) != numberAndDay("1", "1") },
     TextComparison("EcpayLookUpInvoiceQuery") {
       EcpayLookUpInvoiceQuery.relateNumber($0) != EcpayLookUpInvoiceQuery.relateNumber("1")
     },
@@ -217,13 +215,15 @@ struct TextComparison: Sendable, CustomTestStringConvertible {
           { $0.vat = .taxIncluded },
         ]) == [])
     #expect(
-      faultsOfEquality(
-        of: blankVoidInput(), texts: [\.invoiceNo, \.invoiceDate, \.reason]) == [])
+      wronglyCompared([
+        numberAndDay(composed, composed), numberAndDay(decomposed, composed),
+        numberAndDay(composed, decomposed),
+      ]) == [])
     #expect(
       wronglyCompared([
         EcpayLookUpInvoiceQuery.relateNumber(composed), .relateNumber(decomposed),
-        .invoice(no: composed, date: composed), .invoice(no: decomposed, date: composed),
-        .invoice(no: composed, date: decomposed),
+        .invoice(numberAndDay(composed, composed)), .invoice(numberAndDay(decomposed, composed)),
+        .invoice(numberAndDay(composed, decomposed)),
       ]) == [])
   }
 
