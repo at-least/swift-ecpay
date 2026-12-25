@@ -137,6 +137,18 @@ let slowestTextAsAString: String = {
     .joined()
 }()
 
+/// The invoice of `output`, where the look-up is to have found one.
+func foundInvoice(in output: EcpayLookUpInvoiceOutput) throws -> EcpayFoundInvoice {
+  guard case .invoice(let found) = output else {
+    throw LookUpFoundNoInvoice(output: output)
+  }
+  return found
+}
+
+struct LookUpFoundNoInvoice: Error {
+  var output: EcpayLookUpInvoiceOutput
+}
+
 /// The error of `Data`, in the answer to `call`, that could not be read for what is wrong at `step`.
 func unreadable(_ call: EcpayCall?, _ step: EcpayUnreadableData.Step) -> EcpayError {
   .dataUnreadable(call: call, EcpayUnreadableData(stepForServerLog: step))

@@ -210,11 +210,13 @@ import Testing
   }
 
   @Test func anInvoiceWhoseAnswerLeavesItsNumberOutIsToBeLookedUpByHand() async throws {
-    let end = try await outcome(
-      of: .bodyReadFailed(call: .issue, "it broke off"),
-      found: Self.answer(
-        #"{"RtnCode":1,"IIS_Relate_Number":"SE1","IIS_Issue_Status":"1","IIS_Invalid_Status":"0"}"#),
-      voidThrows: voidFailure)
+    let noNumber = try #require(throws: EcpayError.self) {
+      try Self.answer(
+        #"{"RtnCode":1,"IIS_Relate_Number":"SE1","IIS_Issue_Status":"1","IIS_Invalid_Status":"0"}"#)
+    }
+    let end = await outcome(
+      of: .bodyReadFailed(call: .issue, "it broke off"), found: nil, lookUpThrows: noNumber)
+    #expect(end.voided == [])
     #expect(
       (end.error as? StageInvoiceMayStand)?.description.contains(
         #"look it up with lookUpInvoice(.relateNumber("SE1")) and void what that finds with voidInvoice."#

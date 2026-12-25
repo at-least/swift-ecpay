@@ -47,9 +47,10 @@ encrypted as ECPay specifies:
 - `EcpayInvoiceClient.voidInvoice(_:now:)`: `Invalid` (作廢發票). A reply that names another invoice than the one to be
   voided is refused.
 - `EcpayInvoiceClient.lookUpInvoice(_:now:)`: `GetIssue` (查詢發票), by `RelateNumber` or by the invoice's number and date.
-  It returns the invoice (`rtnCode` 1) or that there is none (2); any other `RtnCode` is an error, and so is a reply with
-  another invoice than the one asked for. `finding` is `.noInvoice`, or `.invoice` with whether that invoice stands, was
-  voided (作廢) or was cancelled (註銷); a reply with an invoice that does not say it is an error.
+  It returns `.invoice` with the invoice, or `.noInvoice` with ECPay's message where ECPay says that there is none; every
+  other answer is an error, and so is a reply with another invoice than the one asked for. The invoice's `standing` says
+  whether it stands, was voided (作廢) or was cancelled (註銷); a reply with an invoice that does not say it, or that does not
+  give the invoice's number, is an error.
 
 Each client takes a `platformID`: the platform (特約合作平台商) a merchant's requests are made through, or nil.
 
@@ -225,8 +226,6 @@ enum InvoicingError: Error, Equatable {
   /// The trade's invoice was voided (作廢) or cancelled (註銷). ECPay takes a RelateNumber once, so where the trade is to
   /// have another invoice, that one needs a RelateNumber of its own.
   case invoiceDoesNotStand(tradeNo: String, invoiceNo: String)
-  /// ECPay says that the trade has an invoice, and names no number.
-  case invoiceHasNoNumber(tradeNo: String)
 }
 
 /// Asks ECPay whether the trade is paid and, if so, issues its invoice, unless it has one: the invoice's number, or nil
@@ -249,20 +248,16 @@ func invoicePaidTrade(clients: EcpayClients, tradeNo: String) async throws -> St
   guard let amount = trade.tradeAmt.flatMap({ Int64($0) }) else {
     throw InvoicingError.amountIsNoNumber(tradeNo: tradeNo, amount: trade.tradeAmt)
   }
-  // The look-up returns two answers, 1 for the invoice and 2 for none, and throws any other: an invoice is issued only
-  // where ECPay says that there is none.
-  let existing = try await clients.invoice.lookUpInvoice(.relateNumber(tradeNo), now: Date())
-  // That an invoice was found does not say that it stands: `finding` says both. An answer with an invoice that does not say
-  // whether it stands is thrown too.
-  switch existing.finding {
+  // The look-up returns the invoice or ECPay's word that there is none, and throws every other answer: an invoice is issued
+  // only where ECPay says that there is none.
+  switch try await clients.invoice.lookUpInvoice(.relateNumber(tradeNo), now: Date()) {
   case .noInvoice: break
-  case .invoice(.stands):
-    guard !existing.iisNumber.isEmpty else {
-      throw InvoicingError.invoiceHasNoNumber(tradeNo: tradeNo)
+  case .invoice(let found):
+    // That an invoice was found does not say that it stands. An answer that does not say whether it does is thrown too.
+    guard found.standing == .stands else {
+      throw InvoicingError.invoiceDoesNotStand(tradeNo: tradeNo, invoiceNo: found.iisNumber)
     }
-    return existing.iisNumber
-  case .invoice(.voided), .invoice(.cancelled), .invoice(.cancelledAndVoided):
-    throw InvoicingError.invoiceDoesNotStand(tradeNo: tradeNo, invoiceNo: existing.iisNumber)
+    return found.iisNumber
   }
   let issued = try await clients.invoice.issueInvoice(
     EcpayIssueInvoiceInput(
@@ -293,17 +288,17 @@ Every failure is an `EcpayError`. A program tells one from another by its case, 
 - `.notSent`: ECPay got nothing. What the error names is mended, and the call is made again.
 - `.refused`: ECPay said no, and its code and message say why. A RelateNumber that ECPay has already taken is refused too,
   though its invoice may stand: look it up with `lookUpInvoice(.relateNumber(_:))` before you tell a buyer that there is
-  none. A `lookUpInvoice` that is refused does not say that there is no invoice either, whatever ECPay's message: only an
-  answer with `RtnCode` 2 does, and that is returned, as `.noInvoice`. Issue and void nothing by a refusal.
+  none. A `lookUpInvoice` that is refused does not say that there is no invoice either, whatever ECPay's message: only
+  `.noInvoice` does, which is returned and never thrown. Issue and void nothing by a refusal.
 - `.unknown`: no answer came, or one that cannot be read whole or does not say what ECPay did; an answer with status 500
   is one of these, but for the two named below. After `issueInvoice` and `voidInvoice` ECPay may have issued or voided the
   invoice: look it up with `lookUpInvoice` before you send again. `queryTradeInfo` and `lookUpInvoice` change nothing at
   ECPay, and can be made again. A look-up that failed does not say that there is no invoice: issue and void nothing by
   what its error leaves unsaid.
 
-`EcpayError.unexpectedReply` is an answer that cannot be read whole, or one with an invoice that does not say whether it
-stands. Where it names an invoice, the error has the number, and says by a value whether that invoice is the one the call
-was about:
+`EcpayError.unexpectedReply` is an answer that cannot be read whole, or one with an invoice that does not give its number or
+does not say whether it stands. Where it names an invoice, the error has the number, and says by a value whether that
+invoice is the one the call was about:
 
 - `.theOneTheCallWasAbout`: ECPay said that the call was done, and what could not be read is another part of its answer.
   After `issueInvoice` the number is the one ECPay says it issued. After `lookUpInvoice` it is the invoice that was asked
@@ -312,9 +307,9 @@ was about:
   `lookUpInvoice`, `standing`: whether the invoice stands, was voided or was cancelled. A nil `standing` says that the
   answer did not say it, and never that there is no invoice: a program then does not rely on the invoice and issues no
   other. It looks it up again, and where that fails the same way, somebody looks in ECPay's merchant console.
-- `.notKnownToBeTheOneTheCallWasAbout`: ECPay's code could not be read, or says that there is no invoice, or what the
-  look-up named the invoice by could not be read. Take no number from it. After `issueInvoice` or `voidInvoice`, look the
-  invoice up; a look-up may be made again, and where it fails the same way, look in ECPay's merchant console.
+- `.notKnownToBeTheOneTheCallWasAbout`: ECPay's code could not be read, or what the look-up named the invoice by could not
+  be read. Take no number from it. After `issueInvoice` or `voidInvoice`, look the invoice up; a look-up may be made again,
+  and where it fails the same way, look in ECPay's merchant console.
 
 Where the error names no invoice, no number could be read. It does not say that ECPay found or issued none.
 

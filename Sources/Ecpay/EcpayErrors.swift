@@ -15,7 +15,7 @@ public enum EcpayCall: String, Equatable, Sendable {
     case .issue:
       "ECPay may have issued the invoice: look it up with lookUpInvoice(.relateNumber(_:)) before you send again"
     case .invalid:
-      "ECPay may have voided the invoice: look it up with lookUpInvoice, by .invoice(no:date:) or .relateNumber(_:), whose finding says whether it is voided, before you send again"
+      "ECPay may have voided the invoice: look it up with lookUpInvoice, by .invoice(no:date:) or .relateNumber(_:), and see by the standing of the invoice it finds whether that is voided, before you send again"
     case .queryTradeInfo:
       "The call changes nothing at ECPay, and may be made again"
     case .getIssue:
@@ -31,7 +31,7 @@ public enum EcpayRequestOutcome: Equatable, Sendable {
   /// ECPay got the request and did not do what it asks. `issueInvoice` with a `RelateNumber` that ECPay took before is
   /// refused too, and the invoice that took it may stand: look it up with `lookUpInvoice(.relateNumber(_:))` before you
   /// tell a buyer that there is none. A `lookUpInvoice` that is refused does not say that there is no invoice either,
-  /// whatever ECPay's message: only an answer with `RtnCode` 2 does, and that is returned.
+  /// whatever ECPay's message: only `.noInvoice` does, which `lookUpInvoice` returns and never throws.
   case refused
   /// ECPay may have done what the request asks: no answer came, or one that cannot be read whole or is about something else,
   /// or one with status 500 or another that is not 2xx, or one with a `TransCode` that is not known to be a refusal. After `issueInvoice` and `voidInvoice` the invoice may be issued or voided: look it up before you send the
@@ -66,9 +66,8 @@ public enum EcpayInvoiceNamedInReply: Equatable, Sendable {
   /// `voidInvoice` never throws it.
   case theOneTheCallWasAbout(
     invoiceNo: String, invoiceDate: String?, standing: EcpayInvoiceStanding?)
-  /// It is not known that the number is of the invoice of the call: the `RtnCode` could not be read, or it is the 2 that a
-  /// look-up is answered with where there is no invoice, or what the look-up named the invoice by could not be read. Take
-  /// no number from it.
+  /// It is not known that the number is of the invoice of the call: the `RtnCode` could not be read, or what the look-up
+  /// named the invoice by could not be read. Take no number from it.
   ///
   /// This is so too where the number is the very one that the call gave: without a `RtnCode` that was read as 1, the answer
   /// does not say that anything was done or found.
@@ -142,9 +141,9 @@ public enum EcpayError: Error, Equatable, Sendable, CustomStringConvertible {
   case transCode(call: EcpayCall, code: Int64, message: String)
   case notAnEnvelope(call: EcpayCall, body: String)
   /// The `Data` of an invoice reply is not what ECPay's document says: `reason` names the member, and not its
-  /// value, which may be a buyer's. It is thrown too for a reply to a look-up that found an invoice and does not say whether
-  /// that stands: of `IIS_Issue_Status` and `IIS_Invalid_Status` alone `reason` says the value, where it is a string or a
-  /// number of at most three characters, all printable ASCII.
+  /// value, which may be a buyer's. It is thrown too for a reply to a look-up that found an invoice and does not give its
+  /// number, or does not say whether it stands: of `IIS_Issue_Status` and `IIS_Invalid_Status` alone `reason` says the value,
+  /// where it is a string or a number of at most three characters, all printable ASCII.
   ///
   /// `invoice` is the invoice that the reply names, and says whether it is known to be the one the call was about, and then
   /// also its date and whether it stands, each where the reply gave it. It is nil where the reply's `InvoiceNo`, or
@@ -278,7 +277,7 @@ public enum EcpayError: Error, Equatable, Sendable, CustomStringConvertible {
     case .validation(let call, let message):
       "ecpay\(call.map { " " + $0.rawValue } ?? ""): \(message)"
     case .api(let call, let code, let message):
-      "ecpay \(call.rawValue): ECPay refused it with RtnCode \(code) and says \(bodyExcerpt(message)): look to what that names\(call == .getIssue ? ". This error does not say that there is no invoice: only an answer with RtnCode 2 does" : "")"
+      "ecpay \(call.rawValue): ECPay refused it with RtnCode \(code) and says \(bodyExcerpt(message)): look to what that names\(call == .getIssue ? ". This error does not say that there is no invoice: only the .noInvoice that lookUpInvoice returns does" : "")"
     case .httpStatus(let call, let status, let body):
       "ecpay \(call.rawValue): the answer has HTTP status \(status), where 200 was wanted, and the body \(bodyExcerpt(body)): look to what that names"
     case .httpStatusBodyReadFailed(let call, let status, let reason):

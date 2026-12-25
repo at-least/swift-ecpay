@@ -302,7 +302,7 @@ import Testing
     ),
     (
       .api(call: .getIssue, code: 9, message: "查無資料"),
-      #"ecpay GetIssue: ECPay refused it with RtnCode 9 and says "查無資料": look to what that names. This error does not say that there is no invoice: only an answer with RtnCode 2 does"#,
+      #"ecpay GetIssue: ECPay refused it with RtnCode 9 and says "查無資料": look to what that names. This error does not say that there is no invoice: only the .noInvoice that lookUpInvoice returns does"#,
       .refused
     ),
     (
@@ -451,7 +451,7 @@ import Testing
     ),
     (
       .replyForAnotherInvoice(call: .invalid, member: "InvoiceNo", asked: "a", answered: "b"),
-      #"ecpay Invalid: ECPay's reply is about the invoice of InvoiceNo "b", and "a" was asked about: take nothing from it. ECPay may have voided the invoice: look it up with lookUpInvoice, by .invoice(no:date:) or .relateNumber(_:), whose finding says whether it is voided, before you send again"#,
+      #"ecpay Invalid: ECPay's reply is about the invoice of InvoiceNo "b", and "a" was asked about: take nothing from it. ECPay may have voided the invoice: look it up with lookUpInvoice, by .invoice(no:date:) or .relateNumber(_:), and see by the standing of the invoice it finds whether that is voided, before you send again"#,
       .unknown
     ),
     (
@@ -534,7 +534,7 @@ import Testing
     }
     #expect(
       EcpayError.noAnswer(call: .invalid, "r").description
-        == "ecpay Invalid: r. ECPay may have voided the invoice: look it up with lookUpInvoice, by .invoice(no:date:) or .relateNumber(_:), whose finding says whether it is voided, before you send again"
+        == "ecpay Invalid: r. ECPay may have voided the invoice: look it up with lookUpInvoice, by .invoice(no:date:) or .relateNumber(_:), and see by the standing of the invoice it finds whether that is voided, before you send again"
     )
   }
 

@@ -104,6 +104,24 @@ func stage<Value>(_ call: () async throws(EcpayError) -> Value) async throws -> 
   try await stageAnswer(call).accepted()
 }
 
+/// Stage was to find an invoice for `query`, and says with `message` that there is none.
+struct StageFoundNoInvoice: Error {
+  var query: EcpayLookUpInvoiceQuery
+  var message: String
+}
+
+/// The invoice that stage finds for `query`, which it is expected to find.
+func foundOnStage(_ query: EcpayLookUpInvoiceQuery) async throws -> EcpayFoundInvoice {
+  let client = try stageInvoiceClient.get()
+  let answer = try await stage { () async throws(EcpayError) in
+    try await client.lookUpInvoice(query, now: Date())
+  }
+  switch answer {
+  case .invoice(let found): return found
+  case .noInvoice(let message): throw StageFoundNoInvoice(query: query, message: message)
+  }
+}
+
 /// POSTs to a stage URL with the package's own transport and returns the answer, whatever its status.
 func stagePost(_ body: String, contentType: String, to endpoint: String) async throws -> HTTPAnswer
 {
@@ -142,7 +160,7 @@ func stageEnvelope(action: String, payload: String, timestamp: Date) async throw
 /// ECPay's stage may hold an invoice that no test voided: a person has to void it.
 struct StageInvoiceMayStand: Error, CustomStringConvertible {
   var relateNumber: String
-  /// The invoice, nil where no answer told of it; one whose answer left its number out is looked up by hand too.
+  /// The invoice, nil where no answer told its number.
   var invoice: StageInvoice?
   /// An invoice of the same RelateNumber that is not the one meant, as its own test voids it.
   var known: StageInvoice?
@@ -154,9 +172,7 @@ struct StageInvoiceMayStand: Error, CustomStringConvertible {
   var description: String {
     let other = known.map { ", unless it is invoice \($0.no), which its own test voids" } ?? ""
     let byHand =
-      invoice.flatMap {
-        $0.no.isEmpty ? nil : "void invoice \($0.no) of \($0.day) with voidInvoice"
-      }
+      invoice.map { "void invoice \($0.no) of \($0.day) with voidInvoice" }
       ?? "look it up with lookUpInvoice(.relateNumber(\"\(relateNumber)\")) and void what that finds with voidInvoice\(other)"
     let before =
       failure.map { "Before the clean-up the test had thrown: \($0)" }
@@ -253,11 +269,9 @@ func issuedOrVoided(
     do {
       let invoice: StageInvoice
       do {
-        let answer = try await lookUp()
-        guard answer.rtnCode != noSuchInvoice, answer.iisNumber != known?.no else {
-          throw StageInvoiceNotFoundYet()
-        }
-        invoice = StageInvoice(no: answer.iisNumber, issuedAt: answer.iisCreateDate)
+        guard case .invoice(let answered) = try await lookUp(), answered.iisNumber != known?.no
+        else { throw StageInvoiceNotFoundYet() }
+        invoice = StageInvoice(no: answered.iisNumber, issuedAt: answered.iisCreateDate)
       } catch EcpayError.unexpectedReply(
         .getIssue, let reason, .theOneTheCallWasAbout(let no, let date?, _)) where no != known?.no
       {
@@ -296,8 +310,6 @@ func withStageInvoice(
   }
 }
 
-/// The `RtnCode` of a `GetIssue` that finds nothing.
-let noSuchInvoice: Int64 = 2
 /// The `RtnCode` of an `Invalid` for an invoice that is voided already.
 let voidedAlready: Int64 = 5_070_453
 

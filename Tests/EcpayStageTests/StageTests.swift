@@ -70,10 +70,7 @@ private let relateNumberUsed: Int64 = 5_070_357
       #expect(issued.invoiceNo.count == 10)
       #expect(issued.randomNumber.count == 4)
 
-      let read = try await stage { () async throws(EcpayError) in
-        try await client.lookUpInvoice(.relateNumber(relateNumber), now: Date())
-      }
-      #expect(read.rtnCode == 1)
+      let read = try await foundOnStage(.relateNumber(relateNumber))
       #expect(read.iisNumber == issued.invoiceNo)
       #expect(read.iisRelateNumber == relateNumber)
       #expect(read.iisRandomNumber == issued.randomNumber)
@@ -82,17 +79,14 @@ private let relateNumberUsed: Int64 = 5_070_357
       #expect(read.iisSalesAmount?.text == "100")
       #expect(read.iisIssueStatus?.text == "1")
       #expect(read.iisInvalidStatus?.text == "0")
-      #expect(read.finding == .invoice(.stands))
+      #expect(read.standing == .stands)
       #expect(read.iisMerID?.text == client.merchantID)
       #expect(read.items?.map(\.itemName) == [trickyText, "whole numbers"])
       #expect(read.items?.map(\.itemCount) == [2, 1])
       #expect(read.items?.map(\.itemPrice) == [37.5, 25])
       #expect(read.items?.map(\.itemAmount) == [75, 25])
 
-      let byNumber = try await stage { () async throws(EcpayError) in
-        try await client.lookUpInvoice(.invoice(no: issued.invoiceNo, date: day), now: Date())
-      }
-      #expect(byNumber.rtnCode == 1)
+      let byNumber = try await foundOnStage(.invoice(no: issued.invoiceNo, date: day))
       #expect(byNumber.iisRelateNumber == relateNumber)
 
       switch try await issueOnStage(
@@ -129,14 +123,11 @@ private let relateNumberUsed: Int64 = 5_070_357
 
     // ECPay's document of GetIssue has IIS_Invalid_Status tell a voided invoice, 1 for one that is, beside the RtnCode 1
     // of every invoice that is found. README's example relies on it.
-    let voided = try await stage { () async throws(EcpayError) in
-      try await client.lookUpInvoice(.relateNumber(relateNumber), now: Date())
-    }
-    #expect(voided.rtnCode == 1)
+    let voided = try await foundOnStage(.relateNumber(relateNumber))
     #expect(voided.iisNumber == issued.invoiceNo)
     #expect(voided.iisInvalidStatus?.text == "1")
     #expect(voided.iisIssueStatus?.text == "1")
-    #expect(voided.finding == .invoice(.voided))
+    #expect(voided.standing == .voided)
 
     // ECPay's document of Issue has a RelateNumber used once: a voided invoice's is not free again.
     switch try await issueOnStage(
@@ -172,7 +163,6 @@ private let relateNumberUsed: Int64 = 5_070_357
 
   @Test(arguments: ["ecpayCarrier", "printed", "donated"])
   func stageAcceptsTheFlagsOfAnInvoiceAndReturnsThem(_ kind: String) async throws {
-    let client = try stageInvoiceClient.get()
     let relateNumber = uniqueNumber("SF")
     var input = issueInput(relateNumber)
     switch kind {
@@ -187,9 +177,7 @@ private let relateNumberUsed: Int64 = 5_070_357
       input.loveCode = "168001"
     }
     try await withStageInvoice(input) { issued in
-      let read = try await stage { () async throws(EcpayError) in
-        try await client.lookUpInvoice(.relateNumber(relateNumber), now: Date())
-      }
+      let read = try await foundOnStage(.relateNumber(relateNumber))
       #expect(read.iisNumber == issued.invoiceNo)
       switch kind {
       case "ecpayCarrier":
@@ -271,9 +259,7 @@ private let relateNumberUsed: Int64 = 5_070_357
     let unknown = try await stage { () async throws(EcpayError) in
       try await client.lookUpInvoice(.relateNumber(relateNumber), now: Date())
     }
-    #expect(unknown.rtnCode == 2)
-    #expect(unknown.rtnMsg == "查無發票資料，請重新確認")
-    #expect(unknown.iisNumber.isEmpty)
+    #expect(unknown == .noInvoice(message: "查無發票資料，請重新確認"))
 
     let raw = try await stageEnvelope(
       action: "GetIssue",
@@ -301,7 +287,7 @@ private let relateNumberUsed: Int64 = 5_070_357
     do {
       let answer = try await client.lookUpInvoice(
         .invoice(no: "ZZ00000000", date: "20261225"), now: Date())
-      Issue.record("stage took the InvoiceDate 20261225: \(answer.rtnCode) \(answer.rtnMsg)")
+      Issue.record("stage took the InvoiceDate 20261225: \(answer)")
     } catch {
       switch error {
       case .notSent(_, let reason), .noAnswer(_, let reason):
@@ -320,7 +306,7 @@ private let relateNumberUsed: Int64 = 5_070_357
     let client = try stageInvoiceClientWithOtherKeys.get()
     do {
       let answer = try await client.lookUpInvoice(.relateNumber(uniqueNumber("SK")), now: Date())
-      Issue.record("stage read Data it could not decrypt: \(answer.rtnCode) \(answer.rtnMsg)")
+      Issue.record("stage read Data it could not decrypt: \(answer)")
     } catch {
       switch error {
       case .notSent(_, let reason), .noAnswer(_, let reason):
@@ -340,7 +326,7 @@ private let relateNumberUsed: Int64 = 5_070_357
     let longPast = Date(timeIntervalSince1970: 1_600_000_000)
     do {
       let answer = try await client.lookUpInvoice(.relateNumber(uniqueNumber("ST")), now: longPast)
-      Issue.record("stage answered a Timestamp of 2020: \(answer.rtnCode) \(answer.rtnMsg)")
+      Issue.record("stage answered a Timestamp of 2020: \(answer)")
     } catch {
       switch error {
       case .notSent(_, let reason), .noAnswer(_, let reason):

@@ -33,8 +33,11 @@ struct TextComparison: Sendable, CustomTestStringConvertible {
     TextComparison("EcpayVoidInvoiceOutput") { text in
       blankVoidOutput { $0.rtnMsg = text } != blankVoidOutput { $0.rtnMsg = "1" }
     },
-    TextComparison("EcpayLookUpInvoiceOutput") { text in
-      blankLookUpOutput { $0.rtnMsg = text } != blankLookUpOutput { $0.rtnMsg = "1" }
+    TextComparison("EcpayFoundInvoice") { text in
+      blankFoundInvoice { $0.rtnMsg = text } != blankFoundInvoice { $0.rtnMsg = "1" }
+    },
+    TextComparison("EcpayLookUpInvoiceOutput") {
+      EcpayLookUpInvoiceOutput.noInvoice(message: $0) != .noInvoice(message: "1")
     },
     TextComparison("EcpayLooseValue") {
       EcpayLooseValue(value: .string($0)) != EcpayLooseValue(value: .string("1"))
@@ -157,7 +160,7 @@ struct TextComparison: Sendable, CustomTestStringConvertible {
     #expect(loose != EcpayLooseValue(value: .string(decomposed)))
     #expect(
       faultsOfEquality(
-        of: blankLookUpOutput { $0.items = [blankItem { $0.itemName = composed }] },
+        of: blankFoundInvoice { $0.items = [blankItem { $0.itemName = composed }] },
         texts: [
           \.rtnMsg, \.channelPartner, \.iisNumber, \.iisRelateNumber, \.iisCustomerID,
           \.iisIdentifier, \.iisCustomerName, \.iisCustomerAddr, \.iisCustomerPhone,
@@ -167,7 +170,7 @@ struct TextComparison: Sendable, CustomTestStringConvertible {
           \.invoiceRemark, \.posBarCode, \.qrCodeLeft, \.qrCodeRight,
         ],
         others: [
-          { $0.rtnCode = 1 }, { $0.finding = .invoice(.stands) }, { $0.iisMerID = loose },
+          { $0.standing = .voided }, { $0.iisMerID = loose },
           { $0.iisCategory = loose },
           { $0.specialTaxType = loose }, { $0.iisTaxRate = loose }, { $0.iisTaxAmount = loose },
           { $0.iisSalesAmount = loose }, { $0.iisIssueStatus = loose },
@@ -230,11 +233,17 @@ struct TextComparison: Sendable, CustomTestStringConvertible {
       ]) == [])
   }
 
-  @Test func aFindingIsEqualOnlyToTheSameOne() {
+  @Test func whatALookUpReturnsIsEqualOnlyToTheSameCaseWithTheSameBytes() {
     #expect(
       wronglyCompared([
-        EcpayLookUpFinding.noInvoice, .invoice(.stands), .invoice(.voided), .invoice(.cancelled),
-        .invoice(.cancelledAndVoided),
+        EcpayLookUpInvoiceOutput.noInvoice(message: composed), .noInvoice(message: decomposed),
+        .invoice(blankFoundInvoice { $0.rtnMsg = composed }),
+        .invoice(blankFoundInvoice { $0.rtnMsg = decomposed }),
+        .invoice(
+          blankFoundInvoice {
+            $0.rtnMsg = composed
+            $0.standing = .cancelled
+          }),
       ]) == [])
   }
 

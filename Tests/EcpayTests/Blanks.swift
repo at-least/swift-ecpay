@@ -47,11 +47,11 @@ func blankVoidOutput(
   return output
 }
 
-func blankLookUpOutput(
-  _ change: (inout EcpayLookUpInvoiceOutput) -> Void = { _ in }
-) -> EcpayLookUpInvoiceOutput {
-  var output = EcpayLookUpInvoiceOutput(
-    rtnCode: 0, rtnMsg: "", finding: .noInvoice, iisMerID: nil, channelPartner: "", iisNumber: "",
+func blankFoundInvoice(
+  _ change: (inout EcpayFoundInvoice) -> Void = { _ in }
+) -> EcpayFoundInvoice {
+  var output = EcpayFoundInvoice(
+    standing: .stands, rtnMsg: "", iisMerID: nil, channelPartner: "", iisNumber: "",
     iisRelateNumber: "",
     iisCustomerID: "", iisIdentifier: "", iisCustomerName: "", iisCustomerAddr: "",
     iisCustomerPhone: "", iisCustomerEmail: "", iisClearanceMark: "", iisType: "",

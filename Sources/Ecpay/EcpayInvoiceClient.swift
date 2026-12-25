@@ -64,7 +64,7 @@ public struct EcpayInvoiceClient: Sendable, CustomStringConvertible, CustomDebug
   ///
   /// After an error whose `requestOutcome` is `.unknown`, as when no answer came, ECPay may have voided the invoice:
   /// look it up with `lookUpInvoice`, by `.invoice(no:date:)`, both of which `input` has, or by `.relateNumber(_:)`, before
-  /// you send again. Its `finding` says whether it is voided.
+  /// you send again. The `standing` of the invoice that is found says whether it is voided.
   @discardableResult
   public func voidInvoice(
     _ input: EcpayVoidInvoiceInput, now: Date
@@ -75,17 +75,17 @@ public struct EcpayInvoiceClient: Sendable, CustomStringConvertible, CustomDebug
   }
 
   /// Looks a B2C invoice up by ECPay's `GetIssue` (查詢發票), sending `now` as the request's `Timestamp`. Two answers are
-  /// returned: the invoice, with `RtnCode` 1, and that there is none, with `RtnCode` 2, which ECPay's stage gives and its
+  /// returned: `.invoice`, for ECPay's `RtnCode` 1, and `.noInvoice`, for its `RtnCode` 2, which ECPay's stage gives and its
   /// document does not say. Any other `RtnCode` says neither and throws `.api`. An invoice that is found is the one of
   /// `query`: a reply whose `RelateNumber`, or, for a query by number and day, whose number is another's throws
   /// `.replyForAnotherInvoice`. The day is ECPay's to compare, and is in `iisCreateDate`.
   ///
-  /// An invoice that was voided or cancelled is found as any other: `finding` says whether it stands. A reply with an
-  /// invoice that does not say so, by an `IIS_Issue_Status` and an `IIS_Invalid_Status` of 1 or 0 each, throws
-  /// `.unexpectedReply`.
+  /// An invoice that was voided or cancelled is found as any other: its `standing` says whether it stands. A reply with an
+  /// invoice that does not say so, by an `IIS_Issue_Status` and an `IIS_Invalid_Status` of 1 or 0 each, or that does not give
+  /// the invoice's number, throws `.unexpectedReply`.
   ///
-  /// No error says that there is no invoice, which the `RtnCode` 2 alone does: issue and void nothing by what an error
-  /// leaves unsaid.
+  /// No error says that there is no invoice, which `.noInvoice` alone does: issue and void nothing by what an error leaves
+  /// unsaid.
   public func lookUpInvoice(
     _ query: EcpayLookUpInvoiceQuery, now: Date
   ) async throws(EcpayError) -> EcpayLookUpInvoiceOutput {
