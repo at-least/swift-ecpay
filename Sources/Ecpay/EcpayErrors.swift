@@ -15,7 +15,7 @@ public enum EcpayCall: String, Equatable, Sendable {
     case .issue:
       "ECPay may have issued the invoice: look it up with lookUpInvoice(.relateNumber(_:)) before you send again"
     case .invalid:
-      "ECPay may have voided the invoice: look it up with lookUpInvoice, by .invoice(no:date:) or .relateNumber(_:), whose standing says whether it is voided, before you send again"
+      "ECPay may have voided the invoice: look it up with lookUpInvoice, by .invoice(no:date:) or .relateNumber(_:), whose finding says whether it is voided, before you send again"
     case .queryTradeInfo:
       "The call changes nothing at ECPay, and may be made again"
     case .getIssue:
@@ -52,8 +52,9 @@ public enum EcpayInvoiceNamedInReply: Equatable, Sendable {
   /// `voidInvoice` and a look-up by number take. It is nil where the answer has none, or an empty one, or one that is no
   /// string.
   ///
-  /// `standing` is what the answer to a look-up says of whether the invoice stands. It is nil where one of its two statuses
-  /// is missing or is none that ECPay's document names, and always after `issueInvoice`, whose answer has no status.
+  /// `standing` is what the answer to a look-up says of whether the invoice stands. Nil says only that the answer did not
+  /// say it, and never that there is no invoice: one of its two statuses is missing or is none that ECPay's document names.
+  /// After `issueInvoice` it is always nil, as that answer has no status.
   ///
   /// Of `issueInvoice` it is the invoice that ECPay says it issued. Its answer names no `RelateNumber`, so that the
   /// `RtnCode` of 1 and the number are all there is to know it by.

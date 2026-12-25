@@ -51,7 +51,8 @@ func blankLookUpOutput(
   _ change: (inout EcpayLookUpInvoiceOutput) -> Void = { _ in }
 ) -> EcpayLookUpInvoiceOutput {
   var output = EcpayLookUpInvoiceOutput(
-    rtnCode: 0, rtnMsg: "", iisMerID: nil, channelPartner: "", iisNumber: "", iisRelateNumber: "",
+    rtnCode: 0, rtnMsg: "", finding: .noInvoice, iisMerID: nil, channelPartner: "", iisNumber: "",
+    iisRelateNumber: "",
     iisCustomerID: "", iisIdentifier: "", iisCustomerName: "", iisCustomerAddr: "",
     iisCustomerPhone: "", iisCustomerEmail: "", iisClearanceMark: "", iisType: "",
     iisCategory: nil, iisTaxType: "", zeroTaxRateReason: "", specialTaxType: nil, iisTaxRate: nil,

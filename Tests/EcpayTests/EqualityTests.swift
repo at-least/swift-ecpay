@@ -167,7 +167,8 @@ struct TextComparison: Sendable, CustomTestStringConvertible {
           \.invoiceRemark, \.posBarCode, \.qrCodeLeft, \.qrCodeRight,
         ],
         others: [
-          { $0.rtnCode = 1 }, { $0.iisMerID = loose }, { $0.iisCategory = loose },
+          { $0.rtnCode = 1 }, { $0.finding = .invoice(.stands) }, { $0.iisMerID = loose },
+          { $0.iisCategory = loose },
           { $0.specialTaxType = loose }, { $0.iisTaxRate = loose }, { $0.iisTaxAmount = loose },
           { $0.iisSalesAmount = loose }, { $0.iisIssueStatus = loose },
           { $0.iisInvalidStatus = loose }, { $0.iisUploadStatus = loose },
@@ -226,6 +227,14 @@ struct TextComparison: Sendable, CustomTestStringConvertible {
         .theOneTheCallWasAbout(invoiceNo: composed, invoiceDate: composed, standing: nil),
         .notKnownToBeTheOneTheCallWasAbout(invoiceNo: composed),
         .notKnownToBeTheOneTheCallWasAbout(invoiceNo: decomposed),
+      ]) == [])
+  }
+
+  @Test func aFindingIsEqualOnlyToTheSameOne() {
+    #expect(
+      wronglyCompared([
+        EcpayLookUpFinding.noInvoice, .invoice(.stands), .invoice(.voided), .invoice(.cancelled),
+        .invoice(.cancelledAndVoided),
       ]) == [])
   }
 

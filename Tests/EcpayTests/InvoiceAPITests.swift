@@ -143,7 +143,8 @@ import Testing
     #expect(
       out
         == EcpayLookUpInvoiceOutput(
-          rtnCode: 1, rtnMsg: "查詢成功", iisMerID: string("2000132"), channelPartner: "1",
+          rtnCode: 1, rtnMsg: "查詢成功", finding: .invoice(.stands), iisMerID: string("2000132"),
+          channelPartner: "1",
           iisNumber: "UV11100012", iisRelateNumber: "20181028000000020",
           iisCustomerID: "customer-7", iisIdentifier: "0000000000",
           iisCustomerName: "綠界科技股份有限公司", iisCustomerAddr: "106台北市南港區發票街1號1樓",
@@ -784,7 +785,7 @@ import Testing
           #"{"RtnCode":1,"IIS_Relate_Number":"o1","IIS_Issue_Status":\#(issue),"IIS_Invalid_Status":\#(invalid)}"#
         let found = try decodeLookUpInvoiceOutput(
           parseJSON(json.utf8), askedFor: .relateNumber("o1"))
-        #expect(found.standing == standing, "\(json)")
+        #expect(found.finding == .invoice(standing), "\(json)")
       }
     }
   }
@@ -895,7 +896,7 @@ import Testing
       let none = try decodeLookUpInvoiceOutput(
         parseJSON(#"{"RtnCode":2\#(statuses)}"#.utf8), askedFor: .relateNumber("o1"))
       #expect(none.rtnCode == 2)
-      #expect(none.standing == nil, "\(statuses)")
+      #expect(none.finding == .noInvoice, "\(statuses)")
     }
   }
 

@@ -174,16 +174,16 @@ func invoicePaidTrade(clients: EcpayClients, tradeNo: String) async throws -> St
   // The look-up returns two answers, 1 for the invoice and 2 for none, and throws any other: an invoice is issued only
   // where ECPay says that there is none.
   let existing = try await clients.invoice.lookUpInvoice(.relateNumber(tradeNo), now: Date())
-  // That an invoice was found does not say that it stands: `standing` does, and it is nil where there is none. An answer
-  // with an invoice that does not say whether it stands is thrown too.
-  switch existing.standing {
-  case nil: break
-  case .stands:
+  // That an invoice was found does not say that it stands: `finding` says both. An answer with an invoice that does not say
+  // whether it stands is thrown too.
+  switch existing.finding {
+  case .noInvoice: break
+  case .invoice(.stands):
     guard !existing.iisNumber.isEmpty else {
       throw InvoicingError.invoiceHasNoNumber(tradeNo: tradeNo)
     }
     return existing.iisNumber
-  case .voided, .cancelled, .cancelledAndVoided:
+  case .invoice(.voided), .invoice(.cancelled), .invoice(.cancelledAndVoided):
     throw InvoicingError.invoiceDoesNotStand(tradeNo: tradeNo, invoiceNo: existing.iisNumber)
   }
   let issued = try await clients.invoice.issueInvoice(

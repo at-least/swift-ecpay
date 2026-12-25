@@ -419,13 +419,6 @@ public struct EcpayLooseValue: Equatable, Sendable {
     case .null, .bool, .array, .object: nil
     }
   }
-
-  /// True for 1 and false for 0, each as a number or as a string, and nil for anything else.
-  fileprivate var isOneAndNotZero: Bool? {
-    guard let text else { return nil }
-    if sameBytes(text, "1") { return true }
-    return sameBytes(text, "0") ? false : nil
-  }
 }
 
 /// Whether an invoice that `lookUpInvoice` found stands, by the two members in which ECPay says it. ECPay's document of
@@ -444,10 +437,8 @@ public enum EcpayInvoiceStanding: Equatable, Sendable {
   /// `IIS_Invalid_Status` 1.
   case cancelledAndVoided
 
-  /// Nil where one of the two is missing or is none that ECPay's document names.
-  init?(issueStatus: EcpayLooseValue?, invalidStatus: EcpayLooseValue?) {
-    guard let isIssued = issueStatus?.isOneAndNotZero, let isVoided = invalidStatus?.isOneAndNotZero
-    else { return nil }
+  /// `isIssued` is whether `IIS_Issue_Status` is 1, and not 0, and `isVoided` the same of `IIS_Invalid_Status`.
+  init(isIssued: Bool, isVoided: Bool) {
     self =
       switch (isIssued, isVoided) {
       case (true, false): .stands
@@ -458,11 +449,24 @@ public enum EcpayInvoiceStanding: Equatable, Sendable {
   }
 }
 
+/// What a look-up that was answered found: ECPay's word that there is no invoice, or the invoice, by whether it stands.
+public enum EcpayLookUpFinding: Equatable, Sendable {
+  /// ECPay says that there is no invoice: `RtnCode` 2.
+  case noInvoice
+  /// There is an invoice: `RtnCode` 1, with both statuses.
+  case invoice(EcpayInvoiceStanding)
+}
+
 /// What ECPay's `GetIssue` answers `lookUpInvoice` with. `rtnCode` is ECPay's own: 1 where the invoice was found, and 2
-/// where there is none, with every text but `rtnMsg` empty. `standing` says whether an invoice that was found stands.
+/// where there is none, with every text but `rtnMsg` empty. `finding` says which of the two it is, and of an invoice
+/// whether it stands.
 public struct EcpayLookUpInvoiceOutput: Equatable, Sendable {
   public var rtnCode: Int64
   public var rtnMsg: String
+  /// Whether there is an invoice, by `rtnCode`, and whether it stands, by `iisIssueStatus` and `iisInvalidStatus`, as the
+  /// answer said them. An answer with an invoice that does not say whether it stands is never returned: it is thrown as
+  /// `EcpayError.unexpectedReply`.
+  public var finding: EcpayLookUpFinding
   public var iisMerID: EcpayLooseValue?
   public var channelPartner: String
   public var iisNumber: String
@@ -489,9 +493,9 @@ public struct EcpayLookUpInvoiceOutput: Equatable, Sendable {
   public var iisIP: String
   /// `yyyy-MM-dd HH:mm:ss`
   public var iisCreateDate: String
-  /// 1 for an invoice that was issued, and 0 for one that was cancelled (註銷). `standing` reads it.
+  /// 1 for an invoice that was issued, and 0 for one that was cancelled (註銷). `finding` says it.
   public var iisIssueStatus: EcpayLooseValue?
-  /// 1 for an invoice that was voided (作廢), and 0 for one that was not. `standing` reads it.
+  /// 1 for an invoice that was voided (作廢), and 0 for one that was not. `finding` says it.
   public var iisInvalidStatus: EcpayLooseValue?
   public var iisUploadStatus: EcpayLooseValue?
   public var iisUploadDate: String
@@ -507,18 +511,11 @@ public struct EcpayLookUpInvoiceOutput: Equatable, Sendable {
   public var qrCodeLeft: String
   public var qrCodeRight: String
 
-  /// Whether the invoice stands, by `iisIssueStatus` and `iisInvalidStatus`. In what `lookUpInvoice` returns it is nil only
-  /// where `rtnCode` is 2, which says that there is no invoice: an answer with an invoice that does not say whether it
-  /// stands is thrown as `EcpayError.unexpectedReply`.
-  public var standing: EcpayInvoiceStanding? {
-    rtnCode == 1
-      ? EcpayInvoiceStanding(issueStatus: iisIssueStatus, invalidStatus: iisInvalidStatus) : nil
-  }
-
   // Internal, and with no default: a member the decoder leaves out does not compile.
   init(
     rtnCode: Int64,
     rtnMsg: String,
+    finding: EcpayLookUpFinding,
     iisMerID: EcpayLooseValue?,
     channelPartner: String,
     iisNumber: String,
@@ -562,6 +559,7 @@ public struct EcpayLookUpInvoiceOutput: Equatable, Sendable {
   ) {
     self.rtnCode = rtnCode
     self.rtnMsg = rtnMsg
+    self.finding = finding
     self.iisMerID = iisMerID
     self.channelPartner = channelPartner
     self.iisNumber = iisNumber
@@ -605,7 +603,8 @@ public struct EcpayLookUpInvoiceOutput: Equatable, Sendable {
   }
 
   public static func == (a: Self, b: Self) -> Bool {
-    sameBytes(a.texts, b.texts) && a.rtnCode == b.rtnCode && a.iisMerID == b.iisMerID
+    sameBytes(a.texts, b.texts) && a.rtnCode == b.rtnCode && a.finding == b.finding
+      && a.iisMerID == b.iisMerID
       && a.iisCategory == b.iisCategory && a.specialTaxType == b.specialTaxType
       && a.iisTaxRate == b.iisTaxRate && a.iisTaxAmount == b.iisTaxAmount
       && a.iisSalesAmount == b.iisSalesAmount && a.iisIssueStatus == b.iisIssueStatus
@@ -735,9 +734,7 @@ private struct ReplyMembers {
       invoiceNo: invoiceNo,
       invoiceDate: textThatIsThere(
         call == .getIssue ? "IIS_Create_Date" : "InvoiceDate", in: object),
-      standing: call == .getIssue
-        ? EcpayInvoiceStanding(
-          issueStatus: loose("IIS_Issue_Status"), invalidStatus: loose("IIS_Invalid_Status")) : nil)
+      standing: call == .getIssue ? try? standing() : nil)
   }
 
   /// ECPay's `RtnCode`, which every answer has: 1 for done, and any other for refused.
@@ -791,20 +788,27 @@ private struct ReplyMembers {
     return EcpayLooseValue(value: member)
   }
 
-  /// Refuses a status that is missing or is neither 1 nor 0, as a number or as a string: without it the answer does not say
-  /// whether the invoice stands.
-  func requireOneOrZero(_ name: String) throws(EcpayError) {
+  /// Whether the invoice stands, by both statuses that `GetIssue` gives of it.
+  func standing() throws(EcpayError) -> EcpayInvoiceStanding {
+    EcpayInvoiceStanding(
+      isIssued: try isOneAndNotZero("IIS_Issue_Status"),
+      isVoided: try isOneAndNotZero("IIS_Invalid_Status"))
+  }
+
+  /// Whether the status `name` is 1, and not 0, each as a number or as a string. One that is missing or is anything else is
+  /// refused: without it the answer does not say whether the invoice stands.
+  private func isOneAndNotZero(_ name: String) throws(EcpayError) -> Bool {
     let wanted = "1 or 0"
     guard let member = object.member(name) else {
       throw .unexpectedReply(
         call: call, reason: "\(name) is missing, where \(wanted) was wanted", invoice: namedInvoice)
     }
-    guard EcpayLooseValue(value: member).isOneAndNotZero == nil else { return }
-    switch member {
-    case .number, .string:
-      throw unexpected(name, is: member, thatIs: "neither 1 nor 0", wanted: wanted)
-    case .null, .bool, .array, .object: throw unexpected(name, is: member, wanted: wanted)
+    guard let text = EcpayLooseValue(value: member).text else {
+      throw unexpected(name, is: member, wanted: wanted)
     }
+    if sameBytes(text, "1") { return true }
+    if sameBytes(text, "0") { return false }
+    throw unexpected(name, is: member, thatIs: "neither 1 nor 0", wanted: wanted)
   }
 
   func items() throws(EcpayError) -> [EcpayInvoiceItem]? {
@@ -919,7 +923,10 @@ func decodeLookUpInvoiceOutput(
   guard rtnCode == 1 || rtnCode == 2 else {
     throw .api(call: .getIssue, code: rtnCode, message: members.rtnMsg())
   }
-  if rtnCode == 1 {
+  let finding: EcpayLookUpFinding
+  if rtnCode == 2 {
+    finding = .noInvoice
+  } else {
     switch query {
     case .relateNumber(let asked):
       try checkReply(
@@ -931,12 +938,12 @@ func decodeLookUpInvoiceOutput(
         answered: try members.string("IIS_Number"))
     }
     members.takeTheInvoiceForTheOneOfTheCall()
-    try members.requireOneOrZero("IIS_Issue_Status")
-    try members.requireOneOrZero("IIS_Invalid_Status")
+    finding = .invoice(try members.standing())
   }
   return EcpayLookUpInvoiceOutput(
     rtnCode: rtnCode,
     rtnMsg: members.rtnMsg(),
+    finding: finding,
     iisMerID: members.loose("IIS_Mer_ID"),
     channelPartner: try members.string("ChannelPartner"),
     iisNumber: try members.string("IIS_Number"),

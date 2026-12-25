@@ -47,8 +47,8 @@ encrypted as ECPay specifies:
   voided is refused.
 - `EcpayInvoiceClient.lookUpInvoice(_:now:)`: `GetIssue` (查詢發票), by `RelateNumber` or by the invoice's number and date.
   It returns the invoice (`rtnCode` 1) or that there is none (2); any other `RtnCode` is an error, and so is a reply with
-  another invoice than the one asked for. `standing` says of the invoice whether it stands, was voided (作廢) or was
-  cancelled (註銷), and is nil where there is none; a reply with an invoice that does not say it is an error.
+  another invoice than the one asked for. `finding` is `.noInvoice`, or `.invoice` with whether that invoice stands, was
+  voided (作廢) or was cancelled (註銷); a reply with an invoice that does not say it is an error.
 
 Each client takes a `platformID`: the platform (特約合作平台商) a merchant's requests are made through, or nil.
 
@@ -251,16 +251,16 @@ func invoicePaidTrade(clients: EcpayClients, tradeNo: String) async throws -> St
   // The look-up returns two answers, 1 for the invoice and 2 for none, and throws any other: an invoice is issued only
   // where ECPay says that there is none.
   let existing = try await clients.invoice.lookUpInvoice(.relateNumber(tradeNo), now: Date())
-  // That an invoice was found does not say that it stands: `standing` does, and it is nil where there is none. An answer
-  // with an invoice that does not say whether it stands is thrown too.
-  switch existing.standing {
-  case nil: break
-  case .stands:
+  // That an invoice was found does not say that it stands: `finding` says both. An answer with an invoice that does not say
+  // whether it stands is thrown too.
+  switch existing.finding {
+  case .noInvoice: break
+  case .invoice(.stands):
     guard !existing.iisNumber.isEmpty else {
       throw InvoicingError.invoiceHasNoNumber(tradeNo: tradeNo)
     }
     return existing.iisNumber
-  case .voided, .cancelled, .cancelledAndVoided:
+  case .invoice(.voided), .invoice(.cancelled), .invoice(.cancelledAndVoided):
     throw InvoicingError.invoiceDoesNotStand(tradeNo: tradeNo, invoiceNo: existing.iisNumber)
   }
   let issued = try await clients.invoice.issueInvoice(
@@ -307,9 +307,9 @@ was about:
   After `issueInvoice` the number is the one ECPay says it issued. After `lookUpInvoice` it is the invoice that was asked
   about, which may be voided or cancelled. Beside the number it has what else the answer gave, each nil where it did not:
   `invoiceDate`, whose first ten characters are the date that `voidInvoice` and a look-up by number take, and, after
-  `lookUpInvoice`, `standing`, the same value as in a look-up that is read whole. Where `standing` is nil after a look-up,
-  a program does not rely on the invoice: it looks it up again, and where that fails the same way, somebody looks in
-  ECPay's merchant console.
+  `lookUpInvoice`, `standing`: whether the invoice stands, was voided or was cancelled. A nil `standing` says that the
+  answer did not say it, and never that there is no invoice: a program then does not rely on the invoice and issues no
+  other. It looks it up again, and where that fails the same way, somebody looks in ECPay's merchant console.
 - `.notKnownToBeTheOneTheCallWasAbout`: ECPay's code could not be read, or says that there is no invoice, or what the
   look-up named the invoice by could not be read. Take no number from it. After `issueInvoice` or `voidInvoice`, look the
   invoice up; a look-up may be made again, and where it fails the same way, look in ECPay's merchant console.
