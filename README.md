@@ -144,11 +144,22 @@ func checkoutForm(
   return (action: client.checkoutURL, fields: fields)
 }
 
-/// What the shop wrote down when it made a checkout form.
+/// What the shop wrote down when it made a checkout form, and whether `answerToCallback`, or the shop's own asking, has
+/// marked it paid since.
 struct Order {
   var tradeNo: String
   var amount: Int
   var paid: Bool
+}
+
+/// Whether `trade` is one of BNPL (無卡分期), whose TradeStatus 1 alone is not taken for a payment. ECPay's document of
+/// QueryTradeInfo (https://developers.ecpay.com.tw/2890/) says of 1 that the trade is paid, and in its note for BNPL that the
+/// buyer's application succeeded and that the payment is told by the ReturnURL alone. What ECPay answers about a BNPL trade
+/// nobody has seen. So one is paid once a callback to the ReturnURL has said so with RtnCode 1 and the status is 1 too.
+///
+/// ECPay's list of payment types (https://developers.ecpay.com.tw/5686/) has BNPL_URICH and BNPL_ZINGALA, and may get more.
+func isBNPL(_ trade: EcpayQueryTradeInfoOutput) -> Bool {
+  trade.paymentType?.hasPrefix("BNPL") == true
 }
 
 /// What a ReturnURL handler answers ECPay. `body` is the decoded fields of the POST body, `order` finds the shop's own
@@ -164,6 +175,9 @@ struct Order {
 /// for CVS (in minutes) and BARCODE (in days), 7 days where it gives none and 30 at most; for CVS it is the last moment to
 /// print the slip, which has a deadline of its own on it. The shop asks about one order after another: ECPay answers calls
 /// that come too fast with status 403, and wants 30 minutes without one.
+///
+/// Its own asking marks no order paid whose trade `isBNPL`: status 1 is no word of the payment there. Where such an order
+/// stays unpaid with status 1, somebody looks the trade up in ECPay's merchant console.
 func answerToCallback(
   client: EcpayPaymentClient, body: [(name: String, value: String)],
   order: (String) -> Order?, markPaid: (String) -> Void, log: (String) -> Void
@@ -196,8 +210,10 @@ func answerToCallback(
   // sends, which is no payment.
   guard callback.field("SimulatePaid") != "1", !recorded.paid else { return "1|OK" }
   // ECPay's signature does not hold where one field ends and the next begins, so the callback says only which trade to ask
-  // ECPay about, and the answer alone says whether it is paid, and with what amount. Where many callbacks come at once,
-  // ECPay may answer this call with status 403 too, as one that comes too fast: the callback is then refused as below.
+  // ECPay about, and the answer alone says whether it is paid, and with what amount. Of a BNPL trade the answer does not say
+  // that for certain, as `isBNPL` tells: it is marked paid here because this callback has RtnCode 1 and the answer agrees.
+  // Where many callbacks come at once, ECPay may answer this call with status 403 too, as one that comes too fast: the
+  // callback is then refused as below.
   let trade: EcpayQueryTradeInfoOutput
   do {
     trade = try await client.queryTradeInfo(merchantTradeNo: tradeNo, now: Date())
@@ -228,19 +244,26 @@ enum InvoicingError: Error, Equatable {
   case invoiceDoesNotStand(tradeNo: String, invoiceNo: String)
 }
 
-/// Asks ECPay whether the trade is paid and, if so, issues its invoice, unless it has one: the invoice's number, or nil
-/// for a trade whose status is 0. That is one nobody has paid yet, and also one whose bank has not answered ECPay yet, or
-/// whose BNPL application is not decided. By ECPay's document of QueryTradeInfo, ask again ten minutes later for a card
-/// or TWQR; for ATM, CVS, BARCODE and BNPL, wait for the callback. Where none comes, the shop's own asking finds the
-/// payment, as `answerToCallback` says.
+/// Asks ECPay whether the trade of `order` is paid and, if so, issues its invoice, unless it has one: the invoice's number,
+/// or nil for a trade that is not known to be paid.
+///
+/// That is a trade whose status is 0: one nobody has paid yet, and also one whose bank has not answered ECPay yet, or whose
+/// BNPL application is not decided. By ECPay's document of QueryTradeInfo, ask again ten minutes later for a card or TWQR;
+/// for ATM, CVS, BARCODE and BNPL, wait for the callback. Where none comes, the shop's own asking finds the payment of any
+/// but BNPL, as `answerToCallback` says.
+///
+/// It is also a BNPL trade whose status is 1 and whose `order` is not marked paid: no callback has told of its payment, and
+/// the status alone does not, as `isBNPL` says.
 ///
 /// The trade's number is the invoice's RelateNumber too, and ECPay takes 123abc456 and 123ABC456 as one RelateNumber: of two
 /// trades whose numbers differ by letter case alone, the second is given the number of the first's invoice and has none of
 /// its own.
-func invoicePaidTrade(clients: EcpayClients, tradeNo: String) async throws -> String? {
+func invoicePaidTrade(clients: EcpayClients, order: Order) async throws -> String? {
+  let tradeNo = order.tradeNo
   let trade = try await clients.payment.queryTradeInfo(merchantTradeNo: tradeNo, now: Date())
   switch trade.tradeStatus {
-  case "1": break
+  case "1":
+    guard order.paid || !isBNPL(trade) else { return nil }
   case "0": return nil
   default:
     throw InvoicingError.tradeHasAnotherStatus(tradeNo: tradeNo, status: trade.tradeStatus)

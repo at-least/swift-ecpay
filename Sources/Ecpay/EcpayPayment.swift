@@ -335,14 +335,24 @@ public struct EcpayQueryTradeInfoOutput: Equatable, Sendable {
   public var tradeAmt: String? { field("TradeAmt") }
   /// `yyyy/MM/dd HH:mm:ss` in Taipei.
   public var paymentDate: String? { field("PaymentDate") }
+  /// How the trade was paid, as in ECPay's list (https://developers.ecpay.com.tw/5686/): `Credit_CreditCard`, and for BNPL
+  /// (無卡分期) `BNPL_URICH` and `BNPL_ZINGALA`.
   public var paymentType: String? { field("PaymentType") }
   public var handlingCharge: String? { field("HandlingCharge") }
   public var paymentTypeChargeFee: String? { field("PaymentTypeChargeFee") }
   /// `yyyy/MM/dd HH:mm:ss` in Taipei.
   public var tradeDate: String? { field("TradeDate") }
-  /// `"0"` not paid, or the bank has not answered ECPay yet, or a BNPL application is not decided; `"1"` paid; and
-  /// ECPay's document adds `"10200095"` for a payment that failed and `"10200163"` for a refused BNPL application. For a
-  /// `MerchantTradeNo` ECPay does not know, stage answers `"10200047"` with the request's own `MerchantID` and
+  /// ECPay's document of QueryTradeInfo (https://developers.ecpay.com.tw/2890/, read 2026-12-25) says of every trade: `"0"`
+  /// not paid (交易訂單成立未付款), which it answers too while the bank has not answered ECPay yet; `"1"` paid (交易訂單成立已付款);
+  /// `"10200095"` the payment failed.
+  ///
+  /// Its note for BNPL (無卡分期) says other things of the same values: `"0"` the buyer's application was received
+  /// (消費者申請已受理), `"1"` it succeeded (消費者申請成功), `"10200163"` it failed (消費者申請失敗), and the result of the payment
+  /// comes by the `ReturnURL` alone. The two statements do not agree on the `"1"` of a BNPL trade, one whose `paymentType`
+  /// starts with `BNPL`, and nobody has seen what ECPay answers about one. So take such a trade for paid only once a callback
+  /// to the `ReturnURL` that `verifiedCallback(_:)` verified has said so with `RtnCode` 1, and this is `"1"` too.
+  ///
+  /// For a `MerchantTradeNo` ECPay does not know, stage answers `"10200047"` with the request's own `MerchantID` and
   /// `MerchantTradeNo`, amounts of `0`, every date and `TradeNo` empty, and no `StoreID` or `CustomField` at all.
   public var tradeStatus: String? { field("TradeStatus") }
   public var customField1: String? { field("CustomField1") }
