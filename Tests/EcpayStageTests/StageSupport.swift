@@ -235,6 +235,10 @@ private func cannotHaveIssued(_ failure: any Error) -> Bool {
 /// Whatever else it throws but ECPay's refusal, a RtnCode ECPay sent, ECPay may have issued the invoice: `lookUp` then
 /// looks for it by its RelateNumber, `void` voids the one it finds, and the error goes on. Where that voids nothing, or
 /// finds `known` alone, which is not what this call issued, `StageInvoiceMayStand` is thrown.
+///
+/// A look-up whose answer cannot be read whole has found the invoice too where its error has the number and the date of the
+/// one it was about. It is voided whatever the answer says of whether it stands: ECPay refuses to void it a second time,
+/// and no run is to leave one standing.
 func issuedOrVoided(
   relateNumber: String, besides known: StageInvoice?,
   issue: () async throws(EcpayError) -> EcpayIssueInvoiceOutput,
@@ -247,11 +251,21 @@ func issuedOrVoided(
     if cannotHaveIssued(failure) { throw failure }
     var found: StageInvoice?
     do {
-      let answer = try await lookUp()
-      guard answer.rtnCode != noSuchInvoice, answer.iisNumber != known?.no else {
-        throw StageInvoiceNotFoundYet()
+      let invoice: StageInvoice
+      do {
+        let answer = try await lookUp()
+        guard answer.rtnCode != noSuchInvoice, answer.iisNumber != known?.no else {
+          throw StageInvoiceNotFoundYet()
+        }
+        invoice = StageInvoice(no: answer.iisNumber, issuedAt: answer.iisCreateDate)
+      } catch EcpayError.unexpectedReply(
+        .getIssue, let reason, .theOneTheCallWasAbout(let no, let date?, _)) where no != known?.no
+      {
+        Issue.record(
+          "the clean-up voids invoice \(no) by a look-up whose answer cannot be read whole: \(reason)",
+          severity: .warning)
+        invoice = StageInvoice(no: no, issuedAt: date)
       }
-      let invoice = StageInvoice(no: answer.iisNumber, issuedAt: answer.iisCreateDate)
       found = invoice
       try await void(invoice)
     } catch {

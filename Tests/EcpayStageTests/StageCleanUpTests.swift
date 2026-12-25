@@ -47,9 +47,10 @@ import Testing
   }
 
   /// What `issuedOrVoided` throws, nil for nothing, and the numbers of the invoices it voided, where `Issue` throws
-  /// `failure` and the look-up answers `found`, or throws where that is nil.
+  /// `failure` and the look-up answers `found`, or throws `lookUpThrows` where that is nil.
   private func outcome(
     of failure: EcpayError, besides known: StageInvoice? = nil, found: EcpayLookUpInvoiceOutput?,
+    lookUpThrows: any Error = StageUnreachable(reason: "the look-up's"),
     voidThrows: EcpayError? = nil
   ) async -> (error: (any Error)?, voided: [String]) {
     var voided: [String] = []
@@ -58,7 +59,7 @@ import Testing
         () async throws(EcpayError) in
         throw failure
       } lookUp: {
-        guard let found else { throw StageUnreachable(reason: "the look-up's") }
+        guard let found else { throw lookUpThrows }
         return found
       } void: { invoice in
         if let voidThrows { throw voidThrows }
@@ -219,6 +220,50 @@ import Testing
         #"look it up with lookUpInvoice(.relateNumber("SE1")) and void what that finds with voidInvoice."#
       )
         == true, "\(String(describing: end.error))")
+  }
+
+  /// What a look-up throws whose answer names invoice AB12345679 and has no IIS_Invalid_Status.
+  private func unreadableLookUp(date: String?) -> EcpayError {
+    .unexpectedReply(
+      call: .getIssue, reason: "IIS_Invalid_Status is missing",
+      invoice: .theOneTheCallWasAbout(invoiceNo: "AB12345679", invoiceDate: date, standing: nil))
+  }
+
+  @Test func anInvoiceOfALookUpThatCannotBeReadWholeIsVoidedByItsNumberAndDate() async {
+    let end = await outcome(
+      of: .bodyReadFailed(call: .issue, "it broke off"), besides: first, found: nil,
+      lookUpThrows: unreadableLookUp(date: "2026-12-24 07:31:00"))
+    #expect(end.voided == ["AB12345679"])
+    #expect(end.error as? EcpayError == .bodyReadFailed(call: .issue, "it broke off"))
+  }
+
+  @Test func anInvoiceOfALookUpThatCannotBeReadWholeIsNamedWhereItCannotBeVoided() async {
+    let end = await outcome(
+      of: .bodyReadFailed(call: .issue, "it broke off"), found: nil,
+      lookUpThrows: unreadableLookUp(date: "2026-12-24 07:31:00"), voidThrows: voidFailure)
+    #expect(
+      (end.error as? StageInvoiceMayStand)?.description.contains(
+        "void invoice AB12345679 of 2026-12-24 with voidInvoice.") == true,
+      "\(String(describing: end.error))")
+  }
+
+  @Test func aLookUpThatCannotBeReadWholeVoidsNothingWithNoDateOrForTheInvoiceKnownBefore() async {
+    let known = StageInvoice(no: "AB12345679", issuedAt: "2026-12-24 07:31:00")
+    let notKnownToBeIt = EcpayError.unexpectedReply(
+      call: .getIssue, reason: "RtnCode is missing",
+      invoice: .notKnownToBeTheOneTheCallWasAbout(invoiceNo: "AB12345679"))
+    for (besides, lookUpThrows) in [
+      (nil, unreadableLookUp(date: nil)), (nil, notKnownToBeIt),
+      (known, unreadableLookUp(date: "2026-12-24 07:31:00")),
+    ] as [(StageInvoice?, EcpayError)] {
+      let end = await outcome(
+        of: .bodyReadFailed(call: .issue, "it broke off"), besides: besides, found: nil,
+        lookUpThrows: lookUpThrows)
+      #expect(end.voided == [])
+      let error = end.error as? StageInvoiceMayStand
+      #expect(error?.cleanUp as? EcpayError == lookUpThrows)
+      #expect(error?.description.contains(#"names invoice "AB12345679""#) == true)
+    }
   }
 
   @Test func aLookUpThatFailsTellsWhyBesideWhatIssueFailedWith() async throws {
