@@ -98,11 +98,10 @@ private func parseProxy(_ raw: String) -> Result<ProxyEndpoint, ProxyFault> {
   else {
     return .failure(ProxyFault("is no http://host:port"))
   }
-  let port = components.port ?? 80
-  guard (1...65535).contains(port) else {
+  guard !writesPortOutOfBounds(components) else {
     return .failure(ProxyFault("has a port outside 1 to 65535"))
   }
-  return .success(ProxyEndpoint(host: host, port: port))
+  return .success(ProxyEndpoint(host: host, port: components.port ?? 80))
 }
 
 func trimUnicodeSpace(_ text: String) -> String {

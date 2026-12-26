@@ -980,6 +980,9 @@ private func sources(under directory: URL) throws -> [(path: String, text: Strin
       ("http://proxy.example:3128/?q=1", "is no http://host:port"),
       ("http://", "is no http://host:port"),
       ("http://proxy.example:0", "has a port outside 1 to 65535"),
+      ("http://proxy.example:65536", "has a port outside 1 to 65535"),
+      // longer than an Int, which `URLComponents.port` gives as nil
+      ("http://proxy.example:99999999999999999999", "has a port outside 1 to 65535"),
     ]
     for (value, reason) in refused {
       for variable in proxyVariables {
