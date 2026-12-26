@@ -120,6 +120,14 @@ let lookUpInvoiceCiphertext =
     }
   }
 
+  // The example in the documentation of `EcpayIssueInvoiceInput.salesAmount`.
+  @Test func amountsThatAddUpAsDoublesMayAddUpToLessAsTheyAreSent() throws {
+    let amount = 2.5 / 3
+    #expect(amount + amount + amount == 2.5)
+    // three times that is 2.4999999
+    #expect(try ecpayWireFloat(amount) == "0.8333333")
+  }
+
   @Test func anItemsNumberThatIsTooSmallTooLargeOrNotFiniteIsRefusedByWhatWasGiven() {
     // 0.000009999 would be 0.00001 once rounded, which is taken
     for value in [

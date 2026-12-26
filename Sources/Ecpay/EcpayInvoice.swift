@@ -188,6 +188,10 @@ public struct EcpayIssueInvoiceInput: Equatable, Sendable {
   public var recipient: EcpayInvoiceRecipient
   /// How the invoice is taxed.
   public var tax: EcpayInvoiceTax
+  /// The invoice's total with tax, in whole dollars. By ECPay's document it is the sum of the items' `ItemAmount`, rounded to a
+  /// whole number, half up (四捨五入). The amounts that count are those that are sent, each rounded to 7 decimals, and not the
+  /// Doubles: three of `2.5 / 3` add up to 2.5 as Doubles, which is 3, and to 2.4999999 as they are sent, which is 2. The two
+  /// are not compared here: ECPay judges them.
   public var salesAmount: Int64
   /// The tax in `salesAmount`. Nil leaves `TaxAmount` out, and ECPay computes the tax; 0 declares that it is 0, and any
   /// other number that it is that: ECPay's document allows a difference of 1 from the tax by the rules (電子發票實施作業要點).
