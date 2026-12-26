@@ -76,13 +76,7 @@ import Testing
     }
   }
 
-  @Test func bytesAndEscapesThatAreNoUnicodeTextAreRefused() {
-    #expect(throws: JSONReadError.invalidUTF8) {
-      try parseJSON([0x22, 0xFF, 0x22])
-    }
-    #expect(throws: JSONReadError.invalidUTF8) {
-      try parseJSON([0x22, 0xE6, 0xB8, 0x22])
-    }
+  @Test func escapesThatAreNoUnicodeTextAreRefused() {
     for lone in [#""\ud83d""#, #""\ude00""#, #""\ud83dx""#, #""\ud83dA""#, #""\ude00\ude00""#] {
       #expect(throws: JSONReadError.invalidUTF8, "\(lone)") {
         try read(lone)

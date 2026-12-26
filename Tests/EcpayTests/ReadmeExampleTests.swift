@@ -301,7 +301,7 @@ private let serverEnvironment = deadProxyEnvironment.merging([
         switch request.path {
         case "/Cashier/QueryTradeInfo/V5":
           return FakeAnswer(
-            body: signedTradeInfoReply([
+            body: try signedTradeInfoReply([
               (name: "MerchantID", value: stageMerchantID),
               (name: "MerchantTradeNo", value: "order0001"),
               (name: "TradeAmt", value: "300"), (name: "TradeStatus", value: "1"),
@@ -397,18 +397,18 @@ private let serverEnvironment = deadProxyEnvironment.merging([
   /// ECPay's signed answer about order0001.
   private func trade(
     status: String?, amount: String?, paymentType: String? = "Credit_CreditCard"
-  ) -> FakeAnswer {
+  ) throws -> FakeAnswer {
     var fields: [(name: String, value: String)] = [(name: "MerchantTradeNo", value: "order0001")]
     if let paymentType { fields.append((name: "PaymentType", value: paymentType)) }
     if let amount { fields.append((name: "TradeAmt", value: amount)) }
     if let status { fields.append((name: "TradeStatus", value: status)) }
-    return FakeAnswer(body: signedTradeInfoReply(fields))
+    return try FakeAnswer(body: signedTradeInfoReply(fields))
   }
 
   @Test func theExampleRefusesACallbackThatIsNotSignedOrIsAboutNoOrderAndAsksECPayNothing()
     async throws
   {
-    let paid = trade(status: "1", amount: "300")
+    let paid = try trade(status: "1", amount: "300")
     let forged = try await handling([(name: "CheckMacValue", value: "0")], trade: paid)
     #expect(forged.logged.count == 1)
     #expect(
@@ -427,7 +427,7 @@ private let serverEnvironment = deadProxyEnvironment.merging([
   }
 
   @Test func theExampleTakesACallbackThatIsNoNewPaymentAndAsksECPayNothing() async throws {
-    let paid = trade(status: "1", amount: "300")
+    let paid = try trade(status: "1", amount: "300")
     let notPaid =
       "a callback about order order0001 has RtnCode 10100058, and 1 alone is a payment: look the trade up in ECPay's merchant console"
     for (taken, logged) in [
@@ -481,7 +481,7 @@ private let serverEnvironment = deadProxyEnvironment.merging([
   func theExampleMarksABNPLOrderPaidOnceTheCallbackAndECPaysAnswerBothSaySo(
     _ paymentType: String
   ) async throws {
-    let succeeded = trade(status: "1", amount: "300", paymentType: paymentType)
+    let succeeded = try trade(status: "1", amount: "300", paymentType: paymentType)
     let paid = try await handling([(name: "PaymentType", value: paymentType)], trade: succeeded)
     #expect(paid.answer == "1|OK")
     #expect(paid.marked == ["order0001"])
@@ -505,7 +505,7 @@ private let serverEnvironment = deadProxyEnvironment.merging([
     paid: Bool = false, found: String = #"{"RtnCode":2}"#,
     issued: String = #"{"RtnCode":1,"InvoiceNo":"AB12345678"}"#
   ) async throws -> (result: Result<String?, any Error>, asked: [String]) {
-    let trade = trade(status: status, amount: amount, paymentType: paymentType)
+    let trade = try trade(status: status, amount: amount, paymentType: paymentType)
     let invoice = FakeAnswer(body: try encryptedEnvelope(json: found))
     let issue = FakeAnswer(body: try encryptedEnvelope(json: issued))
     let responder: @Sendable (Received) -> FakeAnswer = { request in

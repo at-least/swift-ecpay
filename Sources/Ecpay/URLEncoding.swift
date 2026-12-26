@@ -87,8 +87,8 @@ func queryUnescapeStrict(_ text: String) throws(QueryUnescapeError) -> String {
       i += 1
     }
   }
-  guard isValidUTF8(out) else { throw .invalidUTF8 }
-  return String(decoding: out, as: UTF8.self)
+  guard let text = String(validating: out, as: UTF8.self) else { throw .invalidUTF8 }
+  return text
 }
 
 private func percentEncode(

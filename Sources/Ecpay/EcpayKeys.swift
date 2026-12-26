@@ -15,6 +15,12 @@ public struct EcpayPaymentKeys: Equatable, Sendable, CustomStringConvertible,
     self.iv = iv
   }
 
+  /// Keys of any length: the CheckMacValue vectors with keys of one letter are signed with them.
+  init(uncheckedKey key: String, iv: String) {
+    self.key = key
+    self.iv = iv
+  }
+
   public var description: String { "EcpayPaymentKeys(key: ***, iv: ***)" }
   public var debugDescription: String { description }
   public var customMirror: Mirror { Mirror(self, children: EmptyCollection()) }
@@ -25,7 +31,7 @@ public struct EcpayPaymentKeys: Equatable, Sendable, CustomStringConvertible,
   public func checkMacValue(
     _ params: [(name: String, value: String)], encryptType: EcpayEncryptType
   ) -> String {
-    checkMacValueFor(params: params, hashKey: key, hashIV: iv, encryptType: encryptType)
+    checkMacValueFor(params: params, keys: self, encryptType: encryptType)
   }
 }
 
@@ -68,9 +74,10 @@ public struct EcpayInvoiceKeys: Equatable, Sendable, CustomStringConvertible,
 
   /// Decrypts the `Data` field of an invoice request or reply into the JSON text it carries.
   ///
-  /// Whatever is wrong with `ciphertext`, the error has one text. Which step failed is in its `stepForServerLog`, for this server's own log alone. The time the call takes still differs by the step that failed,
-  /// and who measures that over many tries may learn what the text keeps from them. An endpoint that strangers can reach
-  /// therefore makes sure who the sender is before it decrypts what they sent, and does not rely on the one text alone.
+  /// Whatever is wrong with `ciphertext`, the error has one text. Which step failed is in its `stepForServerLog`, for this
+  /// server's own log alone. The time the call takes still differs by the step that failed, and who measures that over many
+  /// tries may learn what the text keeps from them. An endpoint that strangers can reach therefore makes sure who the sender
+  /// is before it decrypts what they sent, and does not rely on the one text alone.
   public func decryptData(_ ciphertext: String) throws(EcpayUnreadableData) -> String {
     try ecpayDecryptJSON(ciphertext, keys: self).json
   }

@@ -27,14 +27,13 @@ func parseEncryptType(
   return chosen
 }
 
-/// ECPay's `CheckMacValue` over `params` under `hashKey` and `hashIV`, in uppercase hex.
+/// ECPay's `CheckMacValue` over `params` under `keys`, in uppercase hex.
 func checkMacValueFor(
   params: [(name: String, value: String)],
-  hashKey: String,
-  hashIV: String,
+  keys: EcpayPaymentKeys,
   encryptType: EcpayEncryptType = .sha256
 ) -> String {
-  let preimage = checkMacValuePreimage(params: params, hashKey: hashKey, hashIV: hashIV)
+  let preimage = checkMacValuePreimage(params: params, keys: keys)
   let data = Array(preimage.utf8)
   switch encryptType {
   case .sha256:
@@ -52,12 +51,11 @@ func checkMacValueFor(
 func verifyMac(
   got: String,
   params: [(name: String, value: String)],
-  hashKey: String,
-  hashIV: String
+  keys: EcpayPaymentKeys
 ) -> Bool {
   guard !got.isEmpty else { return false }
   let want = checkMacValueFor(
-    params: params, hashKey: hashKey, hashIV: hashIV, encryptType: .sha256)
+    params: params, keys: keys, encryptType: .sha256)
   // Uppercase ASCII letters only: full Unicode uppercasing would expand ligatures such as U+FB00
   // ("ﬀ") into "FF" and accept a forged CheckMacValue.
   let gotASCIIUpper: [UInt8] = got.utf8.map { byte in
@@ -68,8 +66,7 @@ func verifyMac(
 
 func checkMacValuePreimage(
   params: [(name: String, value: String)],
-  hashKey: String,
-  hashIV: String
+  keys: EcpayPaymentKeys
 ) -> String {
   var signed = lastValueOfEachName(params)
     .filter { !sameBytes($0.name, "CheckMacValue") }
@@ -81,11 +78,11 @@ func checkMacValuePreimage(
     // Names that differ only in case sort by their bytes, so one set of fields has one preimage.
     return a.key.utf8.lexicographicallyPrecedes(b.key.utf8)
   }
-  var raw = "HashKey=" + hashKey + "&"
+  var raw = "HashKey=" + keys.key + "&"
   for entry in signed {
     raw += entry.key + "=" + entry.value + "&"
   }
-  raw += "HashIV=" + hashIV
+  raw += "HashIV=" + keys.iv
   return dotNetURLEncode(raw).lowercased()
 }
 
@@ -103,14 +100,11 @@ struct EncryptionFailure: Error {
 func ecpayAESEncrypt(
   plaintext: [UInt8], keys: EcpayInvoiceKeys
 ) throws(EncryptionFailure) -> String {
-  let padLen = 16 - (plaintext.count % 16)
-  var padded = plaintext
-  padded.append(contentsOf: repeatElement(UInt8(padLen), count: padLen))
   let ciphertext: Data
   do {
     let ivValue = try AES._CBC.IV(ivBytes: keys.iv.utf8)
     ciphertext = try AES._CBC.encrypt(
-      padded, using: SymmetricKey(data: Array(keys.key.utf8)), iv: ivValue, noPadding: true)
+      plaintext, using: SymmetricKey(data: Array(keys.key.utf8)), iv: ivValue)
   } catch {
     throw EncryptionFailure(reason: String(describing: error))
   }
@@ -148,11 +142,10 @@ func ecpayAESDecrypt(
   guard diff == 0 else {
     throw EcpayUnreadableData(stepForServerLog: .padding)
   }
-  let unpadded = Array(plain[..<(plain.count - padLen)])
-  guard isValidUTF8(unpadded) else {
+  guard let text = String(validating: plain[..<(plain.count - padLen)], as: UTF8.self) else {
     throw EcpayUnreadableData(stepForServerLog: .utf8)
   }
-  return String(decoding: unpadded, as: UTF8.self)
+  return text
 }
 
 /// Encrypts JSON text into an invoice `Data` field: `phpURLEncode`, then AES.
@@ -183,65 +176,13 @@ func ecpayDecryptJSON(
   }
 }
 
-/// Standard base64 (RFC 4648) read strictly: a line break, whitespace, a byte outside the alphabet, missing
-/// padding and unused trailing bits that are not zero are each refused, as nil. Foundation's decoder accepts the last.
+/// Standard base64 (RFC 4648) read strictly: a line break, whitespace, a byte outside the alphabet, missing padding, padding
+/// that is not needed and unused trailing bits that are not zero are each refused, as nil. Foundation's decoder accepts the
+/// last two, so what it read is encoded again and is to be the text that was given.
 func decodeStrictStandardBase64(_ text: String) -> [UInt8]? {
-  let bytes = Array(text.utf8)
-  if bytes.isEmpty { return [] }
-  guard bytes.count % 4 == 0 else {
-    return nil
-  }
-  var out: [UInt8] = []
-  out.reserveCapacity((bytes.count / 4) * 3)
-  var i = 0
-  while i < bytes.count {
-    let b0 = bytes[i]
-    let b1 = bytes[i + 1]
-    let b2 = bytes[i + 2]
-    let b3 = bytes[i + 3]
-    let isLastQuantum = (i + 4 == bytes.count)
-    guard let v0 = base64Value(b0), let v1 = base64Value(b1) else {
-      return nil
-    }
-    if b2 == UInt8(ascii: "=") {
-      guard isLastQuantum && b3 == UInt8(ascii: "=") else {
-        return nil
-      }
-      guard (v1 & 0x0F) == 0 else {
-        return nil
-      }
-      out.append((v0 << 2) | (v1 >> 4))
-    } else if b3 == UInt8(ascii: "=") {
-      guard isLastQuantum, let v2 = base64Value(b2) else {
-        return nil
-      }
-      guard (v2 & 0x03) == 0 else {
-        return nil
-      }
-      out.append((v0 << 2) | (v1 >> 4))
-      out.append(((v1 & 0x0F) << 4) | (v2 >> 2))
-    } else {
-      guard let v2 = base64Value(b2), let v3 = base64Value(b3) else {
-        return nil
-      }
-      out.append((v0 << 2) | (v1 >> 4))
-      out.append(((v1 & 0x0F) << 4) | (v2 >> 2))
-      out.append(((v2 & 0x03) << 6) | v3)
-    }
-    i += 4
-  }
-  return out
-}
-
-private func base64Value(_ byte: UInt8) -> UInt8? {
-  switch byte {
-  case UInt8(ascii: "A")...UInt8(ascii: "Z"): byte - UInt8(ascii: "A")
-  case UInt8(ascii: "a")...UInt8(ascii: "z"): byte - UInt8(ascii: "a") + 26
-  case UInt8(ascii: "0")...UInt8(ascii: "9"): byte - UInt8(ascii: "0") + 52
-  case UInt8(ascii: "+"): 62
-  case UInt8(ascii: "/"): 63
-  default: nil
-  }
+  guard let decoded = Data(base64Encoded: text), sameBytes(decoded.base64EncodedString(), text)
+  else { return nil }
+  return Array(decoded)
 }
 
 private let upperHexDigits = Array("0123456789ABCDEF".utf8)

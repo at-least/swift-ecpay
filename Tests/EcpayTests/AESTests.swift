@@ -223,8 +223,11 @@ private func rawBlock(_ block: [UInt8]) throws -> String {
     #expect(decodeStrictStandardBase64(trailingBit) == nil)
     #expect(
       decodeStrictStandardBase64(String(good[..<split]) + "\r\n" + String(good[split...])) == nil)
-    #expect(decodeStrictStandardBase64("QUJ") == nil)
-    #expect(decodeStrictStandardBase64("QQ==QUJD") == nil)
+    for refused in [
+      "QUJ", "QQ==QUJD", "QUJ==", "QUJD====", "====", "QQ==\n", " QQ==", "QR==", "QU-_",
+    ] {
+      #expect(decodeStrictStandardBase64(refused) == nil, "\(refused)")
+    }
     #expect(decodeStrictStandardBase64("QUJD") == Array("ABC".utf8))
     #expect(decodeStrictStandardBase64("QUI=") == Array("AB".utf8))
     #expect(decodeStrictStandardBase64("QQ==") == Array("A".utf8))

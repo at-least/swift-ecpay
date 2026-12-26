@@ -5,11 +5,11 @@ enum JSONReadError: Error, Equatable {
   case nestingTooDeep
 }
 
-/// Reads one JSON value from `bytes`, as ECPay's replies are read: a repeated member name is kept (looking a name
-/// up gives its last value), a string that is not UTF-8 or holds an unpaired surrogate escape is refused, and
+/// Reads one JSON value from `text`, a String's own bytes and so UTF-8 already, as ECPay's replies are read: a repeated member
+/// name is kept (looking a name up gives its last value), a string that holds an unpaired surrogate escape is refused, and
 /// after the value only JSON whitespace may follow.
-func parseJSON(_ bytes: some Collection<UInt8>) throws(JSONReadError) -> JSONValue {
-  var parser = JSONParser(bytes: Array(bytes))
+func parseJSON(_ text: String.UTF8View) throws(JSONReadError) -> JSONValue {
+  var parser = JSONParser(bytes: Array(text))
   return try parser.parseDocument()
 }
 
@@ -218,16 +218,8 @@ private struct JSONParser {
         try parseEscape(into: &out)
         continue
       }
-      if byte < 0x80 {
-        out.append(byte)
-        index += 1
-        continue
-      }
-      guard let length = validUTF8SequenceLength(bytes, at: index) else {
-        throw .invalidUTF8
-      }
-      out.append(contentsOf: bytes[index..<(index + length)])
-      index += length
+      out.append(byte)
+      index += 1
     }
     throw .malformed
   }
@@ -256,20 +248,16 @@ private struct JSONParser {
       index += 1
     case UInt8(ascii: "u"):
       index += 1
-      let unit1 = try parseHex4()
-      if isSurrogate(unit1) {
-        guard isHighSurrogate(unit1), index + 6 <= bytes.count,
-          bytes[index] == UInt8(ascii: "\\"), bytes[index + 1] == UInt8(ascii: "u"),
-          let unit2 = peekHex4(at: index + 2), isLowSurrogate(unit2)
-        else {
-          throw .invalidUTF8
-        }
+      var units = [try parseHex4()]
+      if UTF16.isLeadSurrogate(units[0]), index + 6 <= bytes.count,
+        bytes[index] == UInt8(ascii: "\\"), bytes[index + 1] == UInt8(ascii: "u"),
+        let second = peekHex4(at: index + 2)
+      {
+        units.append(second)
         index += 6
-        let codePoint = 0x10000 + ((UInt32(unit1 - 0xD800) << 10) | UInt32(unit2 - 0xDC00))
-        appendUTF8Scalar(codePoint, into: &out)
-      } else {
-        appendUTF8Scalar(UInt32(unit1), into: &out)
       }
+      guard let text = String(validating: units, as: UTF16.self) else { throw .invalidUTF8 }
+      out.append(contentsOf: text.utf8)
     default:
       throw .malformed
     }
@@ -290,24 +278,4 @@ private struct JSONParser {
     }
     return value
   }
-}
-
-private func isSurrogate(_ unit: UInt16) -> Bool {
-  unit >= 0xD800 && unit <= 0xDFFF
-}
-
-private func isHighSurrogate(_ unit: UInt16) -> Bool {
-  unit >= 0xD800 && unit <= 0xDBFF
-}
-
-private func isLowSurrogate(_ unit: UInt16) -> Bool {
-  unit >= 0xDC00 && unit <= 0xDFFF
-}
-
-private func appendUTF8Scalar(_ value: UInt32, into out: inout [UInt8]) {
-  guard let scalar = Unicode.Scalar(value) else {
-    out.append(contentsOf: [0xEF, 0xBF, 0xBD])
-    return
-  }
-  out.append(contentsOf: String(scalar).utf8)
 }

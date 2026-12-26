@@ -115,8 +115,8 @@ import Testing
   @Test func lookUpInvoiceReturnsEachMemberECPaysDocumentNamesUnderItsOwnName() throws {
     // The names, and which of them are numbers, are those of "Data參數說明" in ECPay's document of GetIssue
     // (https://developers.ecpay.com.tw/7923/, read 2026-12-24), in its order; the values are made up, and no two
-    // members have the same one, so that a member read under another's name is seen. The document's own example calls the remark IIS_Comment, where its
-    // table and stage say InvoiceRemark.
+    // members have the same one, so that a member read under another's name is seen. The document's own example calls the
+    // remark IIS_Comment, where its table and stage say InvoiceRemark.
     let reply = #"""
       {"RtnCode":1,"RtnMsg":"查詢成功","IIS_Mer_ID":"2000132","ChannelPartner":"3","IIS_Number":"UV11100012",
       "IIS_Relate_Number":"20181028000000020","IIS_Customer_ID":"customer-7","IIS_Identifier":"0000000000",
@@ -1128,7 +1128,8 @@ import Testing
           .invoice(numberAndDay()), now: fixedNow))
       #expect(out.iisNumber == "AB12345678")
       let sent = try #require(fake.received.first)
-      guard case .string(let data)? = try parseJSON(sent.body).member("Data") else {
+      guard case .string(let data)? = try parseJSON(decodeLossyUTF8(sent.body).utf8).member("Data")
+      else {
         Issue.record(
           "lookUpInvoice sent \(sent.text), where a JSON object whose Data is a string was wanted")
         return
@@ -1276,7 +1277,9 @@ import Testing
         blankIssueInput { $0.items = [blankItem { $0.itemName = "x ~ y+z%20" }] }, now: fixedNow)
       var sent: [String] = []
       for request in fake.received {
-        guard case .string(let data)? = try parseJSON(request.body).member("Data") else {
+        guard
+          case .string(let data)? = try parseJSON(decodeLossyUTF8(request.body).utf8).member("Data")
+        else {
           Issue.record(
             "the client sent \(request.text) to \(request.path), where a JSON object whose Data is a string was wanted"
           )

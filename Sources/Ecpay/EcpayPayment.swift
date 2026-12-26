@@ -116,7 +116,7 @@ public struct EcpayPaymentClient: Sendable, CustomStringConvertible, CustomDebug
     guard let got = lastParamValue("CheckMacValue", in: params) else {
       throw .notSigned(merchantID: merchantID, hasCheckMacValue: false)
     }
-    guard verifyMac(got: got, params: params, hashKey: keys.key, hashIV: keys.iv) else {
+    guard verifyMac(got: got, params: params, keys: keys) else {
       throw .notSigned(merchantID: merchantID, hasCheckMacValue: true)
     }
     for param in params {
@@ -302,7 +302,7 @@ func tradeInfo(
   guard let got = lastParamValue("CheckMacValue", in: reply) else {
     throw .notATradeInfoReply(body: text)
   }
-  guard verifyMac(got: got, params: reply, hashKey: keys.key, hashIV: keys.iv) else {
+  guard verifyMac(got: got, params: reply, keys: keys) else {
     throw .replyNotSigned(merchantID: merchantID)
   }
   let answered = lastParamValue("MerchantTradeNo", in: reply)

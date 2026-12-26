@@ -63,10 +63,12 @@ func tradeInfoReply(_ fields: [(name: String, value: String)], mac: String) -> S
 }
 
 /// `tradeInfoReply` with the CheckMacValue of its fields under the stage payment keys.
-func signedTradeInfoReply(_ fields: [(name: String, value: String)]) -> String {
-  tradeInfoReply(
+func signedTradeInfoReply(
+  _ fields: [(name: String, value: String)]
+) throws(EcpayInputError) -> String {
+  try tradeInfoReply(
     fields,
-    mac: checkMacValueFor(params: fields, hashKey: stagePaymentKey, hashIV: stagePaymentIV))
+    mac: checkMacValueFor(params: fields, keys: stagePaymentKeys()))
 }
 
 /// The fields of a callback's well-formed body, decoded once: what a program that uses this package does itself, as the

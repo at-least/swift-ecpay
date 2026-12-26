@@ -6,6 +6,9 @@ private func named(_ pairs: [(String, String)]) -> [(name: String, value: String
   pairs.map { (name: $0.0, value: $0.1) }
 }
 
+/// The keys whose preimage and CheckMacValues Python computed below: too short for ECPay, which `EcpayPaymentKeys` refuses.
+private let oneLetterKeys = EcpayPaymentKeys(uncheckedKey: "K", iv: "I")
+
 private func sampleClient() throws -> EcpayPaymentClient {
   try paymentClient(
     "http://127.0.0.1:1", merchantID: sampleMerchantID, keys: samplePaymentKeys())
@@ -37,7 +40,7 @@ private let unsigned = EcpayCallbackError.notSigned(
 @Suite struct CheckMacValueTests {
   // ecpay-rs tests/ecpay.rs: test_hash_mac_sample, test_hash_mac_official_vectors; tests/official_skill_vectors.rs:
   // official_skill_vectors.
-  @Test func checkMacValueMatchesECPaysPublishedVectors() {
+  @Test func checkMacValueMatchesECPaysPublishedVectors() throws {
     let vectors:
       [(name: String, params: [(String, String)], key: String, iv: String, want: String)] =
         [
@@ -97,21 +100,21 @@ private let unsigned = EcpayCallbackError.notSigned(
           ),
         ]
     for vector in vectors {
-      let got = checkMacValueFor(
-        params: named(vector.params), hashKey: vector.key, hashIV: vector.iv)
+      let got = try checkMacValueFor(
+        params: named(vector.params), keys: EcpayPaymentKeys(key: vector.key, iv: vector.iv))
       #expect(got == vector.want, "\(vector.name)")
     }
   }
 
   // ecpay-rs tests/official_skill_vectors.rs: official_skill_vectors, the MD5 vector (ECPay's logistics sample);
   // src/crypto.rs: check_mac_value_supports_md5.
-  @Test func checkMacValueWithMD5MatchesTheLogisticsSample() {
-    let got = checkMacValueFor(
+  @Test func checkMacValueWithMD5MatchesTheLogisticsSample() throws {
+    let got = try checkMacValueFor(
       params: named([
         ("MerchantID", "2000132"), ("LogisticsType", "CVS"), ("LogisticsSubType", "UNIMART"),
         ("MerchantTradeDate", "2025/01/01 12:00:00"),
       ]),
-      hashKey: stagePaymentKey, hashIV: stagePaymentIV, encryptType: .md5)
+      keys: stagePaymentKeys(), encryptType: .md5)
     #expect(got == "545E6146FD45BDA683C88454DB34CE8D")
   }
 
@@ -124,8 +127,8 @@ private let unsigned = EcpayCallbackError.notSigned(
         // The SDK hashes a literal `~`; ECPay's backend hashes `%7e`, and so does this package. The file's two
         // values are of two merchants: the SDK signed as its own, 3002607, and `dotNetEscaped` is over the
         // parameters as they are written, with 2000132.
-        let asWritten = checkMacValueFor(
-          params: named(vector.params), hashKey: samplePaymentKey, hashIV: samplePaymentIV)
+        let asWritten = try checkMacValueFor(
+          params: named(vector.params), keys: samplePaymentKeys())
         #expect(asWritten == dotNetEscaped, "\(vector.name)")
         // Python's hashlib over the documented preimage with MerchantID 3002607; with the `~` left as it is, the
         // same program gives the SDK's value.
@@ -182,7 +185,7 @@ private let unsigned = EcpayCallbackError.notSigned(
     #expect(
       checkMacValuePreimage(
         params: named([("b", "2"), ("A", "1"), ("a", "3"), ("_x", "4"), ("MerchantID", "5")]),
-        hashKey: "K", hashIV: "I") == preimage)
+        keys: oneLetterKeys) == preimage)
     // Python's hashlib.sha256 over the preimage
     let want = "E35F1019A883E706B0FAEDFF2BBB313288C08D23755886B870CB8C4219FF2030"
     let orders: [[(String, String)]] = [
@@ -190,16 +193,16 @@ private let unsigned = EcpayCallbackError.notSigned(
       [("a", "3"), ("MerchantID", "5"), ("A", "1"), ("b", "2"), ("_x", "4")],
     ]
     for params in orders {
-      #expect(checkMacValueFor(params: named(params), hashKey: "K", hashIV: "I") == want)
+      #expect(checkMacValueFor(params: named(params), keys: oneLetterKeys) == want)
     }
   }
 
   @Test func checkMacValueLeavesOutACheckMacValueFieldAndSignsARepeatedNamesLastValue() {
-    let plain = checkMacValueFor(params: named([("a", "2")]), hashKey: "K", hashIV: "I")
+    let plain = checkMacValueFor(params: named([("a", "2")]), keys: oneLetterKeys)
     #expect(
       checkMacValueFor(
-        params: named([("a", "1"), ("CheckMacValue", "stale"), ("a", "2")]), hashKey: "K",
-        hashIV: "I") == plain)
+        params: named([("a", "1"), ("CheckMacValue", "stale"), ("a", "2")]), keys: oneLetterKeys)
+        == plain)
   }
 
   @Test func checkMacValueSignsTwoSpellingsOfOneAccentAsTwoFields() {
@@ -210,13 +213,13 @@ private let unsigned = EcpayCallbackError.notSigned(
     // Python's urllib.parse.quote_plus over the documented preimage, lowercased: "e" is before the first byte of "\u{E9}", C3.
     #expect(
       checkMacValuePreimage(
-        params: named([(composed, "1"), (decomposed, "2"), (composed, "3")]), hashKey: "K",
-        hashIV: "I") == "hashkey%3dk%26e%cc%81%3d2%26%c3%a9%3d3%26hashiv%3di")
+        params: named([(composed, "1"), (decomposed, "2"), (composed, "3")]), keys: oneLetterKeys)
+        == "hashkey%3dk%26e%cc%81%3d2%26%c3%a9%3d3%26hashiv%3di")
     // Python's hashlib.sha256 over the preimage
     #expect(
       checkMacValueFor(
-        params: named([(composed, "1"), (decomposed, "2"), (composed, "3")]), hashKey: "K",
-        hashIV: "I") == "200546ADF3355A746C9128532C45BC74F9A11AA8EEC30701A418DEB5EBADB85C")
+        params: named([(composed, "1"), (decomposed, "2"), (composed, "3")]), keys: oneLetterKeys)
+        == "200546ADF3355A746C9128532C45BC74F9A11AA8EEC30701A418DEB5EBADB85C")
   }
 
   // ecpay-rs src/crypto.rs: encrypt_type_conversions_and_parse_defaults; tests/properties.rs:
@@ -318,12 +321,10 @@ private let unsigned = EcpayCallbackError.notSigned(
 
     // A callback that says EncryptType=0 is still verified with SHA-256.
     let withZero = fields + named([("EncryptType", "0")])
-    let md5 = checkMacValueFor(
-      params: withZero, hashKey: samplePaymentKey, hashIV: samplePaymentIV, encryptType: .md5)
+    let md5 = try checkMacValueFor(params: withZero, keys: samplePaymentKeys(), encryptType: .md5)
     #expect(md5.count == 32)
     #expect(refusal(of: withZero + named([("CheckMacValue", md5)]), by: client) == forged)
-    let sha = checkMacValueFor(
-      params: withZero, hashKey: samplePaymentKey, hashIV: samplePaymentIV)
+    let sha = try checkMacValueFor(params: withZero, keys: samplePaymentKeys())
     #expect(refusal(of: withZero + named([("CheckMacValue", sha)]), by: client) == nil)
   }
 
@@ -334,8 +335,7 @@ private let unsigned = EcpayCallbackError.notSigned(
       ("MerchantID", "3002607"), ("MerchantTradeNo", "Test1234567890"), ("RtnCode", "1"),
       ("TradeAmt", "100"), ("PaymentDate", "2025/01/01 12:05:00"), ("ItemName", "商品壹#商品貳"),
     ])
-    let mac = checkMacValueFor(
-      params: fields, hashKey: samplePaymentKey, hashIV: samplePaymentIV)
+    let mac = try checkMacValueFor(params: fields, keys: samplePaymentKeys())
     let body =
       fields.map { "\($0.name)=\(dotNetURLEncode($0.value))" }.joined(separator: "&")
       + "&CheckMacValue=\(mac)"
@@ -610,8 +610,7 @@ private let unsigned = EcpayCallbackError.notSigned(
 
   /// What a client of 2000132 throws for `fields` once they are signed with its keys, nil where it verifies them.
   private func refusalOnceSigned(_ fields: [(String, String)]) throws -> EcpayCallbackError? {
-    let mac = checkMacValueFor(
-      params: named(fields), hashKey: stagePaymentKey, hashIV: stagePaymentIV)
+    let mac = try checkMacValueFor(params: named(fields), keys: stagePaymentKeys())
     return try refusalOfStages(fields, mac: mac)
   }
 
@@ -656,8 +655,7 @@ private let unsigned = EcpayCallbackError.notSigned(
     where sent.contains(cut) {
       for name in namesOfACallback where name != "CheckMacValue" {
         let signed = sent.map { ($0, $0 == cut ? "x&\(name)=7" : "1") }
-        let mac = checkMacValueFor(
-          params: named(signed), hashKey: stagePaymentKey, hashIV: stagePaymentIV)
+        let mac = try checkMacValueFor(params: named(signed), keys: stagePaymentKeys())
         let fields = sent.map { ($0, $0 == cut ? "x" : "1") } + [(name, "7")]
         if try refusalOfStages(fields, mac: mac) == nil { madeUp.append("\(cut): \(name)") }
       }
@@ -704,8 +702,7 @@ private let unsigned = EcpayCallbackError.notSigned(
     let trade = [("MerchantID", "2000132"), ("MerchantTradeNo", "A1"), ("RtnCode", "1")]
     let apart = [("CustomField4", "x"), ("eci", "5"), ("gwsr", "123")] + trade
     let hidden = [("CustomField4", "x&eci=5&gwsr=123")] + trade
-    let mac = checkMacValueFor(
-      params: named(apart), hashKey: stagePaymentKey, hashIV: stagePaymentIV)
+    let mac = try checkMacValueFor(params: named(apart), keys: stagePaymentKeys())
     #expect(try refusalOfStages(apart, mac: mac) == nil)
     #expect(try refusalOfStages(hidden, mac: mac) == nil)
   }
@@ -786,7 +783,7 @@ private let unsigned = EcpayCallbackError.notSigned(
   @Test func twoNamesOfACallbackAreTheSameOnlyByTheirBytes() throws {
     let client = try sampleClient()
     let fields = named([("\u{E9}", "1"), ("e\u{301}", "2")])
-    let mac = checkMacValueFor(params: fields, hashKey: samplePaymentKey, hashIV: samplePaymentIV)
+    let mac = try checkMacValueFor(params: fields, keys: samplePaymentKeys())
     let verified = try client.verifiedCallback(fields + named([("CheckMacValue", mac)]))
     #expect(verified.field("\u{E9}") == "1")
     #expect(verified.field("e\u{301}") == "2")
@@ -848,7 +845,7 @@ private let unsigned = EcpayCallbackError.notSigned(
   {
     let client = try sampleClient()
     let signed = named([(slowestTextAsAString, "1"), ("RtnCode", "1")])
-    let mac = checkMacValueFor(params: signed, hashKey: samplePaymentKey, hashIV: samplePaymentIV)
+    let mac = try checkMacValueFor(params: signed, keys: samplePaymentKeys())
     let read = await resultWithin(.seconds(10)) {
       do {
         let callback = try client.verifiedCallback(signed + named([("CheckMacValue", mac)]))
@@ -870,7 +867,7 @@ private let unsigned = EcpayCallbackError.notSigned(
   @Test func aCallbackWithAnyTextInItIsCheckedWithoutATrapAndVerifiesOnlyAsItWasSigned() throws {
     let client = try sampleClient()
     let signed = named([("MerchantID", sampleMerchantID), ("RtnCode", "1")])
-    let mac = checkMacValueFor(params: signed, hashKey: samplePaymentKey, hashIV: samplePaymentIV)
+    let mac = try checkMacValueFor(params: signed, keys: samplePaymentKeys())
     let withMac = named([("CheckMacValue", mac)])
     #expect(refusal(of: signed + withMac, by: client) == nil)
     for text in [
@@ -881,8 +878,7 @@ private let unsigned = EcpayCallbackError.notSigned(
       let extra = named([("Extra", text)])
       #expect(
         refusal(of: signed + extra + withMac, by: client) == forged, "\(text.debugDescription)")
-      let macWithIt = checkMacValueFor(
-        params: signed + extra, hashKey: samplePaymentKey, hashIV: samplePaymentIV)
+      let macWithIt = try checkMacValueFor(params: signed + extra, keys: samplePaymentKeys())
       #expect(
         refusal(of: signed + extra + named([("CheckMacValue", macWithIt)]), by: client) == nil,
         "\(text.debugDescription)")

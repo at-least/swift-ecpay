@@ -448,17 +448,9 @@ let ecpayBodyExcerptChars = 512
 /// `body`, a text of ECPay's or of somebody else's, as every error writes one: in quotes, what is not printable escaped,
 /// and cut at `ecpayBodyExcerptChars`.
 func bodyExcerpt(_ body: String) -> String {
-  var count = 0
-  var index = body.unicodeScalars.startIndex
-  while index < body.unicodeScalars.endIndex {
-    if count == ecpayBodyExcerptChars {
-      let prefix = String(body.unicodeScalars[..<index])
-      return "\(quotedAndEscaped(prefix))… (\(body.utf8.count) bytes total)"
-    }
-    count += 1
-    index = body.unicodeScalars.index(after: index)
-  }
-  return quotedAndEscaped(body)
+  let excerpt = body.unicodeScalars.prefix(ecpayBodyExcerptChars)
+  guard excerpt.endIndex < body.unicodeScalars.endIndex else { return quotedAndEscaped(body) }
+  return "\(quotedAndEscaped(String(excerpt)))… (\(body.utf8.count) bytes total)"
 }
 
 func backslashEscape(_ scalar: Unicode.Scalar) -> String {

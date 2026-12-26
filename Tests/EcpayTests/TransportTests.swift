@@ -86,12 +86,12 @@ import Testing
     let prefix = "MerchantID=2000132&MerchantTradeNo=exact_1m&TradeStatus=1&CustomField1="
     let padding = String(
       repeating: "a", count: (1 << 20) - prefix.utf8.count - "&CheckMacValue=".utf8.count - 64)
-    let mac = checkMacValueFor(
+    let mac = try checkMacValueFor(
       params: [
         (name: "MerchantID", value: stageMerchantID), (name: "MerchantTradeNo", value: "exact_1m"),
         (name: "TradeStatus", value: "1"),
         (name: "CustomField1", value: padding),
-      ], hashKey: stagePaymentKey, hashIV: stagePaymentIV)
+      ], keys: stagePaymentKeys())
     let body = prefix + padding + "&CheckMacValue=" + mac
     #expect(body.utf8.count == 1 << 20)
     for declaresLength in [true, false] {
@@ -334,7 +334,7 @@ import Testing
       }
     }
     var small = FakeAnswer(
-      body: signedTradeInfoReply([
+      body: try signedTradeInfoReply([
         (name: "MerchantTradeNo", value: "order_x"), (name: "TradeStatus", value: "1"),
       ]))
     small.endsBodyByClosing = true
@@ -763,7 +763,8 @@ private let proxyVariables = ["HTTPS_PROXY", "https_proxy", "ALL_PROXY", "all_pr
       }
     }
     let key = "hosts-closed-to-reviews"
-    let settings = try parseJSON(Data(contentsOf: package.appending(path: "one-gate.json")))
+    let settings = try parseJSON(
+      String(contentsOf: package.appending(path: "one-gate.json"), encoding: .utf8).utf8)
     let wanted = JSONValue.array(sentTo.sorted().map { .string($0) })
     var closed: Set<String> = []
     if case .array(let hosts)? = settings.member(key) {
