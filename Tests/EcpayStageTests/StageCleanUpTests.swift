@@ -63,14 +63,15 @@ import Testing
         """)
   }
 
-  /// What `issuedOrVoided` throws, nil for nothing, and the numbers of the invoices it voided, where `Issue` throws
-  /// `failure` and the look-up answers `found`, or throws `lookUpThrows` where that is nil.
+  /// What `issuedOrVoided` throws, nil for nothing, and the number and the day by which it voided each invoice, where `Issue`
+  /// throws `failure` and the look-up answers `found`, or throws `lookUpThrows` where that is nil. An invoice that has no day
+  /// to be voided by throws here, as it does where it is voided on stage.
   private func outcome(
     of failure: EcpayError, besides known: StageInvoice? = nil, found: EcpayLookUpInvoiceOutput?,
     lookUpThrows: any Error = StageUnreachable(reason: "the look-up's"),
     voidThrows: EcpayError? = nil
-  ) async -> (error: (any Error)?, voided: [String]) {
-    var voided: [String] = []
+  ) async -> (error: (any Error)?, voided: [EcpayInvoiceNumberAndDay]) {
+    var voided: [EcpayInvoiceNumberAndDay] = []
     do {
       _ = try await issuedOrVoided(relateNumber: "SE1", besides: known) {
         () async throws(EcpayError) in
@@ -80,7 +81,7 @@ import Testing
         return found
       } void: { invoice in
         if let voidThrows { throw voidThrows }
-        voided.append(invoice.no)
+        voided.append(try invoice.toVoid())
       }
       return (error: nil, voided: voided)
     } catch {
@@ -143,7 +144,8 @@ import Testing
   @Test(arguments: maybeIssued)
   func anIssueThatFailedAndIsFoundIsVoidedAndItsOwnErrorGoesOn(_ failure: EcpayError) async {
     let end = await outcome(of: failure, found: foundFirst)
-    #expect(end.voided == ["AB12345678"])
+    #expect(
+      end.voided == [EcpayInvoiceNumberAndDay(uncheckedNumber: "AB12345678", day: "2026-12-24")])
     if case .noAnswer = failure {
       #expect(end.error is StageUnreachable)
     } else {
@@ -218,7 +220,8 @@ import Testing
   @Test func aLookUpThatFindsAnotherInvoiceThanTheOneKnownBeforeVoidsIt() async {
     let end = await outcome(
       of: .noAnswer(call: .issue, "no answer"), besides: first, found: foundSecond)
-    #expect(end.voided == ["AB12345679"])
+    #expect(
+      end.voided == [EcpayInvoiceNumberAndDay(uncheckedNumber: "AB12345679", day: "2026-12-24")])
     #expect(end.error is StageUnreachable)
   }
 
@@ -263,7 +266,8 @@ import Testing
     let end = await outcome(
       of: .bodyReadFailed(call: .issue, "it broke off"), besides: first, found: nil,
       lookUpThrows: unreadableLookUp(date: "2026-12-24 07:31:00"))
-    #expect(end.voided == ["AB12345679"])
+    #expect(
+      end.voided == [EcpayInvoiceNumberAndDay(uncheckedNumber: "AB12345679", day: "2026-12-24")])
     #expect(end.error as? EcpayError == .bodyReadFailed(call: .issue, "it broke off"))
   }
 
