@@ -46,7 +46,7 @@ private let formContentType = "application/x-www-form-urlencoded"
 /// The `RtnCode` of an `Issue` whose RelateNumber an invoice has already.
 private let relateNumberUsed: Int64 = 5_070_357
 
-/// 54 requests a run in which each test passes, one after another, with the two of `StageCertificateTests`: a test that sends
+/// 57 requests a run in which each test passes, one after another, with the two of `StageCertificateTests`: a test that sends
 /// more or fewer corrects this number, which is said here alone. `stageRequestBound` rests on it.
 @Suite(.serialized) struct StageTests {
   @Test func stageIssuesAnInvoiceReturnsItsTextAndNumbersUnchangedAndVoidsItOnce() async throws {
@@ -151,6 +151,27 @@ private let relateNumberUsed: Int64 = 5_070_357
     case .refused(_, let code, let message):
       #expect(code == voidedAlready)
       #expect(message == "B2C作廢發票 該發票已被作廢過")
+    }
+  }
+
+  @Test func stageIssuesAnItemWhoseAmountHasMoreDecimalsThanECPayTakesAndReturnsItRounded()
+    async throws
+  {
+    let relateNumber = uniqueNumber("SN")
+    var input = issueInput(relateNumber)
+    input.salesAmount = 3
+    input.items = [
+      EcpayInvoiceItem(
+        itemSeq: 1, itemName: "three at 1.1", itemCount: 3, itemWord: "個", itemPrice: 1.1,
+        itemTaxType: .dutiable, itemAmount: 1.1 * 3)  // 3.3000000000000003
+    ]
+    try await withStageInvoice(input) { issued in
+      let read = try await foundOnStage(.relateNumber(relateNumber))
+      #expect(read.iisNumber == issued.invoiceNo)
+      #expect(read.iisSalesAmount?.text == "3")
+      #expect(read.items?.map(\.itemCount) == [3])
+      #expect(read.items?.map(\.itemPrice) == [1.1])
+      #expect(read.items?.map(\.itemAmount) == [3.3])
     }
   }
 

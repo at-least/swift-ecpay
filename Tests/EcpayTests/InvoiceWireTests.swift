@@ -87,7 +87,7 @@ let lookUpInvoiceCiphertext =
 
   // ecpay-rs tests/float_wire.rs: integral_values_carry_the_trailing_zero,
   // fractional_values_use_the_shortest_round_trip_digits.
-  @Test func anItemsNumbersAreWrittenWithAFractionAndNeverWithAnExponent() throws {
+  @Test func anItemsNumberOf7DecimalsOrFewerIsWrittenAsItIsWithAFractionAndNoExponent() throws {
     let vectors: [(Double, String)] = [
       (1.0, "1.0"), (0.0, "0.0"), (-0.0, "-0.0"), (100.0, "100.0"), (1e6, "1000000.0"),
       (0.5, "0.5"), (0.1, "0.1"), (100.25, "100.25"), (12345678.9, "12345678.9"), (-2.5, "-2.5"),
@@ -97,7 +97,35 @@ let lookUpInvoiceCiphertext =
     for (value, want) in vectors {
       #expect(try ecpayWireFloat(value) == want, "\(value)")
     }
-    for value in [1e-6, 1e-7, Double.leastNonzeroMagnitude, 1e16, 1e21, 1.5e21, 1e300] {
+  }
+
+  // ECPay's document of Issue (https://developers.ecpay.com.tw/7896/, read 2026-12-26) takes 7 decimals (小數7位) of an
+  // ItemCount, an ItemPrice and an ItemAmount: each text is the number's own digits rounded to 7 decimals by hand, half away
+  // from zero.
+  @Test func anItemsNumberOfMoreThan7DecimalsIsRoundedToThe7ThatECPayTakes() throws {
+    let vectors: [(Double, String)] = [
+      (1.1 * 3, "3.3"),  // 3.3000000000000003
+      (59.970000000000006, "59.97"), (-8894.285714285714, "-8894.2857143"),
+      (0.000012345, "0.0000123"), (0.99999999, "1.0"), (-0.99999999, "-1.0"),
+      (9.99999995, "10.0"), (1.29999996, "1.3"), (0.000099999999, "0.0001"),
+      (0.1 + 0.2, "0.3"),  // 0.30000000000000004
+      (2.0 / 3, "0.6666667"),  // 0.6666666666666666
+      (12345678.12345678, "12345678.1234568"),
+      // the half is that of the digits: as a Double, 1.00000005 is a little less than its digits say, and 1.00000015 too
+      (1.00000005, "1.0000001"), (-1.00000005, "-1.0000001"), (1.00000015, "1.0000002"),
+      (1.00000004, "1.0"), (100.00000001, "100.0"),
+    ]
+    for (value, want) in vectors {
+      #expect(try ecpayWireFloat(value) == want, "\(value)")
+    }
+  }
+
+  @Test func anItemsNumberThatIsTooSmallTooLargeOrNotFiniteIsRefusedByWhatWasGiven() {
+    // 0.000009999 would be 0.00001 once rounded, which is taken
+    for value in [
+      0.000009999, -0.000009999, 1e-6, 1e-7, Double.leastNonzeroMagnitude, 1e16, 1e21, 1.5e21,
+      1e300,
+    ] {
       #expect(throws: FloatFormatError.outOfFixedRange, "\(value)") {
         try ecpayWireFloat(value)
       }

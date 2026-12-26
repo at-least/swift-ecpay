@@ -3,14 +3,18 @@ enum FloatFormatError: Error, Equatable {
   case outOfFixedRange
 }
 
-/// A quantity or an amount of an invoice item as its JSON number: the shortest digits that read back as `value`,
-/// always with a fraction (`100.0`). A value that is not finite, or whose decimal exponent is outside `-5...15`
-/// and would be written in exponent notation, is refused.
+/// The most decimals ECPay takes of an item's number, by its document of `Issue` (https://developers.ecpay.com.tw/7896/).
+private let mostDecimals = 7
+
+/// A quantity or an amount of an invoice item as its JSON number: the shortest digits that read back as `value`, rounded to
+/// `mostDecimals` decimals, half away from zero, and always with a fraction (`100.0`). It is those digits that are rounded
+/// and not the Double, whose value is a little beside what they say: `1.1 * 3` is `3.3000000000000003` and is written `3.3`.
+/// A value that is not finite, or whose decimal exponent before the rounding is outside `-5...15`, is refused.
 func ecpayWireFloat(_ value: Double) throws(FloatFormatError) -> String {
   guard value.isFinite else { throw .nonFinite }
   let parts = decimalParts(of: value)
   guard (-5...15).contains(parts.exponent) else { throw .outOfFixedRange }
-  return formatFixed(parts)
+  return formatFixed(rounded(parts))
 }
 
 private struct DecimalParts {
@@ -63,6 +67,27 @@ private func decimalParts(of value: Double) -> DecimalParts {
   let digits = Array(rawDigits[firstNonZero...lastNonZero])
   let exponent = rawExponent + (integerDigits - 1 - firstNonZero)
   return DecimalParts(negative: negative, isZero: false, digits: digits, exponent: exponent)
+}
+
+/// `parts` with no more than `mostDecimals` digits after the point, half away from zero. The exponent is -5 at least, so a
+/// digit always stays that is not zero.
+private func rounded(_ parts: DecimalParts) -> DecimalParts {
+  let count = parts.exponent + 1 + mostDecimals
+  guard count < parts.digits.count else { return parts }
+  var rounded = parts
+  rounded.digits = Array(parts.digits[..<count])
+  if parts.digits[count] >= UInt8(ascii: "5") {
+    while rounded.digits.last == UInt8(ascii: "9") { rounded.digits.removeLast() }
+    if let last = rounded.digits.indices.last {
+      rounded.digits[last] += 1
+    } else {
+      rounded.digits = [UInt8(ascii: "1")]
+      rounded.exponent += 1
+    }
+  } else {
+    while rounded.digits.last == UInt8(ascii: "0") { rounded.digits.removeLast() }
+  }
+  return rounded
 }
 
 private func formatFixed(_ parts: DecimalParts) -> String {

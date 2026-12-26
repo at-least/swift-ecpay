@@ -112,10 +112,13 @@ public struct EcpayInvoiceItem: Equatable, Sendable {
   /// From 1 to 999.
   public var itemSeq: Int64
   public var itemName: String
+  /// Sent rounded to the 7 decimals that ECPay takes, half away from zero: a sum of Doubles may have more, as `1.1 * 3` has.
   public var itemCount: Double
   public var itemWord: String
+  /// Sent rounded to 7 decimals, as `itemCount` is.
   public var itemPrice: Double
   public var itemTaxType: EcpayItemTaxType
+  /// Sent rounded to 7 decimals, as `itemCount` is.
   public var itemAmount: Double
   public var itemRemark: String
 

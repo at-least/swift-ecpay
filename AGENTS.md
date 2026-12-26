@@ -36,8 +36,8 @@ It is the landing's too where the step `stage-certificate` reads the change, as 
 
 A byte ECPay sees is changed only with a vector that says ECPay expects the new byte: the CheckMacValue preimage
 (.NET's `HttpUtility.UrlEncode`, lowercased), the invoice payload (JSON member order, numbers of an item written
-with a fraction, PHP's `urlencode`, AES-CBC with PKCS7, standard base64), the envelope's member order, and the
-form body's order.
+with a fraction and 7 decimals at most, PHP's `urlencode`, AES-CBC with PKCS7, standard base64), the envelope's member order,
+and the form body's order.
 
 ## Errors
 
