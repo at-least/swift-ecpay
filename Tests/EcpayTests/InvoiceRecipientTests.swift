@@ -18,7 +18,7 @@ private let iPass = EcpayCarrier.iPass(hiddenID: "hidden2", printedID: "printed2
   // By ECPay's document of Issue (https://developers.ecpay.com.tw/7896/, read 2026-12-26):
   // - Donation 1: LoveCode, Print 0 and no CustomerIdentifier; a CarrierType is the one the invoice was in before.
   // - a CustomerIdentifier: Donation 0; Print 1 with no CarrierType, 0 with 1 or 2, 0 or 1 with 3. With Print 1 the CarrierType
-  //   is 3 or empty, and with Print 0 it is not empty.
+  //   is 3 or empty, and with Print 0 it is not empty. Of the CarrierType 4 and 5 the list of Print says nothing.
   // - Print 1: CustomerName and CustomerAddr.
   // - CarrierNum is empty for CarrierType 1, and CarrierNum2 is given for 4 and 5 alone.
   @Test func eachRecipientWritesTheNineMembersThatECPaysDocumentTakesOfIt() throws {
@@ -64,6 +64,16 @@ private let iPass = EcpayCarrier.iPass(hiddenID: "hidden2", printedID: "printed2
       (
         .businessInCarrier(taxID: "12345678", name: "n", carrier: barcode),
         ["12345678", "n", "", "0", "0", "", "3", "/ABC+.-1", ""]
+      ),
+      // The document's list of the Print that goes with a tax ID is silent on the CarrierType 4 and 5. Print 0 is what is left
+      // by its other rule, that a printed invoice with a tax ID is in no carrier but 3.
+      (
+        .businessInCarrier(taxID: "12345678", name: "n", carrier: easyCard),
+        ["12345678", "n", "", "0", "0", "", "4", "hidden1", "printed1"]
+      ),
+      (
+        .businessInCarrier(taxID: "12345678", name: "n", carrier: iPass),
+        ["12345678", "n", "", "0", "0", "", "5", "hidden2", "printed2"]
       ),
       // no tax ID by the document, which has eight digits: its form is ECPay's to judge
       (

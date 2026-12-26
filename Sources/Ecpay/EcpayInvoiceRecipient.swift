@@ -18,7 +18,12 @@ public enum EcpayInvoiceRecipient: Equatable, Sendable {
   /// A business by its tax ID (統一編號), eight digits, and the name that it is registered with, whose invoice the shop prints.
   /// `mobileBarcode` is the one carrier that a printed invoice may be in too, nil for none.
   case business(taxID: String, name: String, address: String, mobileBarcode: String?)
-  /// A business as in `business`, whose invoice is kept in `carrier` and not printed.
+  /// A business as in `business`, whose invoice is kept in `carrier` and not printed: `Print` 0 is sent.
+  ///
+  /// Where ECPay's document lists the `Print` that goes with a tax ID, it names no carrier and the carriers 1, 2 and 3, and is
+  /// silent on `easyCard` (4) and `iPass` (5). `Print` 0 is what the rest of it leaves for the two: it has a printed invoice
+  /// with a tax ID in no carrier but a mobile barcode (3), and one that is not printed in any carrier that is not empty. That
+  /// ECPay issues an invoice with a tax ID in either of the two, it nowhere says by name.
   case businessInCarrier(
     taxID: String, name: String, carrier: EcpayCarrier, address: String? = nil)
   /// The nine members as they are, for ECPay to judge: for a combination that a later document of ECPay's allows.
