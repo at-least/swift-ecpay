@@ -8,8 +8,9 @@ import Testing
 // and nowhere else. This file holds every client, key and merchant of the target;
 // `theStageTestsReachOnlyTheStageHostsAsThePublishedMerchants`, in the unit tests, holds that.
 
-/// What one request to stage may take: the requests of a run, whose number the comment of `StageTests` says, then end
-/// inside the gate's bound for the step (`stops-after` in one-gate.json) even when every one of them waits it out.
+/// What one request to stage may take. The most requests that a run can send, those of the clean-ups too, whose number the
+/// comment of `StageTests` says, then end inside the gate's bound for the step `stage` (`stops-after` in one-gate.json) even
+/// when every one of them waits it out: a step that is ended at its bound may leave an invoice standing at ECPay.
 let stageRequestBound = Duration.seconds(15)
 
 private func stagePaymentClient(

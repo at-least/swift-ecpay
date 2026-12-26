@@ -46,8 +46,19 @@ private let formContentType = "application/x-www-form-urlencoded"
 /// The `RtnCode` of an `Issue` whose RelateNumber an invoice has already.
 private let relateNumberUsed: Int64 = 5_070_357
 
-/// 57 requests a run in which each test passes, one after another, with the two of `StageCertificateTests`: a test that sends
-/// more or fewer corrects this number, which is said here alone. `stageRequestBound` rests on it.
+/// 57 requests a run in which each test passes, one after another, with the two of `StageCertificateTests`, and 69 at most.
+/// The 12 more are those of clean-ups, where an `Issue` that ECPay is to refuse does not end so:
+/// - 10 are of the five runs of the two tests that each send one such `Issue` alone. Where it gets no answer, a look-up and
+///   a void follow it (`issuedOrVoided`), 2 more of each; where ECPay issues the invoice, a void alone does.
+/// - 2 are of the first test, which sends such an `Issue` twice: a void follows each that ECPay issues. One that gets no
+///   answer adds no more than that: a look-up and a void follow it too, and the test then ends, but for the void of the
+///   invoice that it had issued before.
+/// An `Issue` that ECPay is to accept adds none: where it gets no answer, the look-up and the void are in the place of the
+/// test's own, and the test ends.
+///
+/// At `stageRequestBound` each the 69 take 1035 s, and the step's bound in one-gate.json is to be more than that by what
+/// starting the tests takes. A test that sends more or fewer corrects both numbers, which are said here alone, and looks at
+/// that bound.
 @Suite(.serialized) struct StageTests {
   @Test func stageIssuesAnInvoiceReturnsItsTextAndNumbersUnchangedAndVoidsItOnce() async throws {
     let client = try stageInvoiceClient.get()
