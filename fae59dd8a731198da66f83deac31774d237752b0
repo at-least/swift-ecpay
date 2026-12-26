@@ -1,0 +1,41 @@
+https://github.com/at-least/swift-ecpay/actions/runs/51867728582
+-- Linux
+ecpay: stage failed after 27s: all it printed: /home/runner/.cache/one-gate/failures/gate-3549_69178b8bbafef7-1db3a55a/swift-ecpay-2026-12-26-000812-3794.txt
+one-gate test --all --note ended with exit status 1
+the whole output of each program that failed, whose path a line of this note names under /home/runner/.cache/one-gate/failures, is in this run's artifact failures-Linux
+-- its last lines
+what /home/runner/work/swift-ecpay/swift-ecpay/one-gate.json says
+gate: keys, private repositories' names, whether the repository is to have GitHub's workflow, the plans' reviews and the commits' trailers were looked at by the gate that started this container
+gate: the standard: the rules on Swift's syntax took 2.0 s
+gate: the standard: the packages' settings took 1.6 s
+gate: the standard: the packages' dependencies took 1.8 s
+gate: the files meet the standard (3s)
+ecpay: build passed (241s)
+ecpay: test-list passed (1s)
+ecpay: unit: its output holds no warning of its tests
+ecpay: unit: 190 tests ran, as swift test list lists them
+ecpay: unit passed (4s)
+ecpay: stage: its tests recorded 2 warnings
+ecpay: stage: warning: anInvoiceOfALookUpThatCannotBeReadWholeIsVoidedByItsNumberAndDate() at StageSupport.swift:264:21: the clean-up voids invoice AB12345679 by a look-up whose answer cannot be read whole: IIS_Invalid_Status is missing
+ecpay: stage: warning: anInvoiceOfALookUpThatCannotBeReadWholeIsNamedWhereItCannotBeVoided() at StageSupport.swift:264:21: the clean-up voids invoice AB12345679 by a look-up whose answer cannot be read whole: IIS_Invalid_Status is missing
+ecpay: stage failed after 27s: all it printed: /home/runner/.cache/one-gate/failures/gate-3549_69178b8bbafef7-1db3a55a/swift-ecpay-2026-12-26-000812-3794.txt
+(109 of the 123 lines printed are left out, 0 of them marked as a failure's)
+↳ the clean-up voids invoice AB12345679 by a look-up whose answer cannot be read whole: IIS_Invalid_Status is missing
+↳ the clean-up voids invoice AB12345679 by a look-up whose answer cannot be read whole: IIS_Invalid_Status is missing
+✘ Test stageAcceptsTheFlagsOfAnInvoiceAndReturnsThem(_:) recorded an issue with 1 argument kind → "donated" at StageTests.swift:173:4: Caught error: ecpay Issue: ECPay refused it with RtnCode 5070350 and says "B2C開立發票 查無可使用字軌或發票號碼": look to what that names
+✘ Test stageAcceptsTheFlagsOfAnInvoiceAndReturnsThem(_:) with 3 test cases failed after 3.763 seconds with 1 issue.
+◇ Test case passing 3 arguments name → "CustomField3", value → "x%3Cy", code → "10300027" to stageMakesNoTradeOfAFormThatIsNotSignedOrOneItsAnswerCannotBeReadAbout(_:_:_:) started.
+◇ Test case passing 3 arguments name → "CustomField4", value → "x%26amp;y", code → nil to stageMakesNoTradeOfAFormThatIsNotSignedOrOneItsAnswerCannotBeReadAbout(_:_:_:) started.
+◇ Test case passing 3 arguments name → "StoreID", value → "Ab&01", code → "10100401" to stageMakesNoTradeOfAFormThatIsNotSignedOrOneItsAnswerCannotBeReadAbout(_:_:_:) started.
+◇ Test case passing 3 arguments name → "StoreID", value → "Ab-01", code → "10100401" to stageMakesNoTradeOfAFormThatIsNotSignedOrOneItsAnswerCannotBeReadAbout(_:_:_:) started.
+✔ Test stageMakesNoTradeOfAFormThatIsNotSignedOrOneItsAnswerCannotBeReadAbout(_:_:_:) with 6 test cases passed after 4.111 seconds.
+✘ Suite StageTests failed after 25.549 seconds with 1 issue.
+↳ /// About fifty requests a run, one after another, with those of StageCertificateTests.
+✘ Test run with 29 tests in 3 suites failed after 26.469 seconds with 3 issues (including 2 warnings).
+Note: Some test targets reported failures:
+  - EcpayStageTests (Swift Testing)
+swift test ended with exit status 1: mend what failed, as each test target's tests were to run and pass, EcpayStageTests 29
+one-gate.json says why stage is there: its tests issue invoices at ECPay's stage hosts, which main's whole runs do from one system and not from each. An error above that says an invoice may stand names the one to void by hand, first of all: by its number, or by its RelateNumber where no answer told the number. What failed is one of four. An error that says a stage host was unreachable is the netwo
+ecpay: stage-certificate not run here, as it is left to macOS
+gate: failed at ecpay/stage
+gate: its times are noted on fae59dd8a731, refs/notes/gate-times/linux: one-gate times compares them
