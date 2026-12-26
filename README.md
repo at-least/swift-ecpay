@@ -49,10 +49,12 @@ encrypted as ECPay specifies:
 
 - `EcpayInvoiceClient.issueInvoice(_:now:)`: `Issue` (開立發票). Who gets the invoice, and whether it is printed, donated or
   kept in a carrier (載具), is one `EcpayInvoiceRecipient`, and how it is taxed is one `EcpayInvoiceTax`. Each case of the two is
-  a combination that ECPay's document takes, and one that lacks a text or has a number that the document does not take is
-  refused before anything is sent. The `.other(_:)` of each sends ECPay's own members as they are given, for a combination
-  that no case has. A special tax invoice (特種稅額發票, `InvType` 08) is refused where its `taxAmount` is not 0, as ECPay's
-  document wants a 0 of each: give `taxAmount: 0`. Whether prices include the tax (`vat`) and an item's `ItemTaxType` are each
+  a combination that ECPay's document takes. Refused before anything is sent are: an empty text that a case needs, the
+  `clearanceMark` of a zero rate among them; the `kind` of a special tax outside 1 to 8; the `reason` of a zero rate outside
+  71 to 79; and a special tax invoice (特種稅額發票, `InvType` 08) whose `taxAmount` is not 0, as ECPay's document wants a 0 of
+  each. The rest is ECPay's to judge: the form of a text, as the eight digits of a tax ID, and an `EcpayInvType` or an
+  `EcpayClearanceMark` made with `init(rawValue:)` are sent as they are. The `.other(_:)` of each sends ECPay's own members as
+  they are given, for a combination that no case has. Whether prices include the tax (`vat`) and an item's `ItemTaxType` are each
   a type with ECPay's documented values named. What ECPay requires of every invoice has no default, with one exception: it
   requires a `customerEmail` or a `customerPhone`, either of the two, so both default to empty, and ECPay refuses an invoice
   with neither.

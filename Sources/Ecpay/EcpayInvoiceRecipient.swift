@@ -5,7 +5,7 @@
 ///
 /// A text that a case needs and that is empty is refused by `EcpayError.validation` before anything is sent, as it would make
 /// another combination of the case: a business with no tax ID is a person. A `name` or an `address` that a case can be without
-/// is nil where it is not given.
+/// is nil where it is not given. The form of a text is ECPay's to judge: a tax ID that is not eight digits is sent as it is.
 public enum EcpayInvoiceRecipient: Equatable, Sendable {
   /// Donated (捐贈) to the organisation of `loveCode`, three to seven digits, and not printed. `carrier` is the one that the
   /// invoice was in before the buyer donated it, nil where it was in none.

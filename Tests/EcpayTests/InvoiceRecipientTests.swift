@@ -65,6 +65,11 @@ private let iPass = EcpayCarrier.iPass(hiddenID: "hidden2", printedID: "printed2
         .businessInCarrier(taxID: "12345678", name: "n", carrier: barcode),
         ["12345678", "n", "", "0", "0", "", "3", "/ABC+.-1", ""]
       ),
+      // no tax ID by the document, which has eight digits: its form is ECPay's to judge
+      (
+        .business(taxID: "1234567X", name: "n", address: "a", mobileBarcode: nil),
+        ["1234567X", "n", "a", "1", "0", "", "", "", ""]
+      ),
       // the document takes none of these: they are written as they are given
       (
         .other(

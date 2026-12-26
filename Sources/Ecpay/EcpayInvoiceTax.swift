@@ -2,8 +2,9 @@
 /// (https://developers.ecpay.com.tw/7896/, read 2026-12-26), and gives the five members in which ECPay reads it: `InvType`,
 /// `TaxType`, `SpecialTaxType`, `ClearanceMark` and `ZeroTaxRateReason`.
 ///
-/// A number that ECPay's document does not have, a zero rate with no clearance mark, and an invoice of `InvType` 08 whose
-/// `taxAmount` is not 0 are refused by `EcpayError.validation` before anything is sent.
+/// Refused by `EcpayError.validation` before anything is sent are a `kind` outside 1 to 8, a `reason` outside 71 to 79, a
+/// `clearanceMark` that is empty, and an invoice of `InvType` 08 whose `taxAmount` is not 0. The rest is ECPay's to judge: an
+/// `EcpayInvType` or an `EcpayClearanceMark` that a program made with `init(rawValue:)` is sent as it is.
 public enum EcpayInvoiceTax: Equatable, Sendable {
   /// 應稅: `InvType` 07 and `TaxType` 1.
   case dutiable

@@ -39,6 +39,17 @@ import Testing
           invType: "07", taxType: "9", specialTaxType: 0, clearanceMark: "2",
           zeroTaxRateReason: "79")
       ),
+      // the document has neither value: a flag that a program made itself is written as it is given
+      (
+        .free(EcpayInvType(rawValue: "09")),
+        Members(invType: "09", taxType: "3", specialTaxType: 8)
+      ),
+      (
+        .zeroRate(EcpayZeroRate(clearanceMark: EcpayClearanceMark(rawValue: "3"), reason: 71)),
+        Members(
+          invType: "07", taxType: "2", specialTaxType: 0, clearanceMark: "3",
+          zeroTaxRateReason: "71")
+      ),
       // the document takes none of this: it is written as it is given
       (
         .other(
