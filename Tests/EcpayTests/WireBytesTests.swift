@@ -40,14 +40,13 @@ private func leastIssueInput() -> EcpayIssueInvoiceInput {
   EcpayIssueInvoiceInput(
     relateNumber: "order0001",
     recipient: .person(carrier: nil),
-    taxType: .dutiable,
+    tax: .dutiable,
     salesAmount: 100,
     items: [
       EcpayInvoiceItem(
         itemSeq: 1, itemName: "Phone case", itemCount: 1, itemWord: "pc", itemPrice: 100,
         itemAmount: 100)
-    ],
-    invType: .general)
+    ])
 }
 
 private func fullIssueInput() -> EcpayIssueInvoiceInput {
@@ -58,7 +57,6 @@ private func fullIssueInput() -> EcpayIssueInvoiceInput {
     productServiceID: "A0001",
     customerPhone: "0912345678",
     customerEmail: "user+tag@example.com",
-    clearanceMark: .viaCustoms,
     // a LoveCode with no donation and a CarrierNum2 of a mobile barcode, which ECPay's document takes of no invoice
     recipient: .other(
       EcpayRecipientMembers(
@@ -71,9 +69,11 @@ private func fullIssueInput() -> EcpayIssueInvoiceInput {
         carrierType: .mobileBarcode,
         carrierNum: "/ABC+.-1",
         carrierNum2: "made up")),
-    taxType: .mixed,
-    zeroTaxRateReason: "71",
-    specialTaxType: 8,
+    // a SpecialTaxType of 8 beside the TaxType 9, for which ECPay's document has 0
+    tax: .other(
+      EcpayTaxMembers(
+        taxType: .mixed, clearanceMark: .viaCustoms, zeroTaxRateReason: "71", specialTaxType: 8,
+        invType: .general)),
     salesAmount: 176,
     taxAmount: 5,
     invoiceRemark: "a~b!*'()\r\nc%20\"d\"\\",
@@ -85,7 +85,6 @@ private func fullIssueInput() -> EcpayIssueInvoiceInput {
         itemSeq: 2, itemName: "出口品", itemCount: 1.5, itemWord: "kg", itemPrice: 50,
         itemTaxType: .zeroRate, itemAmount: 75, itemRemark: "r"),
     ],
-    invType: .general,
     vat: .taxExcluded)
 }
 

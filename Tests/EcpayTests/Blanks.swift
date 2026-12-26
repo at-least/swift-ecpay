@@ -16,13 +16,16 @@ func blankRecipientMembers() -> EcpayRecipientMembers {
     print: EcpayPrintMark(rawValue: ""), donation: EcpayDonation(rawValue: ""))
 }
 
+func blankTaxMembers() -> EcpayTaxMembers {
+  EcpayTaxMembers(taxType: EcpayTaxType(rawValue: ""), invType: EcpayInvType(rawValue: ""))
+}
+
 func blankIssueInput(
   _ change: (inout EcpayIssueInvoiceInput) -> Void = { _ in }
 ) -> EcpayIssueInvoiceInput {
   var input = EcpayIssueInvoiceInput(
     relateNumber: "o1", recipient: .other(blankRecipientMembers()),
-    taxType: EcpayTaxType(rawValue: ""), salesAmount: 0, items: [],
-    invType: EcpayInvType(rawValue: ""))
+    tax: .other(blankTaxMembers()), salesAmount: 0, items: [])
   change(&input)
   return input
 }

@@ -13,14 +13,13 @@ private func issueInput(_ relateNumber: String) -> EcpayIssueInvoiceInput {
     customerPhone: "0912345678",
     customerEmail: "sandbox@example.com",
     recipient: .person(carrier: nil),
-    taxType: .dutiable,
+    tax: .dutiable,
     salesAmount: 100,
     items: [
       EcpayInvoiceItem(
         itemSeq: 1, itemName: "stage test item", itemCount: 1, itemWord: "個", itemPrice: 100,
         itemTaxType: .dutiable, itemAmount: 100)
     ],
-    invType: .general,
     vat: .taxIncluded)
 }
 
@@ -194,7 +193,8 @@ private let relateNumberUsed: Int64 = 5_070_357
           print: .no, donation: .no, carrierType: EcpayCarrierType(rawValue: "9")))
       expected = (2_001_096, "載具類別格式錯誤")
     } else {
-      input.taxType = EcpayTaxType(rawValue: "7")
+      input.tax = .other(
+        EcpayTaxMembers(taxType: EcpayTaxType(rawValue: "7"), invType: .general))
       expected = (2_001_019, "課稅別格式錯誤")
     }
     switch try await issueOnStage(input, besides: nil) {

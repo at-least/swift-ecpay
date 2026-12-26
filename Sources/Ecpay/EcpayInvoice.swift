@@ -172,9 +172,9 @@ public struct EcpayInvoiceItem: Equatable, Sendable {
 }
 
 /// What `issueInvoice` sends to ECPay's `Issue` (開立發票). What has no default ECPay's document of it
-/// (https://developers.ecpay.com.tw/7896/) requires of every invoice. It requires some of the rest of some: a
-/// `CustomerEmail` or a `CustomerPhone` of each, and what `taxType` asks for. ECPay refuses one without them. A nil
-/// `taxAmount` leaves `TaxAmount` out so ECPay computes the tax (a 0 would declare it).
+/// (https://developers.ecpay.com.tw/7896/) requires of every invoice. It requires a `CustomerEmail` or a
+/// `CustomerPhone` of each too, and refuses one with neither. A nil `taxAmount` leaves `TaxAmount` out so ECPay computes the
+/// tax (a 0 would declare it).
 public struct EcpayIssueInvoiceInput: Equatable, Sendable {
   public var relateNumber: String
   public var channelPartner: String
@@ -182,17 +182,14 @@ public struct EcpayIssueInvoiceInput: Equatable, Sendable {
   public var productServiceID: String
   public var customerPhone: String
   public var customerEmail: String
-  public var clearanceMark: EcpayClearanceMark
   /// Who gets the invoice, and whether it is printed, donated or kept in a carrier.
   public var recipient: EcpayInvoiceRecipient
-  public var taxType: EcpayTaxType
-  public var zeroTaxRateReason: String
-  public var specialTaxType: Int64
+  /// How the invoice is taxed.
+  public var tax: EcpayInvoiceTax
   public var salesAmount: Int64
   public var taxAmount: Int64?
   public var invoiceRemark: String
   public var items: [EcpayInvoiceItem]
-  public var invType: EcpayInvType
   public var vat: EcpayVat
 
   public init(
@@ -202,16 +199,12 @@ public struct EcpayIssueInvoiceInput: Equatable, Sendable {
     productServiceID: String = "",
     customerPhone: String = "",
     customerEmail: String = "",
-    clearanceMark: EcpayClearanceMark = .unset,
     recipient: EcpayInvoiceRecipient,
-    taxType: EcpayTaxType,
-    zeroTaxRateReason: String = "",
-    specialTaxType: Int64 = 0,
+    tax: EcpayInvoiceTax,
     salesAmount: Int64,
     taxAmount: Int64? = nil,
     invoiceRemark: String = "",
     items: [EcpayInvoiceItem],
-    invType: EcpayInvType,
     vat: EcpayVat = .unset
   ) {
     self.relateNumber = relateNumber
@@ -220,37 +213,32 @@ public struct EcpayIssueInvoiceInput: Equatable, Sendable {
     self.productServiceID = productServiceID
     self.customerPhone = customerPhone
     self.customerEmail = customerEmail
-    self.clearanceMark = clearanceMark
     self.recipient = recipient
-    self.taxType = taxType
-    self.zeroTaxRateReason = zeroTaxRateReason
-    self.specialTaxType = specialTaxType
+    self.tax = tax
     self.salesAmount = salesAmount
     self.taxAmount = taxAmount
     self.invoiceRemark = invoiceRemark
     self.items = items
-    self.invType = invType
     self.vat = vat
   }
 
   public static func == (a: Self, b: Self) -> Bool {
-    sameBytes(a.texts, b.texts) && a.clearanceMark == b.clearanceMark
-      && a.recipient == b.recipient && a.taxType == b.taxType
-      && a.specialTaxType == b.specialTaxType && a.salesAmount == b.salesAmount
-      && a.taxAmount == b.taxAmount && a.items == b.items && a.invType == b.invType
+    sameBytes(a.texts, b.texts) && a.recipient == b.recipient && a.tax == b.tax
+      && a.salesAmount == b.salesAmount && a.taxAmount == b.taxAmount && a.items == b.items
       && a.vat == b.vat
   }
 
   private var texts: [String] {
     [
       relateNumber, channelPartner, customerID, productServiceID, customerPhone, customerEmail,
-      zeroTaxRateReason, invoiceRemark,
+      invoiceRemark,
     ]
   }
 
   // The member order is the one ECPay's published ciphertexts are over.
   func wireJSON(merchantID: String) throws(EcpayError) -> JSONValue {
     let recipient = try recipient.members()
+    let tax = try tax.members()
     var members: [JSONValue.Member] = [
       .init("MerchantID", .string(merchantID)),
       .init("RelateNumber", .string(relateNumber)),
@@ -262,16 +250,16 @@ public struct EcpayIssueInvoiceInput: Equatable, Sendable {
       .init("CustomerAddr", .string(recipient.customerAddr)),
       .init("CustomerPhone", .string(customerPhone)),
       .init("CustomerEmail", .string(customerEmail)),
-      .init("ClearanceMark", .string(clearanceMark.rawValue)),
+      .init("ClearanceMark", .string(tax.clearanceMark.rawValue)),
       .init("Print", .string(recipient.print.rawValue)),
       .init("Donation", .string(recipient.donation.rawValue)),
       .init("LoveCode", .string(recipient.loveCode)),
       .init("CarrierType", .string(recipient.carrierType.rawValue)),
       .init("CarrierNum", .string(recipient.carrierNum)),
       .init("CarrierNum2", .string(recipient.carrierNum2)),
-      .init("TaxType", .string(taxType.rawValue)),
-      .init("ZeroTaxRateReason", .string(zeroTaxRateReason)),
-      .init("SpecialTaxType", .int(specialTaxType)),
+      .init("TaxType", .string(tax.taxType.rawValue)),
+      .init("ZeroTaxRateReason", .string(tax.zeroTaxRateReason)),
+      .init("SpecialTaxType", .int(tax.specialTaxType)),
       .init("SalesAmount", .int(salesAmount)),
     ]
     if let taxAmount {
@@ -284,7 +272,7 @@ public struct EcpayIssueInvoiceInput: Equatable, Sendable {
       encodedItems.append(try item.jsonValue(position: index + 1))
     }
     members.append(.init("Items", .array(encodedItems)))
-    members.append(.init("InvType", .string(invType.rawValue)))
+    members.append(.init("InvType", .string(tax.invType.rawValue)))
     // ECPay's spec spells this one field in lowercase.
     members.append(.init("vat", .string(vat.rawValue)))
     return .object(members)

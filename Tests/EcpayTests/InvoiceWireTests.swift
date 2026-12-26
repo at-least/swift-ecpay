@@ -15,7 +15,7 @@ func shapedIssueInput() -> EcpayIssueInvoiceInput {
         print: .yes,
         donation: .no,
         carrierType: .ecpay)),
-    taxType: .dutiable,
+    tax: .dutiable,
     salesAmount: 80,
     items: [
       EcpayInvoiceItem(
@@ -25,7 +25,6 @@ func shapedIssueInput() -> EcpayIssueInvoiceInput {
         itemSeq: 2, itemName: "折扣", itemCount: 1, itemWord: "項", itemPrice: -20,
         itemTaxType: .dutiable, itemAmount: -20),
     ],
-    invType: .general,
     vat: .taxIncluded)
 }
 
@@ -173,14 +172,14 @@ let lookUpInvoiceCiphertext =
 
   @Test func aFlagIsWrittenIntoThePayloadAsItIsEvenWhenECPayDoesNotDocumentIt() throws {
     let input = blankIssueInput {
-      $0.clearanceMark = .viaCustoms
       $0.recipient = .other(
         EcpayRecipientMembers(
           print: EcpayPrintMark(rawValue: "x\"1"), donation: EcpayDonation(rawValue: "2"),
           carrierType: EcpayCarrierType(rawValue: "9")))
-      $0.taxType = .zeroRate
+      $0.tax = .other(
+        EcpayTaxMembers(
+          taxType: .zeroRate, clearanceMark: .viaCustoms, invType: EcpayInvType(rawValue: "0 8")))
       $0.items = [blankItem { $0.itemTaxType = EcpayItemTaxType(rawValue: "7") }]
-      $0.invType = EcpayInvType(rawValue: "0 8")
       $0.vat = .taxExcluded
     }
     let json = text(try input.wireJSON(merchantID: "2000132"))

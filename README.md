@@ -48,12 +48,13 @@ B2C e-invoice (B2C 電子發票, revision 3.0.0), `EcpayInvoiceClient` with `Ecp
 encrypted as ECPay specifies:
 
 - `EcpayInvoiceClient.issueInvoice(_:now:)`: `Issue` (開立發票). Who gets the invoice, and whether it is printed, donated or
-  kept in a carrier (載具), is one `EcpayInvoiceRecipient`. Each of its cases is a combination that ECPay's document takes, and
-  one with an empty text that it needs is refused before anything is sent; `.other(_:)` sends ECPay's nine members as they
-  are given, for a combination that no case has. The flags (`TaxType`, `ClearanceMark`, `InvType`, `vat`, an item's
-  `ItemTaxType`) are each a type with ECPay's documented values named. What ECPay requires of every invoice has no default,
-  with one exception: it requires a `customerEmail` or a `customerPhone`, either of the two, so both default to empty, and
-  ECPay refuses an invoice with neither.
+  kept in a carrier (載具), is one `EcpayInvoiceRecipient`, and how it is taxed is one `EcpayInvoiceTax`. Each case of the two is
+  a combination that ECPay's document takes, and one that lacks a text or has a number that the document does not take is
+  refused before anything is sent. The `.other(_:)` of each sends ECPay's own members as they are given, for a combination
+  that no case has. Whether prices include the tax (`vat`) and an item's `ItemTaxType` are each a type with ECPay's
+  documented values named. What ECPay requires of every invoice has no default, with one exception: it requires a
+  `customerEmail` or a `customerPhone`, either of the two, so both default to empty, and ECPay refuses an invoice with
+  neither.
 - `EcpayInvoiceClient.voidInvoice(_:reason:now:)`: `Invalid` (作廢發票). It takes the invoice as an
   `EcpayInvoiceNumberAndDay`, which is the `numberAndDay` of what `issueInvoice` and `lookUpInvoice` give. A program that has
   stored the two texts makes one of them with `EcpayInvoiceNumberAndDay(number:issuedAt:)`, which cuts the time off and is nil
@@ -327,14 +328,13 @@ func invoicePaidTrade(clients: EcpayClients, order: Order) async throws -> Strin
       relateNumber: tradeNo,
       customerEmail: "buyer@example.com",
       recipient: .person(carrier: .ecpay),
-      taxType: .dutiable,
+      tax: .dutiable,
       salesAmount: Int64(order.amount),
       items: [
         EcpayInvoiceItem(
           itemSeq: 1, itemName: "Phone case", itemCount: 1, itemWord: "pc",
           itemPrice: Double(order.amount), itemTaxType: .dutiable, itemAmount: Double(order.amount))
       ],
-      invType: .general,
       vat: .taxIncluded),
     now: Date())
   return issued.invoiceNo

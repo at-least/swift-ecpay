@@ -86,6 +86,10 @@ struct TextComparison: Sendable, CustomTestStringConvertible {
       EcpayRecipientMembers(customerName: $0, print: .no, donation: .no)
         != EcpayRecipientMembers(customerName: "1", print: .no, donation: .no)
     },
+    TextComparison("EcpayTaxMembers") {
+      EcpayTaxMembers(taxType: .mixed, zeroTaxRateReason: $0, invType: .general)
+        != EcpayTaxMembers(taxType: .mixed, zeroTaxRateReason: "1", invType: .general)
+    },
     TextComparison("EcpayInvoiceNumberAndDay") { numberAndDay($0, $0) != numberAndDay("1", "1") },
     TextComparison("EcpayLookUpInvoiceQuery") {
       EcpayLookUpInvoiceQuery.relateNumber($0) != EcpayLookUpInvoiceQuery.relateNumber("1")
@@ -211,14 +215,12 @@ struct TextComparison: Sendable, CustomTestStringConvertible {
         of: blankIssueInput { $0.items = [blankItem { $0.itemName = composed }] },
         texts: [
           \.relateNumber, \.channelPartner, \.customerID, \.productServiceID, \.customerPhone,
-          \.customerEmail, \.zeroTaxRateReason, \.invoiceRemark,
+          \.customerEmail, \.invoiceRemark,
         ],
         others: [
-          { $0.clearanceMark = .viaCustoms }, { $0.recipient = .person(carrier: nil) },
-          { $0.taxType = .free }, { $0.specialTaxType = 1 },
+          { $0.recipient = .person(carrier: nil) }, { $0.tax = .dutiable },
           { $0.salesAmount = 1 }, { $0.taxAmount = 0 },
-          { $0.items = [blankItem { $0.itemName = decomposed }] }, { $0.invType = .general },
-          { $0.vat = .taxIncluded },
+          { $0.items = [blankItem { $0.itemName = decomposed }] }, { $0.vat = .taxIncluded },
         ]) == [])
     #expect(
       faultsOfEquality(
@@ -228,6 +230,13 @@ struct TextComparison: Sendable, CustomTestStringConvertible {
           \.carrierNum2,
         ],
         others: [{ $0.print = .yes }, { $0.donation = .yes }, { $0.carrierType = .ecpay }]) == [])
+    #expect(
+      faultsOfEquality(
+        of: blankTaxMembers(), texts: [\.zeroTaxRateReason],
+        others: [
+          { $0.taxType = .free }, { $0.clearanceMark = .viaCustoms }, { $0.specialTaxType = 1 },
+          { $0.invType = .general },
+        ]) == [])
     #expect(
       wronglyCompared([
         numberAndDay(composed, composed), numberAndDay(decomposed, composed),
