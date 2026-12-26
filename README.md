@@ -415,7 +415,7 @@ whether ECPay did what was asked. Every other answer with a status that is not 2
 
 A client is made with the one URL of its own API, as `EcpayURLs.stage.payment`. `EcpayURLs.custom(origin:)` has the two of a
 server of your own that stands in for ECPay. A client sends only to `https://`, or to `http://` on a loopback host, and
-refuses a URL with an `@`, a query or a fragment.
+refuses a URL with an `@`, a query or a fragment, or with a port outside 1 to 65535.
 
 A stand-in that refuses the connection, as one that is not running, is told by how the origin names its host. At a name, as
 `http://localhost:8080`, that is `EcpayError.notSent`, as it is for ECPay's own hosts, which are names. At an address in

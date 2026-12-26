@@ -46,9 +46,9 @@ func isLoopbackHost(_ host: String) -> Bool {
 }
 
 /// The parsed base URL `urlString`, refused when a signed or encrypted request must not go to it: anything but `https://`
-/// with a host, except `http://` to a loopback host; any with a query or a fragment, as an action is joined to its end; and
+/// with a host, except `http://` to a loopback host; any with a query or a fragment, as an action is joined to its end;
 /// any with an `@`, wherever it stands: `https://user:12/ss@host/` parses as the host `user`, and an error or a client's
-/// description would print its password. A loopback host is read twice and both readings must be loopback: from the text
+/// description would print its password; and any with a port that `writesPortOutOfBounds`. A loopback host is read twice and both readings must be loopback: from the text
 /// byte by byte (nothing after a bracketed address but a port), and from the URL as Foundation parses it, which is the
 /// host the request is dialed to.
 func ensureEcpayHTTPS(_ urlString: String) throws(EcpayInputError) -> URL {
@@ -70,17 +70,40 @@ func ensureEcpayHTTPS(_ urlString: String) throws(EcpayInputError) -> URL {
       throw EcpayInputError(
         "the base URL \(quotedURL(urlString)) names no host: write it as https://host/path")
     }
+    try checkPort(of: parsed, writtenAs: urlString)
     return parsed
   }
   if lowerPrefix.hasPrefix("http://"), let host = loopbackHost(ofHTTP: urlString), let parsed,
     let dialed = parsed.host.map({ asciiLowercased($0.utf8) }),
     dialed.elementsEqual(host.utf8) || dialed.elementsEqual(("[" + host + "]").utf8)
   {
+    try checkPort(of: parsed, writtenAs: urlString)
     return parsed
   }
   throw EcpayInputError(
     "the base URL \(quotedURL(urlString)) is not https, and nothing signed is sent to it: write it as https://host/path; http:// is for a loopback host alone (\(loopbackHosts.joined(separator: ", ")))"
   )
+}
+
+/// Refuses `url`, which `urlString` was parsed as, where it `writesPortOutOfBounds`.
+private func checkPort(of url: URL, writtenAs urlString: String) throws(EcpayInputError) {
+  guard let components = URLComponents(url: url, resolvingAgainstBaseURL: false),
+    !writesPortOutOfBounds(components)
+  else {
+    throw EcpayInputError(
+      "the base URL \(quotedURL(urlString)) has a port outside 1 to 65535: write one of those, as https://host:8443/path, or none, as https://host/path, for the scheme's own (443 of https://, 80 of http://)"
+    )
+  }
+}
+
+/// Whether `components` has a port that no connection can be made to: one outside 1 to 65535. Such a port is never handed
+/// to swift-nio, which ends the program for one over 65535 where the host is an address in numbers, and dials another port,
+/// its last 16 bits, where the host is a name. A port too long for an Int is nil as `port`, as if none were written, and
+/// the scheme's own would be dialed: it is seen by its place in the text. A `:` with nothing after it writes no port, as
+/// RFC 3986 (3.2.3) has it.
+func writesPortOutOfBounds(_ components: URLComponents) -> Bool {
+  if let port = components.port { return !(1...65535).contains(port) }
+  return components.rangeOfPort?.isEmpty == false
 }
 
 /// `urlString` as an error quotes it: up to its query or fragment, which may hold a secret.

@@ -201,6 +201,56 @@ import Testing
     }
   }
 
+  // swift-nio ends the program for such a port at an address in numbers and dials another one at a name, so nothing is sent
+  // here: what is asked is the refusal alone.
+  @Test func aURLWithAPortOutside1To65535IsRefusedWhenTheClientIsMade() {
+    let custom = EcpayURLs.custom(origin: "http://127.0.0.1:99999")
+    for refused in [
+      "http://127.0.0.1:99999/", "http://localhost:99999/", "http://[::1]:99999/",
+      "https://payment.example:99999/", "https://127.0.0.1:99999/", "https://[::1]:99999/",
+      "http://127.0.0.1:0/", "https://payment.example:0/", "https://payment.example:00/",
+      "http://localhost:65536/", "https://payment.example:65536", custom.payment, custom.invoice,
+      // the greatest Int, and what is longer, which `URL.port` gives as nil: the scheme's own port would be dialed
+      "https://payment.example:9223372036854775807/",
+      "https://payment.example:9223372036854775808/",
+      "https://payment.example:18446744073709551617/", "http://127.0.0.1:99999999999999999999/",
+      "http://localhost:99999999999999999999/", "http://[::1]:99999999999999999999/",
+    ] {
+      let want = EcpayInputError(
+        "the base URL \"\(refused)\" has a port outside 1 to 65535: write one of those, as https://host:8443/path, or none, as https://host/path, for the scheme's own (443 of https://, 80 of http://)"
+      )
+      #expect(refusals(of: refused) == [want, want, want], "\(refused)")
+    }
+  }
+
+  // `port` is what the request is dialed at, and nil is the scheme's own.
+  @Test func aPortFrom1To65535IsTakenAsItIsWrittenAndNoneIsTheSchemesOwn() throws {
+    let taken: [(url: String, port: Int?)] = [
+      ("https://payment.example:1/", 1), ("https://payment.example:65535/", 65535),
+      ("http://127.0.0.1:1/", 1), ("http://localhost:65535/", 65535),
+      ("http://[::1]:65535/", 65535),
+      ("https://payment.example:00000000000000000000008443/", 8443),
+      ("https://payment.example/", nil), ("http://localhost/", nil), ("https://[::1]/", nil),
+      // a colon with no port after it names none (RFC 3986, 3.2.3)
+      ("https://payment.example:/", nil), ("https://payment.example:", nil),
+      ("http://127.0.0.1:/", nil), ("http://[::1]:/", nil),
+      // digits after a colon in the path are no port
+      ("https://payment.example/x:99999/", nil),
+    ]
+    for (url, port) in taken {
+      #expect(refusals(of: url) == [nil, nil, nil], "\(url)")
+      #expect(try ensureEcpayHTTPS(url).port == port, "\(url)")
+    }
+  }
+
+  @Test func aPortWithASignIsRefusedWhenTheClientIsMade() {
+    for origin in ["https://payment.example", "http://127.0.0.1", "http://localhost"] {
+      for port in ["-1", "+443", "-99999"] {
+        #expect(!refusals(of: "\(origin):\(port)/").contains(nil), "\(origin):\(port)/")
+      }
+    }
+  }
+
   @Test func printingAClientOrItsKeysShowsNoKey() throws {
     let paymentKeys = try samplePaymentKeys()
     let invoiceKeys = try stageInvoiceKeys()
