@@ -38,12 +38,12 @@ import Testing
       #expect(
         issued
           == EcpayIssueInvoiceOutput(
-            rtnCode: 1, rtnMsg: "開立發票成功", invoiceNo: "AB12345678",
+            rtnMsg: "開立發票成功", invoiceNo: "AB12345678",
             invoiceDate: "2024-01-02 15:04:05", randomNumber: "1234"))
       // the day of the answer's InvoiceDate, 2024-01-02 15:04:05, is what goes to ECPay
       let voided = try await client.voidInvoice(
         #require(issued.numberAndDay), reason: "註銷訂單", now: fixedNow)
-      #expect(voided == EcpayVoidInvoiceOutput(rtnCode: 1, rtnMsg: "作廢成功", invoiceNo: "AB12345678"))
+      #expect(voided == EcpayVoidInvoiceOutput(rtnMsg: "作廢成功", invoiceNo: "AB12345678"))
 
       let requests = fake.received
       #expect(requests.map(\.path) == ["/Issue", "/Invalid"])
@@ -586,7 +586,6 @@ import Testing
       #expect(
         issued
           == blankIssueOutput {
-            $0.rtnCode = 1
             $0.invoiceNo = "AB12345678"
           })
     }
@@ -597,7 +596,6 @@ import Testing
       #expect(
         voided
           == blankVoidOutput {
-            $0.rtnCode = 1
             $0.rtnMsg = #"{"a":1}"#
           })
     }

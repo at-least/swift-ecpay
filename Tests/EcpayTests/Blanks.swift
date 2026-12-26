@@ -34,7 +34,7 @@ func blankIssueOutput(
   _ change: (inout EcpayIssueInvoiceOutput) -> Void = { _ in }
 ) -> EcpayIssueInvoiceOutput {
   var output = EcpayIssueInvoiceOutput(
-    rtnCode: 0, rtnMsg: "", invoiceNo: "", invoiceDate: "", randomNumber: "")
+    rtnMsg: "", invoiceNo: "", invoiceDate: "", randomNumber: "")
   change(&output)
   return output
 }
@@ -42,7 +42,7 @@ func blankIssueOutput(
 func blankVoidOutput(
   _ change: (inout EcpayVoidInvoiceOutput) -> Void = { _ in }
 ) -> EcpayVoidInvoiceOutput {
-  var output = EcpayVoidInvoiceOutput(rtnCode: 0, rtnMsg: "", invoiceNo: "")
+  var output = EcpayVoidInvoiceOutput(rtnMsg: "", invoiceNo: "")
   change(&output)
   return output
 }

@@ -279,15 +279,14 @@ public struct EcpayIssueInvoiceInput: Equatable, Sendable {
   }
 }
 
-/// What ECPay's `Issue` answers `issueInvoice` with.
+/// What ECPay's `Issue` answers `issueInvoice` with, by its `RtnCode` 1: any other is thrown.
 public struct EcpayIssueInvoiceOutput: Equatable, Sendable {
-  public var rtnCode: Int64
-  public var rtnMsg: String
-  public var invoiceNo: String
-  /// When the invoice was issued, `yyyy-MM-dd HH:mm:ss` or `yyyy/MM/dd HH:mm:ss` by ECPay's document. It is empty where ECPay's
-  /// answer has none.
-  public var invoiceDate: String
-  public var randomNumber: String
+  public internal(set) var rtnMsg: String
+  public internal(set) var invoiceNo: String
+  /// When the invoice was issued, `yyyy-MM-dd HH:mm:ss` or `yyyy/MM/dd HH:mm:ss` by ECPay's document. It is empty where
+  /// ECPay's answer has none.
+  public internal(set) var invoiceDate: String
+  public internal(set) var randomNumber: String
 
   /// The invoice as `voidInvoice` and a look-up by number take it. Nil where `invoiceDate` does not begin with a day: look
   /// the invoice up by its `RelateNumber` then, which gives its day.
@@ -297,13 +296,11 @@ public struct EcpayIssueInvoiceOutput: Equatable, Sendable {
 
   // Internal, and with no default: a member the decoder leaves out does not compile.
   init(
-    rtnCode: Int64,
     rtnMsg: String,
     invoiceNo: String,
     invoiceDate: String,
     randomNumber: String
   ) {
-    self.rtnCode = rtnCode
     self.rtnMsg = rtnMsg
     self.invoiceNo = invoiceNo
     self.invoiceDate = invoiceDate
@@ -311,7 +308,7 @@ public struct EcpayIssueInvoiceOutput: Equatable, Sendable {
   }
 
   public static func == (a: Self, b: Self) -> Bool {
-    sameBytes(a.texts, b.texts) && a.rtnCode == b.rtnCode
+    sameBytes(a.texts, b.texts)
   }
 
   private var texts: [String] {
@@ -381,22 +378,21 @@ func voidInvoiceWireJSON(
   ])
 }
 
-/// What ECPay's `Invalid` answers `voidInvoice` with.
+/// What ECPay's `Invalid` answers `voidInvoice` with, by its `RtnCode` 1, which says that the invoice asked about is voided:
+/// any other is thrown.
 public struct EcpayVoidInvoiceOutput: Equatable, Sendable {
-  public var rtnCode: Int64
-  public var rtnMsg: String
-  /// Empty where ECPay's answer names none: its `RtnCode` of 1 says that the invoice asked about is voided.
-  public var invoiceNo: String
+  public internal(set) var rtnMsg: String
+  /// Empty where ECPay's answer names none.
+  public internal(set) var invoiceNo: String
 
   // Internal, and with no default: a member the decoder leaves out does not compile.
-  init(rtnCode: Int64, rtnMsg: String, invoiceNo: String) {
-    self.rtnCode = rtnCode
+  init(rtnMsg: String, invoiceNo: String) {
     self.rtnMsg = rtnMsg
     self.invoiceNo = invoiceNo
   }
 
   public static func == (a: Self, b: Self) -> Bool {
-    sameBytes(a.texts, b.texts) && a.rtnCode == b.rtnCode
+    sameBytes(a.texts, b.texts)
   }
 
   private var texts: [String] {
@@ -472,54 +468,54 @@ public enum EcpayLookUpInvoiceOutput: Equatable, Sendable {
 public struct EcpayFoundInvoice: Equatable, Sendable {
   /// Whether the invoice stands, by `iisIssueStatus` and `iisInvalidStatus` as the answer said them. An answer that does not
   /// say it is never returned: it is thrown as `EcpayError.unexpectedReply`.
-  public var standing: EcpayInvoiceStanding
+  public internal(set) var standing: EcpayInvoiceStanding
   /// ECPay's message beside the invoice.
-  public var rtnMsg: String
-  public var iisMerID: EcpayLooseValue?
-  public var channelPartner: String
+  public internal(set) var rtnMsg: String
+  public internal(set) var iisMerID: EcpayLooseValue?
+  public internal(set) var channelPartner: String
   /// The invoice's number, never empty: an answer with an invoice and no number is thrown as `EcpayError.unexpectedReply`,
   /// whichever way the look-up named the invoice.
-  public var iisNumber: String
-  public var iisRelateNumber: String
-  public var iisCustomerID: String
-  public var iisIdentifier: String
-  public var iisCustomerName: String
-  public var iisCustomerAddr: String
-  public var iisCustomerPhone: String
-  public var iisCustomerEmail: String
-  public var iisClearanceMark: String
-  public var iisType: String
-  public var iisCategory: EcpayLooseValue?
-  public var iisTaxType: String
-  public var zeroTaxRateReason: String
-  public var specialTaxType: EcpayLooseValue?
-  public var iisTaxRate: EcpayLooseValue?
-  public var iisTaxAmount: EcpayLooseValue?
-  public var iisSalesAmount: EcpayLooseValue?
-  public var iisCheckNumber: String
-  public var iisCarrierType: String
-  public var iisCarrierNum: String
-  public var iisLoveCode: String
-  public var iisIP: String
+  public internal(set) var iisNumber: String
+  public internal(set) var iisRelateNumber: String
+  public internal(set) var iisCustomerID: String
+  public internal(set) var iisIdentifier: String
+  public internal(set) var iisCustomerName: String
+  public internal(set) var iisCustomerAddr: String
+  public internal(set) var iisCustomerPhone: String
+  public internal(set) var iisCustomerEmail: String
+  public internal(set) var iisClearanceMark: String
+  public internal(set) var iisType: String
+  public internal(set) var iisCategory: EcpayLooseValue?
+  public internal(set) var iisTaxType: String
+  public internal(set) var zeroTaxRateReason: String
+  public internal(set) var specialTaxType: EcpayLooseValue?
+  public internal(set) var iisTaxRate: EcpayLooseValue?
+  public internal(set) var iisTaxAmount: EcpayLooseValue?
+  public internal(set) var iisSalesAmount: EcpayLooseValue?
+  public internal(set) var iisCheckNumber: String
+  public internal(set) var iisCarrierType: String
+  public internal(set) var iisCarrierNum: String
+  public internal(set) var iisLoveCode: String
+  public internal(set) var iisIP: String
   /// When the invoice was issued, `yyyy-MM-dd HH:mm:ss` by ECPay's document.
-  public var iisCreateDate: String
+  public internal(set) var iisCreateDate: String
   /// 1 for an invoice that was issued, and 0 for one that was cancelled (註銷). `standing` says it.
-  public var iisIssueStatus: EcpayLooseValue?
+  public internal(set) var iisIssueStatus: EcpayLooseValue?
   /// 1 for an invoice that was voided (作廢), and 0 for one that was not. `standing` says it.
-  public var iisInvalidStatus: EcpayLooseValue?
-  public var iisUploadStatus: EcpayLooseValue?
-  public var iisUploadDate: String
-  public var iisTurnkeyStatus: String
-  public var iisRemainAllowanceAmt: EcpayLooseValue?
-  public var iisPrintFlag: String
-  public var iisAwardFlag: EcpayLooseValue?
-  public var iisAwardType: EcpayLooseValue?
-  public var items: [EcpayInvoiceItem]?
-  public var iisRandomNumber: String
-  public var invoiceRemark: String
-  public var posBarCode: String
-  public var qrCodeLeft: String
-  public var qrCodeRight: String
+  public internal(set) var iisInvalidStatus: EcpayLooseValue?
+  public internal(set) var iisUploadStatus: EcpayLooseValue?
+  public internal(set) var iisUploadDate: String
+  public internal(set) var iisTurnkeyStatus: String
+  public internal(set) var iisRemainAllowanceAmt: EcpayLooseValue?
+  public internal(set) var iisPrintFlag: String
+  public internal(set) var iisAwardFlag: EcpayLooseValue?
+  public internal(set) var iisAwardType: EcpayLooseValue?
+  public internal(set) var items: [EcpayInvoiceItem]?
+  public internal(set) var iisRandomNumber: String
+  public internal(set) var invoiceRemark: String
+  public internal(set) var posBarCode: String
+  public internal(set) var qrCodeLeft: String
+  public internal(set) var qrCodeRight: String
 
   /// The invoice as `voidInvoice` and a look-up by number take it. Nil where `iisCreateDate` does not begin with a day.
   public var numberAndDay: EcpayInvoiceNumberAndDay? {
@@ -915,8 +911,8 @@ private struct ReplyMembers {
   }
 }
 
-/// `value`, the `Data` that `Issue` answered. The `RtnCode` is read first and the number next, before any member that may be of
-/// a kind ECPay's document does not say.
+/// `value`, the `Data` that `Issue` answered. The `RtnCode` is read first and the number next, before any member that may be
+/// of a kind ECPay's document does not say.
 func decodeIssueInvoiceOutput(_ value: JSONValue) throws(EcpayError) -> EcpayIssueInvoiceOutput {
   var members = try ReplyMembers(value, of: .issue)
   let rtnCode = try members.rtnCode()
@@ -926,7 +922,6 @@ func decodeIssueInvoiceOutput(_ value: JSONValue) throws(EcpayError) -> EcpayIss
   members.takeTheInvoiceForTheOneOfTheCall()
   let invoiceNo = try members.numberOfInvoice()
   return EcpayIssueInvoiceOutput(
-    rtnCode: rtnCode,
     rtnMsg: members.rtnMsg(),
     invoiceNo: invoiceNo,
     invoiceDate: try members.string("InvoiceDate"),
@@ -959,7 +954,7 @@ func decodeVoidInvoiceOutput(
   if !invoiceNo.isEmpty {
     try checkReply(to: .invalid, isAbout: asked, member: "InvoiceNo", answered: invoiceNo)
   }
-  return EcpayVoidInvoiceOutput(rtnCode: rtnCode, rtnMsg: members.rtnMsg(), invoiceNo: invoiceNo)
+  return EcpayVoidInvoiceOutput(rtnMsg: members.rtnMsg(), invoiceNo: invoiceNo)
 }
 
 /// `value`, the `Data` that `GetIssue` answered `query` with: an invoice (`RtnCode` 1), or that there is none (2), beside

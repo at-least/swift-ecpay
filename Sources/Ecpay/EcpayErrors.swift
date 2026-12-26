@@ -44,16 +44,16 @@ public enum EcpayRequestOutcome: Equatable, Sendable {
 /// What could be read of the invoice of a call in an answer that cannot be read whole, as one value that a program can hand
 /// on. The number and the date are ECPay's texts as they came, and never empty.
 public struct EcpayPartlyReadInvoice: Equatable, Sendable {
-  public var invoiceNo: String
+  public internal(set) var invoiceNo: String
   /// When the invoice was issued. After `issueInvoice` it is the answer's `InvoiceDate`, `yyyy-MM-dd HH:mm:ss` or
   /// `yyyy/MM/dd HH:mm:ss` by ECPay's document, and after `lookUpInvoice` its `IIS_Create_Date`, `yyyy-MM-dd HH:mm:ss`. It is
   /// nil where the answer has none, or an empty one, or one that is no string.
-  public var invoiceDate: String?
+  public internal(set) var invoiceDate: String?
   /// What the answer to a look-up says of whether the invoice stands. Nil says only that the answer did not say it, and never
   /// that there is no invoice: one of its two statuses is missing or is none that ECPay's document names. A program then does
   /// not rely on the invoice: it looks it up again, and where that fails the same way, somebody looks in ECPay's merchant
   /// console. After `issueInvoice` it is always nil, as that answer has no status.
-  public var standing: EcpayInvoiceStanding?
+  public internal(set) var standing: EcpayInvoiceStanding?
 
   public init(invoiceNo: String, invoiceDate: String?, standing: EcpayInvoiceStanding?) {
     self.invoiceNo = invoiceNo

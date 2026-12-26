@@ -173,11 +173,10 @@ struct TextComparison: Sendable, CustomTestStringConvertible {
     #expect(
       faultsOfEquality(
         of: blankIssueOutput(),
-        texts: [\.rtnMsg, \.invoiceNo, \.invoiceDate, \.randomNumber],
-        others: [{ $0.rtnCode = 1 }]) == [])
+        texts: [\.rtnMsg, \.invoiceNo, \.invoiceDate, \.randomNumber]) == [])
     #expect(
       faultsOfEquality(
-        of: blankVoidOutput(), texts: [\.rtnMsg, \.invoiceNo], others: [{ $0.rtnCode = 1 }])
+        of: blankVoidOutput(), texts: [\.rtnMsg, \.invoiceNo])
         == [])
     let loose = EcpayLooseValue(value: .string(composed))
     #expect(loose != EcpayLooseValue(value: .string(decomposed)))

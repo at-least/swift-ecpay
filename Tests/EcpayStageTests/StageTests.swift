@@ -65,7 +65,6 @@ private let relateNumberUsed: Int64 = 5_070_357
     ]
     let issued = try await withStageInvoice(input) { issued in
       let numberAndDay = try #require(issued.numberAndDay)
-      #expect(issued.rtnCode == 1)
       #expect(issued.invoiceNo.count == 10)
       #expect(issued.randomNumber.count == 4)
 
