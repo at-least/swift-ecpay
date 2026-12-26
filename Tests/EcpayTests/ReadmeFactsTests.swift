@@ -33,4 +33,27 @@ import Testing
       #expect(readme.contains(sentence), "README.md does not say: \(sentence)")
     }
   }
+
+  // Every number of the paragraph is taken for a code, but for the ones named here that are something else: so a code that is
+  // added to it is seen, however long it is, and a number of another kind makes this fail until it is named here too.
+  @Test func theReadmeNamesTheTransCodesOfARefusalThatTheCodeHas() throws {
+    let start = "ECPay refuses some invoice requests by a `TransCode`, "
+    let from = try #require(readme.range(of: start), "README.md has no paragraph: \(start)")
+    // the blank line after a paragraph is two spaces here
+    var paragraph = try #require(
+      String(readme[from.lowerBound...]).components(separatedBy: "  ").first)
+    paragraph.replace(/status [0-9]+/, with: "")
+    for otherNumber in [
+      "`InvoiceDate` of `20261225`", "any other `TransCode` but 1 ",
+      "over \(ecpayBodyLimit >> 20) MiB",
+    ] {
+      #expect(paragraph.contains(otherNumber), "README.md's paragraph does not say: \(otherNumber)")
+      paragraph = paragraph.replacingOccurrences(of: otherNumber, with: "")
+    }
+    let named = Set(paragraph.matches(of: /\b[0-9]+\b/).compactMap { Int64($0.output) })
+    #expect(
+      named == transCodesOfARefusal,
+      "README.md's paragraph that begins \"\(start)\" names the codes \(named.sorted()), and transCodesOfARefusal in Sources/Ecpay/EcpayEnvelope.swift has \(transCodesOfARefusal.sorted()): write the same codes in both"
+    )
+  }
 }
