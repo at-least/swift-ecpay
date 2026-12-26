@@ -45,15 +45,14 @@ func isLoopbackHost(_ host: String) -> Bool {
   loopbackHosts.contains { sameBytes($0, host) }
 }
 
-/// The parsed base URL `urlString`, refused when a signed or encrypted request must not go to it: anything but `https://`
-/// with a host, except `http://` to a loopback host; any with a query or a fragment, as an action is joined to its end;
-/// any with an `@`, wherever it stands: `https://user:12/ss@host/` parses as the host `user`, and an error or a client's
-/// description would print its password; and any with a port that `writesPortOutOfBounds`. A loopback host is read twice and both readings must be loopback: from the text
-/// byte by byte (nothing after a bracketed address but a port), and from the URL as Foundation parses it, which is the
-/// host the request is dialed to.
+/// The parsed base URL `urlString`, refused when it is no URL, and when a signed or encrypted request must not go to it:
+/// anything but `https://` with a host, except `http://` to a loopback host; any with a query or a fragment, as an action is
+/// joined to its end; any with an `@`, wherever it stands: `https://user:12/ss@host/` parses as the host `user`, and an error
+/// or a client's description would print its password; and any with a port that `writesPortOutOfBounds`. A loopback host is
+/// read twice and both readings must be loopback: from the text byte by byte (nothing after a bracketed address but a port),
+/// and from the URL as Foundation parses it, which is the host the request is dialed to.
 func ensureEcpayHTTPS(_ urlString: String) throws(EcpayInputError) -> URL {
   let text = Array(urlString.utf8)
-  let parsed = URL(string: urlString)
   if text.contains(UInt8(ascii: "@")) {
     throw EcpayInputError(
       "the base URL has an @ in it, and is not repeated here as what stands before that may be a password: write it as https://host/path"
@@ -64,20 +63,27 @@ func ensureEcpayHTTPS(_ urlString: String) throws(EcpayInputError) -> URL {
       "the base URL \(quotedURL(urlString)) has a query or a fragment after it: write it as https://host/path"
     )
   }
+  guard let parsed = URL(string: urlString),
+    let components = URLComponents(url: parsed, resolvingAgainstBaseURL: false)
+  else {
+    throw EcpayInputError(
+      "the base URL \(quotedURL(urlString)) is no URL: write it as https://host/path or https://host:port/path, with the port in digits alone and an IPv6 address in brackets, as https://[::1]:8443/path"
+    )
+  }
   let lowerPrefix = urlString.prefix(8).lowercased()
   if lowerPrefix.hasPrefix("https://") {
-    guard let parsed, let host = parsed.host, !host.isEmpty else {
+    guard let host = parsed.host, !host.isEmpty else {
       throw EcpayInputError(
         "the base URL \(quotedURL(urlString)) names no host: write it as https://host/path")
     }
-    try checkPort(of: parsed, writtenAs: urlString)
+    try checkPort(of: components, writtenAs: urlString)
     return parsed
   }
-  if lowerPrefix.hasPrefix("http://"), let host = loopbackHost(ofHTTP: urlString), let parsed,
+  if lowerPrefix.hasPrefix("http://"), let host = loopbackHost(ofHTTP: urlString),
     let dialed = parsed.host.map({ asciiLowercased($0.utf8) }),
     dialed.elementsEqual(host.utf8) || dialed.elementsEqual(("[" + host + "]").utf8)
   {
-    try checkPort(of: parsed, writtenAs: urlString)
+    try checkPort(of: components, writtenAs: urlString)
     return parsed
   }
   throw EcpayInputError(
@@ -85,11 +91,11 @@ func ensureEcpayHTTPS(_ urlString: String) throws(EcpayInputError) -> URL {
   )
 }
 
-/// Refuses `url`, which `urlString` was parsed as, where it `writesPortOutOfBounds`.
-private func checkPort(of url: URL, writtenAs urlString: String) throws(EcpayInputError) {
-  guard let components = URLComponents(url: url, resolvingAgainstBaseURL: false),
-    !writesPortOutOfBounds(components)
-  else {
+/// Refuses the URL of `components`, which `urlString` was parsed as, where it `writesPortOutOfBounds`.
+private func checkPort(
+  of components: URLComponents, writtenAs urlString: String
+) throws(EcpayInputError) {
+  guard !writesPortOutOfBounds(components) else {
     throw EcpayInputError(
       "the base URL \(quotedURL(urlString)) has a port outside 1 to 65535: write one of those, as https://host:8443/path, or none, as https://host/path, for the scheme's own (443 of https://, 80 of http://)"
     )

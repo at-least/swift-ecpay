@@ -107,10 +107,9 @@ import Testing
     for refused in [
       "http://payment-stage.ecpay.com.tw/Cashier/", "http://payment.ecpay.com.tw/Cashier/",
       "http://127.0.0.1.evil.com/", "http://192.168.1.10/", "ftp://payment.ecpay.com.tw/",
-      "ftp://x/", "payment.ecpay.com.tw", "", "http", "https", "HTTP", "HTTPS",
-      "http://127.0.0.1%40evil.com/", "http://[::1]evil.com/", "http://[::1].evil.com/",
-      "http://[::1]:80evil.com/", "http://[::1", "http://[localhost]/", "http://::1/",
-      "http://127.0.0.1:80:80/", "http://localhost:8a/", "http:///x", "http://:80/",
+      "ftp://x/", "payment.ecpay.com.tw", "http", "https", "HTTP", "HTTPS",
+      "http://127.0.0.1%40evil.com/", "http://[localhost]/", "http:///x", "http://:80/",
+      "http://payment.ecpay.com.tw:99999/",
     ] {
       #expect(refusals(of: refused) == Array(repeating: notHTTPS(#""\#(refused)""#), count: 3))
     }
@@ -186,7 +185,7 @@ import Testing
   @Test func aURLThatNamesNoHostIsRefusedWhenTheClientIsMade() throws {
     let custom = EcpayURLs.custom(origin: "https://")
     for hostless in [
-      "https://", "https:///Cashier/", "https://:443/Cashier/", "HTTPS://",
+      "https://", "https:///Cashier/", "https:///x", "https://:443/Cashier/", "HTTPS://",
       custom.payment, custom.invoice,
     ] {
       let want = EcpayInputError(
@@ -243,11 +242,20 @@ import Testing
     }
   }
 
-  @Test func aPortWithASignIsRefusedWhenTheClientIsMade() {
-    for origin in ["https://payment.example", "http://127.0.0.1", "http://localhost"] {
-      for port in ["-1", "+443", "-99999"] {
-        #expect(!refusals(of: "\(origin):\(port)/").contains(nil), "\(origin):\(port)/")
-      }
+  @Test func aBaseURLThatCannotBeParsedIsSaidToBeNoURL() {
+    for refused in [
+      "https://payment.example:notaport/", "https://payment.example:80:80/", "https://[::1/",
+      "https://[::1]evil.com/", "https://pay ment.example/", "",
+      "http://localhost:8a/", "http://127.0.0.1:80:80/", "http://[::1", "http://::1/",
+      "http://[::1]evil.com/", "http://[::1].evil.com/", "http://[::1]:80evil.com/",
+      // a port with a sign
+      "https://payment.example:-1/", "https://payment.example:+443/", "http://127.0.0.1:-1/",
+      "http://localhost:+80/",
+    ] {
+      let want = EcpayInputError(
+        "the base URL \"\(refused)\" is no URL: write it as https://host/path or https://host:port/path, with the port in digits alone and an IPv6 address in brackets, as https://[::1]:8443/path"
+      )
+      #expect(refusals(of: refused) == [want, want, want], "\(refused)")
     }
   }
 
