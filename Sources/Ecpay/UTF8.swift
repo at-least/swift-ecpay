@@ -12,6 +12,15 @@ func sameBytes(_ a: String, _ b: String) -> Bool {
   a.utf8.elementsEqual(b.utf8)
 }
 
+/// Whether two texts are the same bytes, or neither is there.
+func sameBytes(_ a: String?, _ b: String?) -> Bool {
+  switch (a, b) {
+  case (nil, nil): true
+  case (let a?, let b?): sameBytes(a, b)
+  case (nil, _?), (_?, nil): false
+  }
+}
+
 /// Whether two lists hold texts of the same bytes, one by one.
 func sameBytes(_ a: [String], _ b: [String]) -> Bool {
   a.elementsEqual(b) { sameBytes($0, $1) }

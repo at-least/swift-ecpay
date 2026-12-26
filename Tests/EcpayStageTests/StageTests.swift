@@ -12,8 +12,7 @@ private func issueInput(_ relateNumber: String) -> EcpayIssueInvoiceInput {
     relateNumber: relateNumber,
     customerPhone: "0912345678",
     customerEmail: "sandbox@example.com",
-    print: .no,
-    donation: .no,
+    recipient: .person(carrier: nil),
     taxType: .dutiable,
     salesAmount: 100,
     items: [
@@ -55,7 +54,7 @@ private let relateNumberUsed: Int64 = 5_070_357
     let client = try stageInvoiceClient.get()
     let relateNumber = uniqueNumber("SE")
     var input = issueInput(relateNumber)
-    input.customerName = trickyText
+    input.recipient = .person(carrier: nil, name: trickyText)
     input.invoiceRemark = trickyText
     input.items = [
       EcpayInvoiceItem(
@@ -163,14 +162,11 @@ private let relateNumberUsed: Int64 = 5_070_357
     var input = issueInput(relateNumber)
     switch kind {
     case "ecpayCarrier":
-      input.carrierType = .ecpay
+      input.recipient = .person(carrier: .ecpay)
     case "printed":
-      input.print = .yes
-      input.customerName = "Stage Buyer"
-      input.customerAddr = "台北市南港區三重路19-2號"
+      input.recipient = .printed(name: "Stage Buyer", address: "台北市南港區三重路19-2號")
     default:
-      input.donation = .yes
-      input.loveCode = "168001"
+      input.recipient = .donation(loveCode: "168001", carrier: nil)
     }
     try await withStageInvoice(input) { issued in
       let read = try await foundOnStage(.relateNumber(relateNumber))
@@ -193,7 +189,9 @@ private let relateNumberUsed: Int64 = 5_070_357
     var input = issueInput(uniqueNumber("SR"))
     let expected: (code: Int64, message: String)
     if field == "CarrierType" {
-      input.carrierType = EcpayCarrierType(rawValue: "9")
+      input.recipient = .other(
+        EcpayRecipientMembers(
+          print: .no, donation: .no, carrierType: EcpayCarrierType(rawValue: "9")))
       expected = (2_001_096, "載具類別格式錯誤")
     } else {
       input.taxType = EcpayTaxType(rawValue: "7")
@@ -228,10 +226,8 @@ private let relateNumberUsed: Int64 = 5_070_357
       expected = 2_001_009
     default:
       wrong = "1234567X"
-      input.customerIdentifier = wrong
-      input.customerName = "Stage Buyer"
-      input.customerAddr = "台北市南港區三重路19-2號"
-      input.print = .yes
+      input.recipient = .business(
+        taxID: wrong, name: "Stage Buyer", address: "台北市南港區三重路19-2號", mobileBarcode: nil)
       expected = 2_001_005
     }
     switch try await issueOnStage(input, besides: nil) {

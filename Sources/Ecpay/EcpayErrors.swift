@@ -68,13 +68,9 @@ public struct EcpayPartlyReadInvoice: Equatable, Sendable {
   }
 
   public static func == (a: Self, b: Self) -> Bool {
-    sameBytes(a.invoiceNo, b.invoiceNo) && sameDate(a.invoiceDate, b.invoiceDate)
+    sameBytes(a.invoiceNo, b.invoiceNo) && sameBytes(a.invoiceDate, b.invoiceDate)
       && a.standing == b.standing
   }
-}
-
-private func sameDate(_ a: String?, _ b: String?) -> Bool {
-  (a == nil) == (b == nil) && sameBytes(a ?? "", b ?? "")
 }
 
 /// The invoice that an answer which cannot be read whole tells of, by whether that is known to be the invoice of the call.
@@ -119,7 +115,7 @@ public enum EcpayInvoiceNamedInReply: Equatable, Sendable {
       .theOneTheCallWasAboutWithNoNumber(let dateA, let standingA),
       .theOneTheCallWasAboutWithNoNumber(let dateB, let standingB)
     ):
-      sameDate(dateA, dateB) && standingA == standingB
+      sameBytes(dateA, dateB) && standingA == standingB
     case (.notKnownToBeTheOneTheCallWasAbout(let a), .notKnownToBeTheOneTheCallWasAbout(let b)):
       sameBytes(a, b)
     case (.theOneTheCallWasAbout, _), (.theOneTheCallWasAboutWithNoNumber, _),

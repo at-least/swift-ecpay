@@ -173,25 +173,18 @@ public struct EcpayInvoiceItem: Equatable, Sendable {
 
 /// What `issueInvoice` sends to ECPay's `Issue` (開立發票). What has no default ECPay's document of it
 /// (https://developers.ecpay.com.tw/7896/) requires of every invoice. It requires some of the rest of some: a
-/// `CustomerEmail` or a `CustomerPhone` of each, and what `print`, `donation`, `carrierType` and `taxType` ask for. ECPay
-/// refuses one without them. A nil `taxAmount` leaves `TaxAmount` out so ECPay computes the tax (a 0 would declare it).
+/// `CustomerEmail` or a `CustomerPhone` of each, and what `taxType` asks for. ECPay refuses one without them. A nil
+/// `taxAmount` leaves `TaxAmount` out so ECPay computes the tax (a 0 would declare it).
 public struct EcpayIssueInvoiceInput: Equatable, Sendable {
   public var relateNumber: String
   public var channelPartner: String
   public var customerID: String
   public var productServiceID: String
-  public var customerIdentifier: String
-  public var customerName: String
-  public var customerAddr: String
   public var customerPhone: String
   public var customerEmail: String
   public var clearanceMark: EcpayClearanceMark
-  public var print: EcpayPrintMark
-  public var donation: EcpayDonation
-  public var loveCode: String
-  public var carrierType: EcpayCarrierType
-  public var carrierNum: String
-  public var carrierNum2: String
+  /// Who gets the invoice, and whether it is printed, donated or kept in a carrier.
+  public var recipient: EcpayInvoiceRecipient
   public var taxType: EcpayTaxType
   public var zeroTaxRateReason: String
   public var specialTaxType: Int64
@@ -207,18 +200,10 @@ public struct EcpayIssueInvoiceInput: Equatable, Sendable {
     channelPartner: String = "",
     customerID: String = "",
     productServiceID: String = "",
-    customerIdentifier: String = "",
-    customerName: String = "",
-    customerAddr: String = "",
     customerPhone: String = "",
     customerEmail: String = "",
     clearanceMark: EcpayClearanceMark = .unset,
-    print: EcpayPrintMark,
-    donation: EcpayDonation,
-    loveCode: String = "",
-    carrierType: EcpayCarrierType = .unset,
-    carrierNum: String = "",
-    carrierNum2: String = "",
+    recipient: EcpayInvoiceRecipient,
     taxType: EcpayTaxType,
     zeroTaxRateReason: String = "",
     specialTaxType: Int64 = 0,
@@ -233,18 +218,10 @@ public struct EcpayIssueInvoiceInput: Equatable, Sendable {
     self.channelPartner = channelPartner
     self.customerID = customerID
     self.productServiceID = productServiceID
-    self.customerIdentifier = customerIdentifier
-    self.customerName = customerName
-    self.customerAddr = customerAddr
     self.customerPhone = customerPhone
     self.customerEmail = customerEmail
     self.clearanceMark = clearanceMark
-    self.print = print
-    self.donation = donation
-    self.loveCode = loveCode
-    self.carrierType = carrierType
-    self.carrierNum = carrierNum
-    self.carrierNum2 = carrierNum2
+    self.recipient = recipient
     self.taxType = taxType
     self.zeroTaxRateReason = zeroTaxRateReason
     self.specialTaxType = specialTaxType
@@ -257,8 +234,8 @@ public struct EcpayIssueInvoiceInput: Equatable, Sendable {
   }
 
   public static func == (a: Self, b: Self) -> Bool {
-    sameBytes(a.texts, b.texts) && a.clearanceMark == b.clearanceMark && a.print == b.print
-      && a.donation == b.donation && a.carrierType == b.carrierType && a.taxType == b.taxType
+    sameBytes(a.texts, b.texts) && a.clearanceMark == b.clearanceMark
+      && a.recipient == b.recipient && a.taxType == b.taxType
       && a.specialTaxType == b.specialTaxType && a.salesAmount == b.salesAmount
       && a.taxAmount == b.taxAmount && a.items == b.items && a.invType == b.invType
       && a.vat == b.vat
@@ -266,32 +243,32 @@ public struct EcpayIssueInvoiceInput: Equatable, Sendable {
 
   private var texts: [String] {
     [
-      relateNumber, channelPartner, customerID, productServiceID, customerIdentifier, customerName,
-      customerAddr, customerPhone, customerEmail, loveCode, carrierNum, carrierNum2,
+      relateNumber, channelPartner, customerID, productServiceID, customerPhone, customerEmail,
       zeroTaxRateReason, invoiceRemark,
     ]
   }
 
   // The member order is the one ECPay's published ciphertexts are over.
   func wireJSON(merchantID: String) throws(EcpayError) -> JSONValue {
+    let recipient = try recipient.members()
     var members: [JSONValue.Member] = [
       .init("MerchantID", .string(merchantID)),
       .init("RelateNumber", .string(relateNumber)),
       .init("ChannelPartner", .string(channelPartner)),
       .init("CustomerID", .string(customerID)),
       .init("ProductServiceID", .string(productServiceID)),
-      .init("CustomerIdentifier", .string(customerIdentifier)),
-      .init("CustomerName", .string(customerName)),
-      .init("CustomerAddr", .string(customerAddr)),
+      .init("CustomerIdentifier", .string(recipient.customerIdentifier)),
+      .init("CustomerName", .string(recipient.customerName)),
+      .init("CustomerAddr", .string(recipient.customerAddr)),
       .init("CustomerPhone", .string(customerPhone)),
       .init("CustomerEmail", .string(customerEmail)),
       .init("ClearanceMark", .string(clearanceMark.rawValue)),
-      .init("Print", .string(print.rawValue)),
-      .init("Donation", .string(donation.rawValue)),
-      .init("LoveCode", .string(loveCode)),
-      .init("CarrierType", .string(carrierType.rawValue)),
-      .init("CarrierNum", .string(carrierNum)),
-      .init("CarrierNum2", .string(carrierNum2)),
+      .init("Print", .string(recipient.print.rawValue)),
+      .init("Donation", .string(recipient.donation.rawValue)),
+      .init("LoveCode", .string(recipient.loveCode)),
+      .init("CarrierType", .string(recipient.carrierType.rawValue)),
+      .init("CarrierNum", .string(recipient.carrierNum)),
+      .init("CarrierNum2", .string(recipient.carrierNum2)),
       .init("TaxType", .string(taxType.rawValue)),
       .init("ZeroTaxRateReason", .string(zeroTaxRateReason)),
       .init("SpecialTaxType", .int(specialTaxType)),

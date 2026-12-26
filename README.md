@@ -47,10 +47,13 @@ All-in-One payment (全方位金流), `EcpayPaymentClient` with `EcpayPaymentKey
 B2C e-invoice (B2C 電子發票, revision 3.0.0), `EcpayInvoiceClient` with `EcpayInvoiceKeys`, each request and reply AES-CBC
 encrypted as ECPay specifies:
 
-- `EcpayInvoiceClient.issueInvoice(_:now:)`: `Issue` (開立發票). Its flags (`TaxType`, `Print`, `Donation`, `CarrierType`,
-  `ClearanceMark`, `InvType`, `vat`, an item's `ItemTaxType`) are each a type with ECPay's documented values named. What
-  ECPay requires of every invoice has no default, with one exception: it requires a `customerEmail` or a `customerPhone`,
-  either of the two, so both default to empty, and ECPay refuses an invoice with neither.
+- `EcpayInvoiceClient.issueInvoice(_:now:)`: `Issue` (開立發票). Who gets the invoice, and whether it is printed, donated or
+  kept in a carrier (載具), is one `EcpayInvoiceRecipient`. Each of its cases is a combination that ECPay's document takes, and
+  one with an empty text that it needs is refused before anything is sent; `.other(_:)` sends ECPay's nine members as they
+  are given, for a combination that no case has. The flags (`TaxType`, `ClearanceMark`, `InvType`, `vat`, an item's
+  `ItemTaxType`) are each a type with ECPay's documented values named. What ECPay requires of every invoice has no default,
+  with one exception: it requires a `customerEmail` or a `customerPhone`, either of the two, so both default to empty, and
+  ECPay refuses an invoice with neither.
 - `EcpayInvoiceClient.voidInvoice(_:reason:now:)`: `Invalid` (作廢發票). It takes the invoice as an
   `EcpayInvoiceNumberAndDay`, which is the `numberAndDay` of what `issueInvoice` and `lookUpInvoice` give. A program that has
   stored the two texts makes one of them with `EcpayInvoiceNumberAndDay(number:issuedAt:)`, which cuts the time off and is nil
@@ -323,9 +326,7 @@ func invoicePaidTrade(clients: EcpayClients, order: Order) async throws -> Strin
     EcpayIssueInvoiceInput(
       relateNumber: tradeNo,
       customerEmail: "buyer@example.com",
-      print: .no,
-      donation: .no,
-      carrierType: .ecpay,
+      recipient: .person(carrier: .ecpay),
       taxType: .dutiable,
       salesAmount: Int64(order.amount),
       items: [

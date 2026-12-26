@@ -5,13 +5,16 @@ import Testing
 func shapedIssueInput() -> EcpayIssueInvoiceInput {
   EcpayIssueInvoiceInput(
     relateNumber: "ord_~!*()'",
-    customerIdentifier: "12345678",
-    customerName: "手機殼專賣 A&B <Co> \"q\"\n\u{2028}",
-    customerAddr: " ",
     customerEmail: "user+tag@example.com",
-    print: .yes,
-    donation: .no,
-    carrierType: .ecpay,
+    // ECPay's document takes no carrier 1 beside a tax ID and Print 1: the input is here for its bytes
+    recipient: .other(
+      EcpayRecipientMembers(
+        customerIdentifier: "12345678",
+        customerName: "手機殼專賣 A&B <Co> \"q\"\n\u{2028}",
+        customerAddr: " ",
+        print: .yes,
+        donation: .no,
+        carrierType: .ecpay)),
     taxType: .dutiable,
     salesAmount: 80,
     items: [
@@ -171,9 +174,10 @@ let lookUpInvoiceCiphertext =
   @Test func aFlagIsWrittenIntoThePayloadAsItIsEvenWhenECPayDoesNotDocumentIt() throws {
     let input = blankIssueInput {
       $0.clearanceMark = .viaCustoms
-      $0.print = EcpayPrintMark(rawValue: "x\"1")
-      $0.donation = EcpayDonation(rawValue: "2")
-      $0.carrierType = EcpayCarrierType(rawValue: "9")
+      $0.recipient = .other(
+        EcpayRecipientMembers(
+          print: EcpayPrintMark(rawValue: "x\"1"), donation: EcpayDonation(rawValue: "2"),
+          carrierType: EcpayCarrierType(rawValue: "9")))
       $0.taxType = .zeroRate
       $0.items = [blankItem { $0.itemTaxType = EcpayItemTaxType(rawValue: "7") }]
       $0.invType = EcpayInvType(rawValue: "0 8")

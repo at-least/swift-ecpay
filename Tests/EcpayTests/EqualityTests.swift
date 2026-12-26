@@ -76,7 +76,15 @@ struct TextComparison: Sendable, CustomTestStringConvertible {
         != .theOneTheCallWasAboutWithNoNumber(invoiceDate: "1", standing: nil)
     },
     TextComparison("EcpayIssueInvoiceInput") { text in
-      blankIssueInput { $0.customerName = text } != blankIssueInput { $0.customerName = "1" }
+      blankIssueInput { $0.customerEmail = text } != blankIssueInput { $0.customerEmail = "1" }
+    },
+    TextComparison("EcpayInvoiceRecipient") { text in
+      EcpayInvoiceRecipient.person(carrier: nil, name: text) != .person(carrier: nil, name: "1")
+    },
+    TextComparison("EcpayCarrier") { EcpayCarrier.mobileBarcode($0) != .mobileBarcode("1") },
+    TextComparison("EcpayRecipientMembers") {
+      EcpayRecipientMembers(customerName: $0, print: .no, donation: .no)
+        != EcpayRecipientMembers(customerName: "1", print: .no, donation: .no)
     },
     TextComparison("EcpayInvoiceNumberAndDay") { numberAndDay($0, $0) != numberAndDay("1", "1") },
     TextComparison("EcpayLookUpInvoiceQuery") {
@@ -202,18 +210,24 @@ struct TextComparison: Sendable, CustomTestStringConvertible {
       faultsOfEquality(
         of: blankIssueInput { $0.items = [blankItem { $0.itemName = composed }] },
         texts: [
-          \.relateNumber, \.channelPartner, \.customerID, \.productServiceID, \.customerIdentifier,
-          \.customerName, \.customerAddr, \.customerPhone, \.customerEmail, \.loveCode,
-          \.carrierNum,
-          \.carrierNum2, \.zeroTaxRateReason, \.invoiceRemark,
+          \.relateNumber, \.channelPartner, \.customerID, \.productServiceID, \.customerPhone,
+          \.customerEmail, \.zeroTaxRateReason, \.invoiceRemark,
         ],
         others: [
-          { $0.clearanceMark = .viaCustoms }, { $0.print = .yes }, { $0.donation = .yes },
-          { $0.carrierType = .ecpay }, { $0.taxType = .free }, { $0.specialTaxType = 1 },
+          { $0.clearanceMark = .viaCustoms }, { $0.recipient = .person(carrier: nil) },
+          { $0.taxType = .free }, { $0.specialTaxType = 1 },
           { $0.salesAmount = 1 }, { $0.taxAmount = 0 },
           { $0.items = [blankItem { $0.itemName = decomposed }] }, { $0.invType = .general },
           { $0.vat = .taxIncluded },
         ]) == [])
+    #expect(
+      faultsOfEquality(
+        of: blankRecipientMembers(),
+        texts: [
+          \.customerIdentifier, \.customerName, \.customerAddr, \.loveCode, \.carrierNum,
+          \.carrierNum2,
+        ],
+        others: [{ $0.print = .yes }, { $0.donation = .yes }, { $0.carrierType = .ecpay }]) == [])
     #expect(
       wronglyCompared([
         numberAndDay(composed, composed), numberAndDay(decomposed, composed),
@@ -224,6 +238,48 @@ struct TextComparison: Sendable, CustomTestStringConvertible {
         EcpayLookUpInvoiceQuery.relateNumber(composed), .relateNumber(decomposed),
         .invoice(numberAndDay(composed, composed)), .invoice(numberAndDay(decomposed, composed)),
         .invoice(numberAndDay(composed, decomposed)),
+      ]) == [])
+  }
+
+  @Test func aRecipientAndACarrierAreEqualOnlyToTheSameCaseWithTheSameBytes() {
+    #expect(
+      wronglyCompared([
+        EcpayCarrier.ecpay, .citizenCertificate(composed), .citizenCertificate(decomposed),
+        .mobileBarcode(composed), .mobileBarcode(decomposed),
+        .easyCard(hiddenID: composed, printedID: composed),
+        .easyCard(hiddenID: decomposed, printedID: composed),
+        .easyCard(hiddenID: composed, printedID: decomposed),
+        .iPass(hiddenID: composed, printedID: composed),
+        .iPass(hiddenID: decomposed, printedID: composed),
+        .iPass(hiddenID: composed, printedID: decomposed),
+      ]) == [])
+    // each case with one text, or a nil, in the place of each of its own
+    let (a, b) = (composed, decomposed)
+    #expect(
+      wronglyCompared([
+        EcpayInvoiceRecipient.donation(loveCode: a, carrier: nil, name: a, address: a),
+        .donation(loveCode: b, carrier: nil, name: a, address: a),
+        .donation(loveCode: a, carrier: .ecpay, name: a, address: a),
+        .donation(loveCode: a, carrier: nil, name: b, address: a),
+        .donation(loveCode: a, carrier: nil, name: a, address: b),
+        .person(carrier: nil, name: a, address: a), .person(carrier: .ecpay, name: a, address: a),
+        .person(carrier: nil, name: b, address: a), .person(carrier: nil, name: a, address: b),
+        .person(carrier: nil, name: nil, address: a), .person(carrier: nil, name: "", address: a),
+        .printed(name: a, address: a), .printed(name: b, address: a),
+        .printed(name: a, address: b),
+        .business(taxID: a, name: a, address: a, mobileBarcode: a),
+        .business(taxID: b, name: a, address: a, mobileBarcode: a),
+        .business(taxID: a, name: b, address: a, mobileBarcode: a),
+        .business(taxID: a, name: a, address: b, mobileBarcode: a),
+        .business(taxID: a, name: a, address: a, mobileBarcode: b),
+        .business(taxID: a, name: a, address: a, mobileBarcode: nil),
+        .businessInCarrier(taxID: a, name: a, carrier: .ecpay, address: a),
+        .businessInCarrier(taxID: b, name: a, carrier: .ecpay, address: a),
+        .businessInCarrier(taxID: a, name: b, carrier: .ecpay, address: a),
+        .businessInCarrier(taxID: a, name: a, carrier: .mobileBarcode(a), address: a),
+        .businessInCarrier(taxID: a, name: a, carrier: .ecpay, address: b),
+        .other(blankRecipientMembers()),
+        .other(EcpayRecipientMembers(customerName: a, print: .no, donation: .no)),
       ]) == [])
   }
 

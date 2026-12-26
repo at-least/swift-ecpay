@@ -39,8 +39,7 @@ private let lookUpInvoiceByInvoiceData =
 private func leastIssueInput() -> EcpayIssueInvoiceInput {
   EcpayIssueInvoiceInput(
     relateNumber: "order0001",
-    print: .no,
-    donation: .no,
+    recipient: .person(carrier: nil),
     taxType: .dutiable,
     salesAmount: 100,
     items: [
@@ -57,18 +56,21 @@ private func fullIssueInput() -> EcpayIssueInvoiceInput {
     channelPartner: "1",
     customerID: "customer_7",
     productServiceID: "A0001",
-    customerIdentifier: "12345678",
-    customerName: "綠界科技 A&B <Co>",
-    customerAddr: "台北市南港區三重路19-2號 6樓",
     customerPhone: "0912345678",
     customerEmail: "user+tag@example.com",
     clearanceMark: .viaCustoms,
-    print: .yes,
-    donation: .no,
-    loveCode: "168001",
-    carrierType: .mobileBarcode,
-    carrierNum: "/ABC+.-1",
-    carrierNum2: "made up",
+    // a LoveCode with no donation and a CarrierNum2 of a mobile barcode, which ECPay's document takes of no invoice
+    recipient: .other(
+      EcpayRecipientMembers(
+        customerIdentifier: "12345678",
+        customerName: "綠界科技 A&B <Co>",
+        customerAddr: "台北市南港區三重路19-2號 6樓",
+        print: .yes,
+        donation: .no,
+        loveCode: "168001",
+        carrierType: .mobileBarcode,
+        carrierNum: "/ABC+.-1",
+        carrierNum2: "made up")),
     taxType: .mixed,
     zeroTaxRateReason: "71",
     specialTaxType: 8,
