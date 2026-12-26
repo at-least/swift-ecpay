@@ -106,8 +106,7 @@ private let unsigned = EcpayCallbackError.notSigned(
     }
   }
 
-  // ecpay-rs tests/official_skill_vectors.rs: official_skill_vectors, the MD5 vector (ECPay's logistics sample);
-  // src/crypto.rs: check_mac_value_supports_md5.
+  // ecpay-rs tests/official_skill_vectors.rs: official_skill_vectors, the MD5 vector (ECPay's logistics sample).
   @Test func checkMacValueWithMD5MatchesTheLogisticsSample() throws {
     let got = try checkMacValueFor(
       params: named([
@@ -178,9 +177,8 @@ private let unsigned = EcpayCallbackError.notSigned(
     }
   }
 
-  // ecpay-rs src/crypto.rs: sorted_pairs_orders_by_lowercased_key_with_tiebreak; tests/properties.rs:
-  // cmv_is_deterministic_and_matches_the_documented_preimage.
   @Test func checkMacValueSortsNamesIgnoringCaseThenByTheirBytes() {
+    // Python's urllib.parse.quote_plus over the documented preimage, lowercased
     let preimage = "hashkey%3dk%26_x%3d4%26a%3d1%26a%3d3%26b%3d2%26merchantid%3d5%26hashiv%3di"
     #expect(
       checkMacValuePreimage(
@@ -222,8 +220,6 @@ private let unsigned = EcpayCallbackError.notSigned(
         == "200546ADF3355A746C9128532C45BC74F9A11AA8EEC30701A418DEB5EBADB85C")
   }
 
-  // ecpay-rs src/crypto.rs: encrypt_type_conversions_and_parse_defaults; tests/properties.rs:
-  // unsupported_encrypt_types_are_rejected.
   @Test func aFormIsSignedWithTheHashItsEncryptTypeNamesAndOneThatIsNeither0Nor1IsRefused() throws {
     let client = try sampleClient()
     let form = named([("MerchantTradeNo", "x"), ("MerchantID", "3002607")])
@@ -292,9 +288,7 @@ private let unsigned = EcpayCallbackError.notSigned(
         ]), encryptType: .md5) == "545E6146FD45BDA683C88454DB34CE8D")
   }
 
-  // ecpay-rs tests/verify.rs: test_verify_check_mac_value_official_callback, test_verify_check_mac_value,
-  // empty_key_client_rejects_empty_key_forged_mac; src/lib.rs:
-  // verify_check_mac_value_is_sha256_only_ignoring_encrypt_type_field.
+  // ecpay-rs tests/verify.rs: test_verify_check_mac_value_official_callback.
   @Test func aCallbackVerifiesOnlyWithECPaysOwnCheckMacValue() throws {
     let client = try sampleClient()
     let fields = named([
@@ -328,7 +322,6 @@ private let unsigned = EcpayCallbackError.notSigned(
     #expect(refusal(of: withZero + named([("CheckMacValue", sha)]), by: client) == nil)
   }
 
-  // ecpay-rs tests/verify.rs: parse_form_decodes_a_raw_callback_body_for_verification.
   @Test func aCallbackBodyVerifiesOnceDecodedAndNeverWhileStillEncoded() throws {
     let client = try sampleClient()
     let fields = named([
@@ -789,7 +782,6 @@ private let unsigned = EcpayCallbackError.notSigned(
     #expect(verified.field("e\u{301}") == "2")
   }
 
-  // ecpay-rs tests/verify.rs: test_verify_check_mac_value.
   @Test func aCallbackForAnotherMerchantIDVerifiesOnItsOwnFieldsNotTheClients() throws {
     let client = try sampleClient()
     let fields = named([("MerchantID", "1111111"), ("RtnCode", "1"), ("TradeAmt", "100")])

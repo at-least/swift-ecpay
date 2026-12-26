@@ -123,7 +123,7 @@ private func rawBlock(_ block: [UInt8]) throws -> String {
     }
   }
 
-  // ecpay-rs tests/aes_vectors.rs: test_encrypt_data_no_html_escape.
+  // The decrypted text is Python's urllib.parse.quote_plus of the payload's JSON.
   @Test func theInvoicePayloadKeepsAngleBracketsAndAmpersandsAsTheyAre() throws {
     let cipher = try ecpayEncryptJSONText(
       text(.object([.init("Company", .string("A&B <Co>"))])), keys: sampleInvoiceKeys())
@@ -132,7 +132,6 @@ private func rawBlock(_ block: [UInt8]) throws -> String {
         == "%7B%22Company%22%3A%22A%26B+%3CCo%3E%22%7D")
   }
 
-  // ecpay-rs tests/crypto.rs: test_encrypt_decrypt_round_trip, test_encrypt_data_decrypt_data_round_trip.
   @Test func whatIsEncryptedDecryptsToItselfAtEveryPaddingLength() throws {
     for input in [
       "", "a", "012345678901234", "0123456789012345", "01234567890123456", "中文與符號 %&=+/",
@@ -165,10 +164,6 @@ private func rawBlock(_ block: [UInt8]) throws -> String {
     }
   }
 
-  // ecpay-rs tests/crypto.rs: test_decrypt_invalid_base64, test_decrypt_non_block_multiple_length,
-  // test_decrypt_empty_ciphertext, test_raw_cbc_encrypt_round_trips_through_decrypt, test_decrypt_invalid_padding_value,
-  // test_decrypt_invalid_padding_bytes, test_decrypt_non_utf8_plaintext, test_decrypt_data_decrypt_error,
-  // test_decrypt_data_invalid_url_escaping, test_decrypt_data_invalid_json.
   @Test func whateverIsWrongWithDataItsErrorSaysTheSameAndOnlyTheStepForTheServersLogTellsIt()
     throws
   {

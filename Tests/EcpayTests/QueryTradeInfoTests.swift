@@ -4,8 +4,6 @@ import Testing
 @testable import Ecpay
 
 @Suite struct QueryTradeInfoTests {
-  // ecpay-rs tests/conformance.rs: test_query_trade_info_request_params; tests/payment_apis.rs:
-  // query_trade_info_verifies_the_response_mac, server_side_apis_validate_before_sending.
   @Test func queryTradeInfoSendsTheSignedFormAndReturnsEachFieldOfTheVerifiedReply() async throws {
     let fields: [(name: String, value: String)] = [
       (name: "MerchantID", value: stageMerchantID), (name: "MerchantTradeNo", value: "order_abc"),
@@ -97,7 +95,6 @@ import Testing
     #expect(unixSeconds(Date(timeIntervalSince1970: -0.5)) == -1)
   }
 
-  // ecpay-rs tests/conformance.rs: test_api_non_2xx_errors.
   @Test func queryTradeInfoThrowsAStatusOutside2xxWithItsBody() async throws {
     try await withFakeECPay(answering: FakeAnswer(status: 500, body: "boom")) { fake in
       let client = try paymentClient(fake.origin)
@@ -285,8 +282,6 @@ import Testing
       """)
   }
 
-  // ecpay-rs tests/payment_apis.rs: query_trade_info_verifies_the_response_mac,
-  // order_search_rejects_a_tampered_response_mac, order_search_ignores_a_response_chosen_encrypt_type.
   @Test func aReplyECPayDidNotSignIsRefused() throws {
     let unsigned: [(name: String, value: String)] = [
       (name: "MerchantTradeNo", value: "order_abc"), (name: "TradeStatus", value: "1"),
@@ -312,8 +307,6 @@ import Testing
     #expect(try answered(accepted).tradeStatus == "1")
   }
 
-  // ecpay-rs tests/payment_apis.rs: order_search_accepts_a_lowercase_response_mac,
-  // query_payment_info_accepts_a_response_with_blank_merchant_id.
   @Test func aLowercaseCheckMacValueAndAnUnknownTradesEmptyMerchantAreAccepted() throws {
     let fields: [(name: String, value: String)] = [
       (name: "MerchantID", value: ""), (name: "MerchantTradeNo", value: "order_abc"),
@@ -326,7 +319,6 @@ import Testing
     #expect(out.tradeStatus == "10200047")
   }
 
-  // ecpay-rs tests/payment_apis.rs: order_search_ignores_a_response_chosen_encrypt_type.
   @Test func aReplyThatNamesMD5ForItselfIsStillVerifiedWithSHA256() throws {
     let fields: [(name: String, value: String)] = [
       (name: "MerchantTradeNo", value: "order_abc"), (name: "TradeStatus", value: "1"),

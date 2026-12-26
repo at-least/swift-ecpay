@@ -8,7 +8,6 @@ import Testing
 @testable import Ecpay
 
 @Suite struct TransportTests {
-  // ecpay-rs tests/transport_edge.rs: redirects_are_not_followed.
   @Test func aRedirectIsAnErrorAndItsTargetIsNeverAsked() async throws {
     let responder: @Sendable (Received) -> FakeAnswer = { request in
       if request.path.hasPrefix("/target") {
@@ -31,8 +30,6 @@ import Testing
     }
   }
 
-  // ecpay-rs tests/transport_edge.rs: oversized_response_bodies_are_rejected,
-  // oversized_close_delimited_bodies_are_rejected.
   @Test func anAnswerOverOneMebibyteIsRefusedWhetherOrNotItsLengthIsDeclared() async throws {
     let overCap = String(repeating: "a", count: (1 << 20) + 1)
     try await withFakeECPay(answering: FakeAnswer(body: overCap)) { fake in
@@ -81,7 +78,6 @@ import Testing
     }
   }
 
-  // ecpay-rs tests/transport_edge.rs: exactly_one_mib_body_is_accepted.
   @Test func anAnswerOfExactlyOneMebibyteIsRead() async throws {
     let prefix = "MerchantID=2000132&MerchantTradeNo=exact_1m&TradeStatus=1&CustomField1="
     let padding = String(
@@ -104,7 +100,6 @@ import Testing
     }
   }
 
-  // ecpay-rs tests/conformance.rs: test_api_non_2xx_errors.
   @Test func aStatusOutside2xxCarriesItsBodyEvenWhenTheBodyIsNotUTF8() async throws {
     try await withFakeECPay(answering: FakeAnswer(status: 503, body: "<html>maintenance</html>")) {
       fake in
@@ -320,7 +315,6 @@ import Testing
     }
   }
 
-  // ecpay-rs tests/transport_edge.rs: oversized_close_delimited_bodies_are_rejected.
   @Test func aBodyThatEndsWhereTheConnectionClosesIsRefusedOverOneMebibyteAndReadUnderIt()
     async throws
   {
@@ -371,7 +365,6 @@ import Testing
     }
   }
 
-  // ecpay-rs tests/transport_edge.rs: status_error_display_is_bounded_but_the_field_keeps_the_body.
   @Test func aLargeErrorBodyIsKeptWholeAndPrintedCut() async throws {
     let large = String(repeating: "x", count: 100_000)
     try await withFakeECPay(answering: FakeAnswer(status: 502, body: large)) { fake in

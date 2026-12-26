@@ -25,8 +25,6 @@ import Testing
     }
   }
 
-  // ecpay-rs tests/properties.rs: url_encode_exhaustive_ascii_byte_table; tests/ecpay.rs:
-  // test_url_encode_matches_dot_net_contract.
   @Test func theCheckMacValueEncodingKeepsOnlyDotNetsSafeBytes() {
     let safe = Set("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_.!*()".utf8)
     let lowerHex = Array("0123456789abcdef".utf8)

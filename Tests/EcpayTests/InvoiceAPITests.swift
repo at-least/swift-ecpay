@@ -4,8 +4,6 @@ import Testing
 @testable import Ecpay
 
 @Suite struct InvoiceAPITests {
-  // ecpay-rs tests/conformance.rs: test_invoice_request_envelope; tests/invoice_apis.rs:
-  // commands_return_the_decoded_output_on_success, envelope_carries_the_platform_id.
   @Test func issueAndInvalidSendTheEncryptedPayloadInECPaysEnvelope() async throws {
     let responder: @Sendable (Received) -> FakeAnswer = { request in
       do {
@@ -59,9 +57,6 @@ import Testing
     }
   }
 
-  // ecpay-rs tests/conformance.rs: test_get_issue_output_field_names; tests/ecpay.rs:
-  // test_response_decode_number_platform_id, test_response_decode_null_fields_are_zero_values,
-  // test_unmarshal_strips_nulls_inside_array_elements, test_get_issue_output_unmarshal_inconsistent_types.
   @Test func lookUpInvoiceReadsECPaysFieldNamesNullsRepeatedNamesAndLooseValues() async throws {
     let reply =
       #"{"RtnCode":2,"IIS_Number":"first","RtnCode":1,"RtnMsg":"ok","IIS_Number":"AB12345678","IIS_Create_Date":"2024-01-02 15:04:05","IIS_Relate_Number":"o1","IIS_Issue_Status":"1","IIS_Invalid_Status":"0","IIS_Mer_ID":"2000132","IIS_Remain_Allowance_Amt":100,"Items":[{"ItemSeq":1,"ItemName":"x","ItemCount":2,"ItemPrice":50,"ItemAmount":100,"ItemRemark":null,"ItemWord":null}],"QRCode_Left":"L","QRCode_Right":"R","PosBarCode":"P","IIS_Award_Flag":0,"IIS_Sales_Amount":"500","IIS_Category":null}"#
@@ -238,9 +233,6 @@ import Testing
     }
   }
 
-  // ecpay-rs tests/invoice_apis.rs: commands_raise_api_errors_and_hit_their_action_names,
-  // queries_return_rtn_code_verbatim_and_hit_their_action_names,
-  // issue_surfaces_api_and_transcode_failures_as_errors.
   @Test func issueAndInvalidThrowARtnCodeOtherThan1AndGetIssueReturns2AsNoInvoice() async throws {
     let rejected = try encryptedEnvelope(
       .object([.init("RtnCode", .int(2)), .init("RtnMsg", .string("mock rejection"))]))
@@ -258,9 +250,6 @@ import Testing
     }
   }
 
-  // ecpay-rs tests/conformance.rs: test_call_invoice_api_trans_code_gate; tests/invoice_apis.rs:
-  // issue_surfaces_api_and_transcode_failures_as_errors, undecodable_data_is_an_error; tests/transport_edge.rs:
-  // invoice_2xx_non_envelope_bodies_are_reported_with_the_body.
   @Test func anEnvelopeIsRefusedBeforeItsDataIsTrusted() async throws {
     let refusals: [(String, EcpayError)] = [
       (
@@ -313,8 +302,6 @@ import Testing
     }
   }
 
-  // ecpay-rs tests/invoice_apis.rs: invoice_issue_family_rejects_a_negative_sales_amount; tests/float_wire.rs:
-  // exponent_notation_is_rejected_so_the_wire_form_is_version_stable.
   @Test func issueRefusesAnEmptyRelateNumberANegativeAmountAndANumberItCannotWriteBeforeSending()
     async throws
   {
@@ -539,7 +526,6 @@ import Testing
     }
   }
 
-  // ecpay-rs tests/invoice_apis.rs: undecodable_data_is_an_error, issue_surfaces_api_and_transcode_failures_as_errors.
   @Test func everyCallRefusesDataItCannotReadAndAnEnvelopeThatIsNotOne() async throws {
     // `{"MerchantID":"3002607","RespondType":"JSON"}` under 3002607's payment keys (ECPay's published vector):
     // not what the invoice keys decrypt.
@@ -573,7 +559,6 @@ import Testing
     }
   }
 
-  // ecpay-rs tests/ecpay.rs: test_response_decode_null_fields_are_zero_values.
   @Test func aNullFieldOfAnIssueOrInvalidReplyIsReadAsEmptyAndAMessageOfAnyKindAsText() async throws
   {
     let nulls = try encryptedEnvelope(
@@ -846,7 +831,6 @@ import Testing
           invoice: nil))
   }
 
-  // ecpay-rs tests/ecpay.rs: test_get_issue_output_unmarshal_inconsistent_types.
   @Test func lookUpInvoiceReadsAValueECPaySendsAsANumberOrAsAString() async throws {
     func lookUpInvoice(_ json: String) async throws -> EcpayFoundInvoice {
       try await withFakeECPay(answering: FakeAnswer(body: try encryptedEnvelope(json: json))) {
@@ -1248,7 +1232,6 @@ import Testing
     }
   }
 
-  // ecpay-rs tests/invoice_apis.rs: envelope_carries_the_platform_id.
   @Test func theEnvelopeNamesThePlatformTheClientWasGiven() async throws {
     let found = try encryptedEnvelope(
       json:

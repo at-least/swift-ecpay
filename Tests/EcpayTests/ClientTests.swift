@@ -4,7 +4,6 @@ import Testing
 @testable import Ecpay
 
 @Suite struct ClientTests {
-  // ecpay-rs tests/client_construction.rs: new_refuses_an_empty_merchant_id.
   @Test func eachClientNeedsAMerchantIDAndTakesNoEmptyPlatformID() {
     let noMerchant = EcpayInputError(
       "the MerchantID is empty: give the merchant's own, as 2000132")
@@ -54,7 +53,6 @@ import Testing
         == "https://payment-stage.ecpay.com.tw/Cashier/AioCheckOut/V5")
   }
 
-  // ecpay-rs tests/client_construction.rs: keys_new_validates_lengths_in_bytes.
   @Test func keysAreCheckedForTheLengthsAESTakesInBytes() throws {
     for key in ["16-byte-key-1234", "24-byte-key-111111111111", "32-byte-key-11111111111111111111"]
     {
@@ -96,9 +94,6 @@ import Testing
     }
   }
 
-  // ecpay-rs src/client.rs: ensure_https_allows_https_and_loopback_http_only; tests/transport_edge.rs:
-  // loopback_http_urls_are_allowed_but_lookalikes_are_not, non_loopback_http_url_is_refused;
-  // tests/client_construction.rs: base_url_validates_the_scheme_once.
   @Test func aSignedRequestGoesOnlyToHTTPSOrToALoopbackHost() throws {
     for accepted in [
       "https://payment.ecpay.com.tw/Cashier/", "HTTPS://payment.ecpay.com.tw/",
@@ -206,7 +201,6 @@ import Testing
     }
   }
 
-  // ecpay-rs src/lib.rs: debug_redacts_the_signing_secrets.
   @Test func printingAClientOrItsKeysShowsNoKey() throws {
     let paymentKeys = try samplePaymentKeys()
     let invoiceKeys = try stageInvoiceKeys()
@@ -233,10 +227,6 @@ import Testing
     #expect(invoiceKeys.description == "EcpayInvoiceKeys(key: ***, iv: ***)")
   }
 
-  // ecpay-rs tests/api_error.rs: test_api_error, api_error_display_bounds_the_server_message,
-  // http_status_display_escapes_control_characters, trans_code_display_escapes_and_bounds_the_server_message;
-  // src/client.rs: body_excerpt_is_bounded_and_escaped; tests/transport_edge.rs:
-  // status_error_display_is_bounded_but_the_field_keeps_the_body.
   @Test func anErrorsTextIsCutAt512CharactersAndCannotStartALogLine() {
     let renderings: [(name: String, render: (String) -> String)] = [
       ("api", { EcpayError.api(call: .issue, code: 2, message: $0).description }),

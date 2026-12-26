@@ -45,8 +45,7 @@ let lookUpInvoiceCiphertext =
   "XeEOdHpTRvxKEqs/JD9RSd16s7VtpyWVCN6AV44pKTV7XoPByaStato0iqOI39rIf2W46/7hrN2e1OGlJfloiLXjZSjiRWWHxx5p1MCgCHU="
 
 @Suite struct InvoiceWireTests {
-  // ecpay-rs tests/conformance.rs: test_issue_input_field_names, test_issue_input_option_fields; the bytes
-  // themselves are this package's own.
+  // The bytes are this package's own.
   @Test func anIssuePayloadKeepsItsMemberOrderAndItsExactBytes() throws {
     let shaped = try shapedIssueInput().wireJSON(merchantID: "2000132")
     let wantShaped =
@@ -69,8 +68,7 @@ let lookUpInvoiceCiphertext =
     )
   }
 
-  // ecpay-rs tests/conformance.rs: test_invalid_input_field_names, test_get_issue_input_field_names,
-  // test_get_issue_input_omits_the_unused_query_mode.
+  // The bytes are this package's own.
   @Test func anInvalidPayloadAndAGetIssuePayloadKeepTheirExactBytes() throws {
     #expect(
       text(
@@ -88,8 +86,7 @@ let lookUpInvoiceCiphertext =
   }
 
   // ecpay-rs tests/float_wire.rs: integral_values_carry_the_trailing_zero,
-  // fractional_values_use_the_shortest_round_trip_digits,
-  // exponent_notation_is_rejected_so_the_wire_form_is_version_stable, non_finite_values_are_a_serialization_error.
+  // fractional_values_use_the_shortest_round_trip_digits.
   @Test func anItemsNumbersAreWrittenWithAFractionAndNeverWithAnExponent() throws {
     let vectors: [(Double, String)] = [
       (1.0, "1.0"), (0.0, "0.0"), (-0.0, "-0.0"), (100.0, "100.0"), (1e6, "1000000.0"),
