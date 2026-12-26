@@ -41,7 +41,7 @@ import Testing
     // One rule joins every endpoint: whatever the base, the form and the calls share a root.
     for base in ["https://x.example/Cashier//", "https://x.example", "https://x.example/"] {
       let checkout = try paymentClient(base).checkoutURL
-      let query = joinEcpayURL(base, action: "QueryTradeInfo/V5")
+      let query = try paymentClient(base).sender.url(of: "QueryTradeInfo/V5").absoluteString
       #expect(checkout.hasSuffix("/AioCheckOut/V5"))
       #expect(
         checkout.dropLast("AioCheckOut/V5".count) == query.dropLast("QueryTradeInfo/V5".count))
@@ -105,7 +105,7 @@ import Testing
       "http://127.0.0.1:9527/Cashier/", "http://localhost/Cashier/", "http://LOCALHOST:80/x",
       "http://[::1]:8080/Action", "http://[::1]/Action",
     ] {
-      try ensureEcpayHTTPS(accepted)
+      _ = try ensureEcpayHTTPS(accepted)
       _ = try paymentClient(accepted)
       _ = try invoiceClient(accepted)
     }

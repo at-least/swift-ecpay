@@ -6,28 +6,29 @@ public struct EcpayInvoiceClient: Sendable, CustomStringConvertible, CustomDebug
   public let merchantID: String
   /// The platform (特約合作平台商) the merchant's requests are made through, nil for a merchant that calls for itself.
   public let platformID: String?
-  public let urls: EcpayURLs
+  /// The base URL that the client sends to.
+  public var url: String { sender.base.absoluteString }
   let keys: EcpayInvoiceKeys
   var sender: EcpaySender
 
   /// A client whose requests name `platformID`, where it is not nil, as the `PlatformID` of their envelope.
   /// `environment` is the process's environment as the program's entry read it (`ProcessInfo.processInfo.environment`);
-  /// only its proxy variables are used.
+  /// only its proxy variables are used. `url` is the base URL of the invoice API, as `EcpayURLs.stage.invoice`.
+  ///
+  /// Throws where the client could not send, as `EcpayPaymentClient` does.
   public init(
-    merchantID: String, platformID: String? = nil, keys: EcpayInvoiceKeys, urls: EcpayURLs,
+    merchantID: String, platformID: String? = nil, keys: EcpayInvoiceKeys, url: String,
     environment: [String: String]
   ) throws(EcpayInputError) {
     try checkMerchant(merchantID, platformID: platformID)
-    try ensureEcpayHTTPS(urls.invoice)
     self.merchantID = merchantID
     self.platformID = platformID
     self.keys = keys
-    self.urls = urls
-    self.sender = EcpaySender(environment: environment)
+    self.sender = try EcpaySender(url: url, environment: environment)
   }
 
   public var description: String {
-    "EcpayInvoiceClient(merchantID: \(merchantID), platformID: \(platformID ?? "nil"), url: \(urls.invoice), keys: \(keys))"
+    "EcpayInvoiceClient(merchantID: \(merchantID), platformID: \(platformID ?? "nil"), url: \(url), keys: \(keys))"
   }
 
   public var debugDescription: String { description }
@@ -106,7 +107,6 @@ public struct EcpayInvoiceClient: Sendable, CustomStringConvertible, CustomDebug
   private func callInvoiceAPI(
     _ call: EcpayCall, payload: JSONValue, now: Date
   ) async throws(EcpayError) -> JSONValue {
-    let url = try urlOfAction(call.rawValue, under: urls.invoice, for: call)
     let encryptedData: String
     do {
       encryptedData = try ecpayEncryptJSONText(
@@ -129,8 +129,8 @@ public struct EcpayInvoiceClient: Sendable, CustomStringConvertible, CustomDebug
     let answer: Data
     do {
       answer = try await sender.send(
-        call: call, body: Data(envelope.bytes()),
-        contentType: "application/json; charset=utf-8", to: url)
+        call: call, action: call.rawValue, body: Data(envelope.bytes()),
+        contentType: "application/json; charset=utf-8")
     } catch {
       if case .httpStatus(_, _, .text(let body)) = error,
         let refusal = refusalByTransCode(body, of: call)

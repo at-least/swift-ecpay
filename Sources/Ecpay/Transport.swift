@@ -11,7 +11,7 @@ struct HTTPAnswer: Sendable {
 }
 
 enum TransportError: Error {
-  /// Not one byte of the request went out: the proxy setting cannot be used, or no connection was made. The text names the
+  /// Not one byte of the request went out: no connection was made. The text names the
   /// URL and the reason, as that of `noAnswer` does.
   case notSent(String)
   /// The request may have gone out and no answer came: the connection broke, or the request's bound passed.
@@ -61,20 +61,13 @@ func saysNothingWasSent(_ error: any Error) -> Bool {
   }
 }
 
-/// POSTs `body` to `url` and reads the whole answer, at most `ecpayBodyLimit` bytes, within `bound`. A redirect is
-/// answered as its 3xx status, never followed: the body is signed for the host it was sent to.
+/// POSTs `body` to `url`, through `proxy` or, where that is nil, directly, and reads the whole answer, at most
+/// `ecpayBodyLimit` bytes, within `bound`. A redirect is answered as its 3xx status, never followed: the body is signed for
+/// the host it was sent to.
 func post(
-  _ body: Data, contentType: String, to url: URL, proxies: ProxySettings, within bound: Duration
+  _ body: Data, contentType: String, to url: URL, proxy: ProxyEndpoint?, within bound: Duration
 ) async throws(TransportError) -> HTTPAnswer {
-  let client: HTTPClient
-  switch proxies.proxy(for: url) {
-  case nil:
-    client = directClient
-  case .invalid(let reason):
-    throw notSent(to: url, reason: reason)
-  case .endpoint(let endpoint):
-    client = await proxyClients.client(of: endpoint)
-  }
+  let client = if let proxy { await proxyClients.client(of: proxy) } else { directClient }
   var outgoing = HTTPClientRequest(url: url.absoluteString)
   outgoing.method = .POST
   outgoing.headers.add(name: "Content-Type", value: contentType)

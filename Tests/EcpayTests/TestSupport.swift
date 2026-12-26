@@ -44,8 +44,7 @@ func paymentClient(
   let used = if let keys { keys } else { try stagePaymentKeys() }
   return try EcpayPaymentClient(
     merchantID: merchantID, platformID: platformID, keys: used,
-    urls: EcpayURLs(payment: paymentURL, invoice: "not the payment API's"),
-    environment: deadProxyEnvironment)
+    url: paymentURL, environment: deadProxyEnvironment)
 }
 
 /// The other way, for the invoice API.
@@ -54,8 +53,7 @@ func invoiceClient(
 ) throws(EcpayInputError) -> EcpayInvoiceClient {
   try EcpayInvoiceClient(
     merchantID: merchantID, platformID: platformID, keys: stageInvoiceKeys(),
-    urls: EcpayURLs(payment: "not the invoice API's", invoice: invoiceURL),
-    environment: deadProxyEnvironment)
+    url: invoiceURL, environment: deadProxyEnvironment)
 }
 
 /// A QueryTradeInfo reply as ECPay writes it: the fields in the order given, nothing escaped, and `mac` last.

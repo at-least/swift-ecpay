@@ -176,8 +176,8 @@ public struct EcpayUnreadableData: Error, Equatable, Sendable, CustomStringConve
   public var customMirror: Mirror { Mirror(self, children: []) }
 }
 
-/// What a program gave cannot be used: keys, a client's merchant, platform or base URL, a form to sign, a text to encrypt.
-/// It is never a call's: that throws an `EcpayError`.
+/// What a program gave cannot be used: keys, a client's merchant, platform, base URL or proxy, a form to sign, a text to
+/// encrypt. It is never a call's: that throws an `EcpayError`.
 ///
 /// Its `description` says what is wrong and how to mend it, for a person who reads it, and is all that there is to it. It
 /// never holds a key, and quotes a text that was given as `EcpayError` does.
@@ -288,7 +288,7 @@ public enum EcpayError: Error, Equatable, Sendable, CustomStringConvertible {
   /// The encryption library failed on the request of an invoice call, which is right, and nothing was sent.
   case cryptoFailure(call: EcpayCall, String)
   case bodyReadFailed(call: EcpayCall, String)
-  /// Not one byte of the request went out: the proxy of the environment cannot be used, or no connection was made.
+  /// Not one byte of the request went out: no connection was made, to ECPay or through the proxy.
   case notSent(call: EcpayCall, String)
   /// The request may have gone out, and no answer came: the connection broke, or the time for a request passed. A
   /// connection refused where the base URL's host is an address in numbers, as `http://127.0.0.1:8080`, is this too: the

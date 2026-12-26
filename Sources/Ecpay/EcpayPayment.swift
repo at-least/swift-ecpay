@@ -5,42 +5,45 @@ public import Foundation
 ///
 /// Requests to an `https://` URL go through the proxy that `HTTPS_PROXY`, or `ALL_PROXY` where that is not set, names in
 /// the environment the client is made with, unless `NO_PROXY` names the host (each also in lowercase): only an
-/// `http://host:port` proxy without credentials. A request to a loopback host is never proxied. The one of the two that
-/// is read and cannot be used, as an `ALL_PROXY` of `socks5://`, fails each request it covers, by an error that names the
-/// variable, instead of sending it directly.
+/// `http://host:port` proxy without credentials. A request to a loopback host is never proxied. Where the one of the two that
+/// is read covers the client's host and cannot be used, as an `ALL_PROXY` of `socks5://`, no client is made, and the error
+/// names the variable: nothing is ever sent directly in its stead.
 public struct EcpayPaymentClient: Sendable, CustomStringConvertible, CustomDebugStringConvertible {
   public let merchantID: String
   /// The platform (特約合作平台商) the merchant's requests are made through, nil for a merchant that calls for itself.
   public let platformID: String?
-  public let urls: EcpayURLs
+  /// The base URL that the client sends to.
+  public var url: String { sender.base.absoluteString }
   let keys: EcpayPaymentKeys
   var sender: EcpaySender
 
   /// A client whose requests name `platformID`, where it is not nil, as a `PlatformID` field of QueryTradeInfo. A
   /// checkout form's own `PlatformID` is a field the caller signs. `environment` is the process's environment as the
-  /// program's entry read it (`ProcessInfo.processInfo.environment`); only its proxy variables are used.
+  /// program's entry read it (`ProcessInfo.processInfo.environment`); only its proxy variables are used. `url` is the base
+  /// URL of the payment API, as `EcpayURLs.stage.payment`.
+  ///
+  /// Throws where the client could not send: for an empty merchant or platform, a `url` that nothing signed may be sent to,
+  /// and a proxy variable that covers the host of `url` and cannot be used.
   public init(
-    merchantID: String, platformID: String? = nil, keys: EcpayPaymentKeys, urls: EcpayURLs,
+    merchantID: String, platformID: String? = nil, keys: EcpayPaymentKeys, url: String,
     environment: [String: String]
   ) throws(EcpayInputError) {
     try checkMerchant(merchantID, platformID: platformID)
-    try ensureEcpayHTTPS(urls.payment)
     self.merchantID = merchantID
     self.platformID = platformID
     self.keys = keys
-    self.urls = urls
-    self.sender = EcpaySender(environment: environment)
+    self.sender = try EcpaySender(url: url, environment: environment)
   }
 
   public var description: String {
-    "EcpayPaymentClient(merchantID: \(merchantID), platformID: \(platformID ?? "nil"), url: \(urls.payment), keys: \(keys))"
+    "EcpayPaymentClient(merchantID: \(merchantID), platformID: \(platformID ?? "nil"), url: \(url), keys: \(keys))"
   }
 
   public var debugDescription: String { description }
 
   /// The URL a browser POSTs the signed All-in-One checkout form to.
   public var checkoutURL: String {
-    joinEcpayURL(urls.payment, action: "AioCheckOut/V5")
+    sender.url(of: "AioCheckOut/V5").absoluteString
   }
 
   /// The `CheckMacValue` of a payment request's `params`, signed as they are with the payment keys. `EncryptType` among
@@ -93,14 +96,14 @@ public struct EcpayPaymentClient: Sendable, CustomStringConvertible, CustomDebug
   /// payment's callback and of the callbacks of its payment information. One that is not among them, as those that
   /// `NeedExtraPaidInfo` adds, may be missing or made up though the callback verifies.
   ///
-  /// A few of the names of those callbacks may be made up too, and none may be missing. ECPay signs the fields sorted by name, so that
-  /// the text behind an `&` can pass for a field only where that field's name sorts between the one whose text it was and the
-  /// next, and where the callback has no such field already. Behind a `CustomField` that is `ExpireDate`, as in
-  /// `CustomField4` = `x&ExpireDate=2099/12/31`, and a later `CustomField` that ECPay sent the callback without: none says
-  /// whether, for what or how much was paid. Behind `RtnMsg` it is `SimulatePaid` and `StoreID`, each where ECPay sent the
-  /// callback without it. A `SimulatePaid` says whether there was a payment, but `RtnMsg` is ECPay's own message, which no
-  /// buyer and no form of the shop writes; and such a callback is not refused, as it cannot be told from one that ECPay sent
-  /// with a `SimulatePaid`.
+  /// A few of the names of those callbacks may be made up too, and none may be missing. ECPay signs the fields sorted by
+  /// name, so that the text behind an `&` can pass for a field only where that field's name sorts between the one whose text
+  /// it was and the next, and where the callback has no such field already. Behind a `CustomField` that is `ExpireDate`, as
+  /// in `CustomField4` = `x&ExpireDate=2099/12/31`, and a later `CustomField` that ECPay sent the callback without: none
+  /// says whether, for what or how much was paid. Behind `RtnMsg` it is `SimulatePaid` and `StoreID`, each where ECPay sent
+  /// the callback without it. A `SimulatePaid` says whether there was a payment, but `RtnMsg` is ECPay's own message, which
+  /// no buyer and no form of the shop writes; and such a callback is not refused, as it cannot be told from one that ECPay
+  /// sent with a `SimulatePaid`.
   ///
   /// The letter case of a value is not signed: `Order1` may have been sent as `ORDER1`.
   public func verifiedCallback(
@@ -169,10 +172,9 @@ public struct EcpayPaymentClient: Sendable, CustomStringConvertible, CustomDebug
     }
     params.append(
       (name: "CheckMacValue", value: keys.checkMacValue(params, encryptType: .sha256)))
-    let url = try urlOfAction("QueryTradeInfo/V5", under: urls.payment, for: .queryTradeInfo)
     let body = try await sender.send(
-      call: .queryTradeInfo, body: Data(formEncoded(params).utf8),
-      contentType: "application/x-www-form-urlencoded", to: url)
+      call: .queryTradeInfo, action: "QueryTradeInfo/V5", body: Data(formEncoded(params).utf8),
+      contentType: "application/x-www-form-urlencoded")
     return try tradeInfo(
       ofReply: decodeLossyUTF8(body), askedFor: merchantTradeNo, merchantID: merchantID, keys: keys)
   }

@@ -16,7 +16,7 @@ private func stagePaymentClient(
   merchantID: String, keys: EcpayPaymentKeys
 ) throws -> EcpayPaymentClient {
   var client = try EcpayPaymentClient(
-    merchantID: merchantID, keys: keys, urls: .stage,
+    merchantID: merchantID, keys: keys, url: EcpayURLs.stage.payment,
     environment: ProcessInfo.processInfo.environment)
   client.sender.requestBound = stageRequestBound
   return client
@@ -37,7 +37,7 @@ let stagePaymentClients = Result {
 /// A client of ECPay's published stage merchant for B2C e-invoices.
 private func makeStageInvoiceClient(keys: EcpayInvoiceKeys) throws -> EcpayInvoiceClient {
   var client = try EcpayInvoiceClient(
-    merchantID: "2000132", keys: keys, urls: .stage,
+    merchantID: "2000132", keys: keys, url: EcpayURLs.stage.invoice,
     environment: ProcessInfo.processInfo.environment)
   client.sender.requestBound = stageRequestBound
   return client
@@ -130,11 +130,10 @@ func stagePost(_ body: String, contentType: String, to endpoint: String) async t
     [hosts.payment, hosts.invoice].contains { endpoint.hasPrefix($0) },
     "\(endpoint) is not on a stage host")
   let url = try #require(URL(string: endpoint))
+  let proxy = try ProxySettings(environment: ProcessInfo.processInfo.environment).proxy(for: url)
   do {
     return try await post(
-      Data(body.utf8), contentType: contentType, to: url,
-      proxies: ProxySettings(environment: ProcessInfo.processInfo.environment),
-      within: stageRequestBound)
+      Data(body.utf8), contentType: contentType, to: url, proxy: proxy, within: stageRequestBound)
   } catch {
     switch error {
     case .notSent(let reason), .noAnswer(let reason): throw StageUnreachable(reason: reason)

@@ -75,8 +75,8 @@ form body's order.
   every host but a loopback one is a port nothing listens on.
 - A unit test that sends never names ECPay's hosts: it sends to the fake's origin, or, to see a request refused or
   proxied, to a `.invalid` host (`unroutableURLs`), so that a broken proxy rule still reaches nobody.
-- `NoTestReachesECPayTests` holds this: every ECPay URL is proxied by the dead proxy and refused by an unusable one,
-  a client with the dead proxy reaches no host but a loopback one, no unit test file writes the client's
+- `NoTestReachesECPayTests` holds this: every ECPay URL is proxied by the dead proxy, and no client of one is made with an
+  unusable one, a client with the dead proxy reaches no host but a loopback one, no unit test file writes the client's
   initializer anywhere else, and no unit test that sends names ECPay's hosts.
 
 ## Stage tests

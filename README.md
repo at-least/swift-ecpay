@@ -112,10 +112,10 @@ struct MissingSettings: Error, Equatable {
   var names: [String]
 }
 
-/// Called once, as the server starts, so that a key that is missing or cut short stops it there and not at the first
-/// buyer. `urls` is `.stage` or `.production`; `environment` is `ProcessInfo.processInfo.environment`, read in the
-/// program's `main`. ECPay publishes the stage merchant 2000132 with the payment keys 5294y06JbISpM5x9 and
-/// v77hoKGq4kWxNNIS and the invoice keys ejCk326UnaZWKisg and q9jcZX8Ib9LM8wYk.
+/// Called once, as the server starts, so that a key that is missing or cut short, or a proxy variable that cannot be used,
+/// stops it there and not at the first buyer. `urls` is `.stage` or `.production`; `environment` is
+/// `ProcessInfo.processInfo.environment`, read in the program's `main`. ECPay publishes the stage merchant 2000132 with the
+/// payment keys 5294y06JbISpM5x9 and v77hoKGq4kWxNNIS and the invoice keys ejCk326UnaZWKisg and q9jcZX8Ib9LM8wYk.
 func makeClients(urls: EcpayURLs, environment: [String: String]) throws -> EcpayClients {
   var missing: [String] = []
   func setting(_ name: String) -> String {
@@ -129,11 +129,11 @@ func makeClients(urls: EcpayURLs, environment: [String: String]) throws -> Ecpay
   guard missing.isEmpty else { throw MissingSettings(names: missing) }
   return EcpayClients(
     payment: try EcpayPaymentClient(
-      merchantID: merchantID, keys: EcpayPaymentKeys(key: payment.key, iv: payment.iv), urls: urls,
-      environment: environment),
+      merchantID: merchantID, keys: EcpayPaymentKeys(key: payment.key, iv: payment.iv),
+      url: urls.payment, environment: environment),
     invoice: try EcpayInvoiceClient(
-      merchantID: merchantID, keys: EcpayInvoiceKeys(key: invoice.key, iv: invoice.iv), urls: urls,
-      environment: environment))
+      merchantID: merchantID, keys: EcpayInvoiceKeys(key: invoice.key, iv: invoice.iv),
+      url: urls.invoice, environment: environment))
 }
 
 /// The form a browser POSTs to start an All-in-One checkout: its action URL and its hidden fields.
@@ -410,8 +410,9 @@ whether ECPay did what was asked. Every other answer with a status that is not 2
 | `EcpayURLs.stage` | `https://payment-stage.ecpay.com.tw/Cashier/` | `https://einvoice-stage.ecpay.com.tw/B2CInvoice/` |
 | `EcpayURLs.production` | `https://payment.ecpay.com.tw/Cashier/` | `https://einvoice.ecpay.com.tw/B2CInvoice/` |
 
-`EcpayURLs.custom(origin:)` points a client at a server of your own that stands in for ECPay. A client sends only
-to `https://`, or to `http://` on a loopback host, and refuses a URL with an `@`, a query or a fragment.
+A client is made with the one URL of its own API, as `EcpayURLs.stage.payment`. `EcpayURLs.custom(origin:)` has the two of a
+server of your own that stands in for ECPay. A client sends only to `https://`, or to `http://` on a loopback host, and
+refuses a URL with an `@`, a query or a fragment.
 
 A stand-in that refuses the connection, as one that is not running, is told by how the origin names its host. At a name, as
 `http://localhost:8080`, that is `EcpayError.notSent`, as it is for ECPay's own hosts, which are names. At an address in
@@ -422,10 +423,11 @@ gone out.
 
 The package never reads the process's environment: the client is given it. Requests go through the proxy that
 `HTTPS_PROXY` names there, or `ALL_PROXY` where `HTTPS_PROXY` is not set, unless `NO_PROXY` names the host; a proxy set in
-macOS's own network settings is not used. Only an `http://host:port` proxy without credentials is supported; the one of
-the two variables that is read and cannot be used, as an `ALL_PROXY` of `socks5://`, fails the request, by an error that
-names the variable, instead of sending it directly. Each request has 30 seconds, an answer is read up to 1 MiB,
-and a redirect is an error.
+macOS's own network settings is not used. Only an `http://host:port` proxy without credentials is supported. Where the one of
+the two variables that is read cannot be used, as an `ALL_PROXY` of `socks5://`, a client whose host it covers is not made,
+and a program that makes its clients as it starts does not start: the `EcpayInputError` names the variable and says what is
+wrong with it, and nothing is sent directly in its stead. Set `HTTPS_PROXY` to an `http://` proxy then, or name ECPay's hosts
+in `NO_PROXY`. Each request has 30 seconds, an answer is read up to 1 MiB, and a redirect is an error.
 
 ## Test credentials
 

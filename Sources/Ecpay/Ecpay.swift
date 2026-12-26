@@ -1,7 +1,7 @@
 import Foundation
 
-/// The base URL of each ECPay API family: `EcpayPaymentClient` sends to the one, `EcpayInvoiceClient` to the other, and
-/// each refuses its own as it is made where nothing signed may be sent to it.
+/// The base URLs of one deployment of ECPay, one for each API: `EcpayPaymentClient` is made with `payment`, and
+/// `EcpayInvoiceClient` with `invoice`. Each client refuses its own as it is made where nothing signed may be sent to it.
 public struct EcpayURLs: Equatable, Sendable {
   public var payment: String
   public var invoice: String
@@ -51,7 +51,6 @@ func isLoopbackHost(_ host: String) -> Bool {
 /// description would print its password. A loopback host is read twice and both readings must be loopback: from the text
 /// byte by byte (nothing after a bracketed address but a port), and from the URL as Foundation parses it, which is the
 /// host the request is dialed to.
-@discardableResult
 func ensureEcpayHTTPS(_ urlString: String) throws(EcpayInputError) -> URL {
   let text = Array(urlString.utf8)
   let parsed = URL(string: urlString)
@@ -119,27 +118,6 @@ private func loopbackHost(ofHTTP urlString: String) -> String? {
   let bracketed = authority.first == UInt8(ascii: "[")
   let isIPv6 = host.utf8.contains(UInt8(ascii: ":"))
   return isLoopbackHost(host) && bracketed == isIPv6 ? host : nil
-}
-
-/// The URL of `action` under `base`: the one rule every endpoint is made by, so the checkout form and the calls
-/// of one client go to one root.
-func joinEcpayURL(_ base: String, action: String) -> String {
-  if !base.isEmpty && !base.hasSuffix("/") {
-    return base + "/" + action
-  }
-  return base + action
-}
-
-/// The URL that `call` posts to: `action` under `base`, which is held to the rule of `ensureEcpayHTTPS` once more as a request
-/// is about to go there.
-func urlOfAction(
-  _ action: String, under base: String, for call: EcpayCall
-) throws(EcpayError) -> URL {
-  do {
-    return try ensureEcpayHTTPS(joinEcpayURL(base, action: action))
-  } catch {
-    throw .validation(call: call, error.fault)
-  }
 }
 
 /// The whole seconds since 1970 at `date`, as ECPay's `TimeStamp` and `Timestamp` take them.
