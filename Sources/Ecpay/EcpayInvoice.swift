@@ -176,8 +176,7 @@ public struct EcpayInvoiceItem: Equatable, Sendable {
 
 /// What `issueInvoice` sends to ECPay's `Issue` (開立發票). What has no default ECPay's document of it
 /// (https://developers.ecpay.com.tw/7896/) requires of every invoice. It requires a `CustomerEmail` or a
-/// `CustomerPhone` of each too, and refuses one with neither. A nil `taxAmount` leaves `TaxAmount` out so ECPay computes the
-/// tax (a 0 would declare it).
+/// `CustomerPhone` of each too, and refuses one with neither.
 public struct EcpayIssueInvoiceInput: Equatable, Sendable {
   public var relateNumber: String
   public var channelPartner: String
@@ -190,6 +189,10 @@ public struct EcpayIssueInvoiceInput: Equatable, Sendable {
   /// How the invoice is taxed.
   public var tax: EcpayInvoiceTax
   public var salesAmount: Int64
+  /// The tax in `salesAmount`. Nil leaves `TaxAmount` out, and ECPay computes the tax; 0 declares that it is 0, and any
+  /// other number that it is that: ECPay's document allows a difference of 1 from the tax by the rules (電子發票實施作業要點).
+  /// It wants a 0 of each special tax invoice (特種稅額發票請直接帶0): one of `InvType` 08, which `EcpayInvoiceTax.special(kind:)`
+  /// and `.free(.special)` make, is refused by `EcpayError.validation` before anything is sent where this is not 0, nil too.
   public var taxAmount: Int64?
   public var invoiceRemark: String
   public var items: [EcpayInvoiceItem]
@@ -242,6 +245,7 @@ public struct EcpayIssueInvoiceInput: Equatable, Sendable {
   func wireJSON(merchantID: String) throws(EcpayError) -> JSONValue {
     let recipient = try recipient.members()
     let tax = try tax.members()
+    try self.tax.check(taxAmount: taxAmount)
     var members: [JSONValue.Member] = [
       .init("MerchantID", .string(merchantID)),
       .init("RelateNumber", .string(relateNumber)),

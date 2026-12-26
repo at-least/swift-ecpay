@@ -55,7 +55,10 @@ import Testing
         (.special(kind: kind), Members(invType: "08", taxType: "4", specialTaxType: Int64(kind))))
     }
     for (tax, want) in taxes {
-      let payload = try blankIssueInput { $0.tax = tax }.wireJSON(merchantID: "")
+      let payload = try blankIssueInput {
+        $0.tax = tax
+        $0.taxAmount = 0
+      }.wireJSON(merchantID: "")
       #expect(payload.member("InvType") == .string(want.invType), "\(tax)")
       #expect(payload.member("TaxType") == .string(want.taxType), "\(tax)")
       #expect(payload.member("SpecialTaxType") == .int(want.specialTaxType), "\(tax)")
@@ -88,6 +91,46 @@ import Testing
         }
       }
       #expect(fake.received.isEmpty)
+    }
+  }
+
+  // By ECPay's document of Issue (7896, read 2026-12-26): the note under TaxAmount is 特種稅額發票請直接帶0, and InvType 08 is
+  // 特種稅額.
+  @Test func aSpecialTaxInvoiceWhoseTaxAmountIsNot0IsRefusedBeforeAnythingIsSent() async throws {
+    let taxes: [EcpayInvoiceTax] = [.special(kind: 1), .special(kind: 8), .free(.special)]
+    let amounts: [(taxAmount: Int64?, found: String)] = [(nil, "left out"), (5, "5"), (-1, "-1")]
+    try await withFakeECPay(answering: FakeAnswer(status: 500)) { fake in
+      let client = try invoiceClient(fake.origin)
+      for tax in taxes {
+        for (taxAmount, found) in amounts {
+          let fault =
+            "the TaxAmount of a special tax invoice (特種稅額發票, InvType 08) is \(found): give taxAmount: 0, which ECPay's document of Issue (7896) wants of each"
+          await #expect(throws: EcpayError.validation(call: .issue, fault), "\(tax)") {
+            try await client.issueInvoice(
+              blankIssueInput {
+                $0.tax = tax
+                $0.taxAmount = taxAmount
+              }, now: fixedNow)
+          }
+        }
+      }
+      #expect(fake.received.isEmpty)
+    }
+  }
+
+  @Test func theTaxAmountIsSentAsItIsGivenWhereItMayBeAnyAndA0OfASpecialTaxInvoice() throws {
+    let specialMembers = EcpayTaxMembers(
+      taxType: .specialDutiable, specialTaxType: 1, invType: .special)
+    let taken: [(tax: EcpayInvoiceTax, taxAmount: Int64?)] = [
+      (.special(kind: 1), 0), (.free(.special), 0), (.free(.general), nil), (.free(.general), 0),
+      (.dutiable, nil), (.dutiable, 5), (.other(specialMembers), nil), (.other(specialMembers), 5),
+    ]
+    for (tax, taxAmount) in taken {
+      let payload = try blankIssueInput {
+        $0.tax = tax
+        $0.taxAmount = taxAmount
+      }.wireJSON(merchantID: "")
+      #expect(payload.member("TaxAmount") == taxAmount.map { .int($0) }, "\(tax)")
     }
   }
 }

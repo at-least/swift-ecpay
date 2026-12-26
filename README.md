@@ -51,10 +51,11 @@ encrypted as ECPay specifies:
   kept in a carrier (載具), is one `EcpayInvoiceRecipient`, and how it is taxed is one `EcpayInvoiceTax`. Each case of the two is
   a combination that ECPay's document takes, and one that lacks a text or has a number that the document does not take is
   refused before anything is sent. The `.other(_:)` of each sends ECPay's own members as they are given, for a combination
-  that no case has. Whether prices include the tax (`vat`) and an item's `ItemTaxType` are each a type with ECPay's
-  documented values named. What ECPay requires of every invoice has no default, with one exception: it requires a
-  `customerEmail` or a `customerPhone`, either of the two, so both default to empty, and ECPay refuses an invoice with
-  neither.
+  that no case has. A special tax invoice (特種稅額發票, `InvType` 08) is refused where its `taxAmount` is not 0, as ECPay's
+  document wants a 0 of each: give `taxAmount: 0`. Whether prices include the tax (`vat`) and an item's `ItemTaxType` are each
+  a type with ECPay's documented values named. What ECPay requires of every invoice has no default, with one exception: it
+  requires a `customerEmail` or a `customerPhone`, either of the two, so both default to empty, and ECPay refuses an invoice
+  with neither.
 - `EcpayInvoiceClient.voidInvoice(_:reason:now:)`: `Invalid` (作廢發票). It takes the invoice as an
   `EcpayInvoiceNumberAndDay`, which is the `numberAndDay` of what `issueInvoice` and `lookUpInvoice` give. A program that has
   stored the two texts makes one of them with `EcpayInvoiceNumberAndDay(number:issuedAt:)`, which cuts the time off and is nil

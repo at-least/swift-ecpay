@@ -2,22 +2,26 @@
 /// (https://developers.ecpay.com.tw/7896/, read 2026-12-26), and gives the five members in which ECPay reads it: `InvType`,
 /// `TaxType`, `SpecialTaxType`, `ClearanceMark` and `ZeroTaxRateReason`.
 ///
-/// A number that ECPay's document does not have, and a zero rate with no clearance mark, are refused by
-/// `EcpayError.validation` before anything is sent.
+/// A number that ECPay's document does not have, a zero rate with no clearance mark, and an invoice of `InvType` 08 whose
+/// `taxAmount` is not 0 are refused by `EcpayError.validation` before anything is sent.
 public enum EcpayInvoiceTax: Equatable, Sendable {
   /// 應稅: `InvType` 07 and `TaxType` 1.
   case dutiable
   /// 零稅率: `InvType` 07 and `TaxType` 2.
   case zeroRate(EcpayZeroRate)
-  /// 免稅: `TaxType` 3 and `SpecialTaxType` 8, on an invoice of either `InvType`, `general` or `special`.
+  /// 免稅: `TaxType` 3 and `SpecialTaxType` 8, on an invoice of either `InvType`, `general` or `special`. One of `special` needs
+  /// a `taxAmount` of 0, as every 特種稅額發票 does. For one of `general` ECPay's document does not say whether that note is
+  /// meant for it, as it has the `SpecialTaxType` of one and not the `InvType`, nor what ECPay computes where the `taxAmount`
+  /// is nil: either is sent as it is given.
   case free(EcpayInvType)
   /// 應稅(特種稅率): `InvType` 08 and `TaxType` 4. `kind` is the `SpecialTaxType`, from 1 to 8: the kind of business whose rate
-  /// it is, by the list in ECPay's document.
+  /// it is, by the list in ECPay's document. The invoice's `taxAmount` has to be 0.
   case special(kind: Int)
   /// 混合應稅與免稅或零稅率: `InvType` 07 and `TaxType` 9. ECPay then requires an `itemTaxType` of each item: some are dutiable, and
   /// the others are all free or all zero-rated. `zeroRate` is given where they are zero-rated, and nil where they are free.
   case mixed(zeroRate: EcpayZeroRate?)
-  /// The five members as they are, for ECPay to judge: for a combination that a later document of ECPay's allows.
+  /// The five members as they are, for ECPay to judge, with any `taxAmount`: for a combination that a later document of
+  /// ECPay's allows.
   case other(EcpayTaxMembers)
 
   /// The five members as `Issue` takes them. Throws where the case holds what ECPay's document does not have.
@@ -45,6 +49,22 @@ public enum EcpayInvoiceTax: Equatable, Sendable {
     case .other(let members):
       return members
     }
+  }
+
+  /// Throws where the invoice is a 特種稅額發票 and `taxAmount` is not 0, nil too: ECPay's document of `Issue` has a note under
+  /// `TaxAmount`, 特種稅額發票請直接帶0, and the `InvType` it names 特種稅額 is 08.
+  func check(taxAmount: Int64?) throws(EcpayError) {
+    let isOfSpecialTax =
+      switch self {
+      case .special: true
+      case .free(let invType): invType == .special
+      case .dutiable, .zeroRate, .mixed, .other: false
+      }
+    guard isOfSpecialTax, taxAmount != 0 else { return }
+    throw .validation(
+      call: .issue,
+      "the TaxAmount of a special tax invoice (特種稅額發票, InvType 08) is \(taxAmount.map { String($0) } ?? "left out"): give taxAmount: 0, which ECPay's document of Issue (7896) wants of each"
+    )
   }
 }
 
