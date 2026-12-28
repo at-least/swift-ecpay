@@ -88,7 +88,7 @@ HTTP client is its own, not one the caller passes in.
 
 ```swift
 dependencies: [
-  .package(url: "https://github.com/at-least/swift-ecpay.git", .upToNextMinor(from: "0.5.0"))
+  .package(url: "https://github.com/at-least/swift-ecpay.git", .upToNextMinor(from: "0.6.0"))
 ],
 targets: [
   .target(name: "Shop", dependencies: [.product(name: "Ecpay", package: "swift-ecpay")])
