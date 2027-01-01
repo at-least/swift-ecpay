@@ -8,9 +8,14 @@ import Testing
 // and nowhere else. This file holds every client, key and merchant of the target;
 // `theStageTestsReachOnlyTheStageHostsAsThePublishedMerchants`, in the unit tests, holds that.
 
-/// What one request to stage may take. The most requests that a run can send, those of the clean-ups too, whose number the
-/// comment of `StageTests` says, then end inside the gate's bound for the step `stage` (`stops-after` in one-gate.json) even
-/// when every one of them waits it out: a step that is ended at its bound may leave an invoice standing at ECPay.
+/// What one request to stage may take. Both bounds of the step `stage` in one-gate.json are more than what the requests
+/// under them take when every one lasts this long, those of the clean-ups too, as a step that is ended at a bound may leave
+/// an invoice standing at ECPay:
+/// - `stops-after`, of the whole run: 69 requests at most, 69 × 15 s = 1035 s, under its 1200 s.
+/// - `stops-when-silent`, of the time in which no test and no case of one begins or ends: 11 requests at most in one test,
+///   11 × 15 s = 165 s, under its 180 s. A request that is sent or answered is no such event.
+///
+/// The comment of `StageTests` says how the 69 and the 11 are counted.
 let stageRequestBound = Duration.seconds(15)
 
 private func stagePaymentClient(

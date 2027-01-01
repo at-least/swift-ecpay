@@ -56,9 +56,13 @@ private let relateNumberUsed: Int64 = 5_070_357
 /// An `Issue` that ECPay is to accept adds none: where it gets no answer, the look-up and the void are in the place of the
 /// test's own, and the test ends.
 ///
-/// At `stageRequestBound` each the 69 take 1035 s, and the step's bound in one-gate.json is to be more than that by what
-/// starting the tests takes. A test that sends more or fewer corrects both numbers, which are said here alone, and looks at
-/// that bound.
+/// The most that one test sends is 11, the first one's: 9 where it passes, and the 2 more above. OneGate hears of a test only
+/// as it, or a case of it, begins or ends. Every other test sends 9 at most, its clean-ups and all its cases together.
+///
+/// At `stageRequestBound` each, the 69 take 69 × 15 s = 1035 s, and `stops-after` of the step `stage` in one-gate.json, 1200 s,
+/// is to be more than that by what starting the tests takes. The 11 take 11 × 15 s = 165 s, and its `stops-when-silent`, 180 s,
+/// is to be more than that. A test that sends more or fewer corrects the numbers here and at `stageRequestBound`, and looks
+/// at both bounds.
 @Suite(.serialized) struct StageTests {
   @Test func stageIssuesAnInvoiceReturnsItsTextAndNumbersUnchangedAndVoidsItOnce() async throws {
     let client = try stageInvoiceClient.get()
