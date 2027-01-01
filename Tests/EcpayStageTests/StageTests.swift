@@ -314,44 +314,36 @@ private let relateNumberUsed: Int64 = 5_070_357
   {
     let client = try stageInvoiceClient.get()
     do {
-      let answer = try await client.lookUpInvoice(
-        .invoice(EcpayInvoiceNumberAndDay(uncheckedNumber: "ZZ00000000", day: "20261225")),
-        now: Date())
+      let answer = try await stage { () async throws(EcpayError) in
+        try await client.lookUpInvoice(
+          .invoice(EcpayInvoiceNumberAndDay(uncheckedNumber: "ZZ00000000", day: "20261225")),
+          now: Date())
+      }
       Issue.record(
         "stage answered GetIssue with the InvoiceDate 20261225 by \(answer), where it was to refuse it with TransCode 110"
       )
-    } catch {
-      switch error {
-      case .notSent(_, let reason), .noAnswer(_, let reason):
-        throw StageUnreachable(reason: reason)
-      case .transCode(.getIssue, let code, let message):
-        #expect(code == 110)
-        // the text of `.transCode` says that ECPay names the member it does not take
-        #expect(message.contains("InvoiceDate"), "\(message)")
-      default:
-        throw error
-      }
+    } catch let error as EcpayError {
+      guard case .transCode(.getIssue, let code, let message) = error else { throw error }
+      #expect(code == 110)
+      // the text of `.transCode` says that ECPay names the member it does not take
+      #expect(message.contains("InvoiceDate"), "\(message)")
     }
   }
 
   @Test func stageRefusesDataEncryptedWithOtherKeysWithTransCode110AndNamesNoMember() async throws {
     let client = try stageInvoiceClientWithOtherKeys.get()
     do {
-      let answer = try await client.lookUpInvoice(.relateNumber(uniqueNumber("SK")), now: Date())
+      let answer = try await stage { () async throws(EcpayError) in
+        try await client.lookUpInvoice(.relateNumber(uniqueNumber("SK")), now: Date())
+      }
       Issue.record(
         "stage answered GetIssue with Data encrypted with other keys by \(answer), where it was to refuse it with TransCode 110"
       )
-    } catch {
-      switch error {
-      case .notSent(_, let reason), .noAnswer(_, let reason):
-        throw StageUnreachable(reason: reason)
-      case .transCode(.getIssue, let code, let message):
-        #expect(code == 110)
-        #expect(message.contains("decrypt"), "\(message)")
-        #expect(!message.contains("RelateNumber"), "\(message)")
-      default:
-        throw error
-      }
+    } catch let error as EcpayError {
+      guard case .transCode(.getIssue, let code, let message) = error else { throw error }
+      #expect(code == 110)
+      #expect(message.contains("decrypt"), "\(message)")
+      #expect(!message.contains("RelateNumber"), "\(message)")
     }
   }
 
@@ -359,20 +351,16 @@ private let relateNumberUsed: Int64 = 5_070_357
     let client = try stageInvoiceClient.get()
     let longPast = Date(timeIntervalSince1970: 1_600_000_000)
     do {
-      let answer = try await client.lookUpInvoice(.relateNumber(uniqueNumber("ST")), now: longPast)
+      let answer = try await stage { () async throws(EcpayError) in
+        try await client.lookUpInvoice(.relateNumber(uniqueNumber("ST")), now: longPast)
+      }
       Issue.record(
         "stage answered GetIssue with a Timestamp of 2020 by \(answer), where it was to refuse it with TransCode 104"
       )
-    } catch {
-      switch error {
-      case .notSent(_, let reason), .noAnswer(_, let reason):
-        throw StageUnreachable(reason: reason)
-      case .transCode(.getIssue, let code, let message):
-        #expect(code == 104)
-        #expect(message.contains("Timestamp"), "\(message)")
-      default:
-        throw error
-      }
+    } catch let error as EcpayError {
+      guard case .transCode(.getIssue, let code, let message) = error else { throw error }
+      #expect(code == 104)
+      #expect(message.contains("Timestamp"), "\(message)")
     }
   }
 
