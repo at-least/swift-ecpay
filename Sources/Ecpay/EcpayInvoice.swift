@@ -184,9 +184,7 @@ public struct EcpayIssueInvoiceInput: Equatable, Sendable {
   public var productServiceID: String
   public var customerPhone: String
   public var customerEmail: String
-  /// Who gets the invoice, and whether it is printed, donated or kept in a carrier.
   public var recipient: EcpayInvoiceRecipient
-  /// How the invoice is taxed.
   public var tax: EcpayInvoiceTax
   /// The invoice's total with tax, in whole dollars. By ECPay's document it is the sum of the items' `ItemAmount`, rounded to a
   /// whole number, half up (四捨五入). The amounts that count are those that are sent, each rounded to 7 decimals, and not the
@@ -347,8 +345,6 @@ public struct EcpayInvoiceNumberAndDay: Equatable, Sendable {
   }
 }
 
-/// The first ten characters of `text` where they are four digits, two and two with a `-` or a `/` twice between them, and
-/// nothing or a space follows; nil for any other text.
 private func dayAtTheStart(of text: String) -> String? {
   let start = Array(text.utf8.prefix(11))
   guard start.count == 10 || (start.count == 11 && start[10] == UInt8(ascii: " ")) else {

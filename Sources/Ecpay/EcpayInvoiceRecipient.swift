@@ -176,7 +176,6 @@ public struct EcpayRecipientMembers: Equatable, Sendable {
     [customerIdentifier, customerName, customerAddr, loveCode, carrierNum, carrierNum2]
   }
 
-  /// Writes the three members of `carrier`, which nil leaves empty.
   fileprivate mutating func keep(in carrier: EcpayCarrier?) throws(EcpayError) {
     switch carrier {
     case nil: return

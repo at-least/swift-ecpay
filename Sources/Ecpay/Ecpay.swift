@@ -91,7 +91,6 @@ func ensureEcpayHTTPS(_ urlString: String) throws(EcpayInputError) -> URL {
   )
 }
 
-/// Refuses the URL of `components`, which `urlString` was parsed as, where it `writesPortOutOfBounds`.
 private func checkPort(
   of components: URLComponents, writtenAs urlString: String
 ) throws(EcpayInputError) {

@@ -6,7 +6,6 @@ public struct EcpayInvoiceClient: Sendable, CustomStringConvertible, CustomDebug
   public let merchantID: String
   /// The platform (特約合作平台商) the merchant's requests are made through, nil for a merchant that calls for itself.
   public let platformID: String?
-  /// The base URL that the client sends to.
   public var url: String { sender.base.absoluteString }
   let keys: EcpayInvoiceKeys
   var sender: EcpaySender

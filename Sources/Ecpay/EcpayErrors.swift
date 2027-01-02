@@ -182,7 +182,6 @@ public struct EcpayUnreadableData: Error, Equatable, Sendable, CustomStringConve
 /// Its `description` says what is wrong and how to mend it, for a person who reads it, and is all that there is to it. It
 /// never holds a key, and quotes a text that was given as `EcpayError` does.
 public struct EcpayInputError: Error, Equatable, Sendable, CustomStringConvertible {
-  /// What is wrong and how to mend it.
   let fault: String
 
   init(_ fault: String) { self.fault = fault }
@@ -299,7 +298,6 @@ public enum EcpayError: Error, Equatable, Sendable, CustomStringConvertible {
   /// before the request was given to the HTTP client; where it is true the request may have gone out.
   case cancelled(call: EcpayCall, requestHandedOver: Bool)
 
-  /// The call that threw the error.
   public var call: EcpayCall { parts.call }
 
   /// What is known of the request once a call has failed. Each case of `EcpayRequestOutcome` says what it asks for before the
