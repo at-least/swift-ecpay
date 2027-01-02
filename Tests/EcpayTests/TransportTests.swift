@@ -40,7 +40,7 @@ import Testing
         try await client.queryTradeInfo(merchantTradeNo: "order_x", now: fixedNow)
       }
     }
-    try await withFakeECPay(answering: FakeAnswer(body: overCap, declaresLength: false)) { fake in
+    try await withFakeECPay(answering: FakeAnswer(body: overCap, delivery: .chunked)) { fake in
       let client = try paymentClient(fake.origin)
       await #expect(throws: EcpayError.responseTooLarge(call: .queryTradeInfo, declaredLength: nil))
       {
@@ -90,9 +90,8 @@ import Testing
       ], keys: stagePaymentKeys())
     let body = prefix + padding + "&CheckMacValue=" + mac
     #expect(body.utf8.count == 1 << 20)
-    for declaresLength in [true, false] {
-      try await withFakeECPay(answering: FakeAnswer(body: body, declaresLength: declaresLength)) {
-        fake in
+    for delivery in [FakeAnswer.Delivery.contentLength, .chunked] {
+      try await withFakeECPay(answering: FakeAnswer(body: body, delivery: delivery)) { fake in
         let out = try await paymentClient(fake.origin).queryTradeInfo(
           merchantTradeNo: "exact_1m", now: fixedNow)
         #expect(out.customField1?.utf8.count == padding.utf8.count)
@@ -231,9 +230,7 @@ import Testing
   }
 
   @Test func aConnectionThatEndsWithNoAnswerMayHaveTakenTheRequest() async throws {
-    var hangsUp = FakeAnswer()
-    hangsUp.closesBeforeHead = true
-    try await withFakeECPay(answering: hangsUp) { fake in
+    try await withFakeECPay(answering: FakeAnswer(delivery: .closeBeforeHead)) { fake in
       let error = await #expect(throws: EcpayError.self) {
         try await invoiceClient(fake.origin).issueInvoice(blankIssueInput(), now: fixedNow)
       }
@@ -251,7 +248,7 @@ import Testing
   // AsyncHTTPClient's own timeout ends when the answer's head arrives; this is the bound over the body.
   @Test func anAnswerWhoseBodyNeverComesEndsAtTheRequestsBound() async throws {
     #expect(ecpayRequestBound == .seconds(30))
-    try await withFakeECPay(answering: FakeAnswer(stallsBeforeBody: true)) { fake in
+    try await withFakeECPay(answering: FakeAnswer(delivery: .stallBeforeBody)) { fake in
       let url = try #require(URL(string: fake.origin + "/QueryTradeInfo/V5"))
       let started = ContinuousClock.now
       let error = await #expect(throws: TransportError.self) {
@@ -287,9 +284,7 @@ import Testing
   }
 
   @Test func aServerThatNeverAnswersEndsTheCallAtTheClientsBound() async throws {
-    var silence = FakeAnswer()
-    silence.stallsBeforeHead = true
-    try await withFakeECPay(answering: silence) { fake in
+    try await withFakeECPay(answering: FakeAnswer(delivery: .stallBeforeHead)) { fake in
       var payment = try paymentClient(fake.origin)
       #expect(payment.sender.requestBound == .seconds(30))
       payment.sender.requestBound = .milliseconds(300)
@@ -318,8 +313,8 @@ import Testing
   @Test func aBodyThatEndsWhereTheConnectionClosesIsRefusedOverOneMebibyteAndReadUnderIt()
     async throws
   {
-    var overCap = FakeAnswer(body: String(repeating: "a", count: (1 << 20) + 1))
-    overCap.endsBodyByClosing = true
+    let overCap = FakeAnswer(
+      body: String(repeating: "a", count: (1 << 20) + 1), delivery: .closeDelimited)
     try await withFakeECPay(answering: overCap) { fake in
       let client = try paymentClient(fake.origin)
       await #expect(throws: EcpayError.responseTooLarge(call: .queryTradeInfo, declaredLength: nil))
@@ -327,11 +322,10 @@ import Testing
         try await client.queryTradeInfo(merchantTradeNo: "order_x", now: fixedNow)
       }
     }
-    var small = FakeAnswer(
+    let small = FakeAnswer(
       body: try signedTradeInfoReply([
         (name: "MerchantTradeNo", value: "order_x"), (name: "TradeStatus", value: "1"),
-      ]))
-    small.endsBodyByClosing = true
+      ]), delivery: .closeDelimited)
     try await withFakeECPay(answering: small) { fake in
       let out = try await paymentClient(fake.origin).queryTradeInfo(
         merchantTradeNo: "order_x", now: fixedNow)
@@ -352,7 +346,7 @@ import Testing
       }
     }
     try await withFakeECPay(
-      answering: FakeAnswer(status: 502, body: overCap, declaresLength: false)
+      answering: FakeAnswer(status: 502, body: overCap, delivery: .chunked)
     ) { fake in
       let client = try paymentClient(fake.origin)
       await #expect(
@@ -378,6 +372,61 @@ import Testing
         text
           == #"ecpay QueryTradeInfo: the answer has HTTP status 502, where 200 was wanted, and the body "\#(String(repeating: "x", count: 512))"… (100000 bytes total): look to what that names. The call changes nothing at ECPay, and may be made again"#
       )
+    }
+  }
+
+  // The reason is what NIO's HTTPParserError.invalidEOFState says, as AsyncHTTPClient gives it where a connection closes
+  // before the bytes its Content-Length named came.
+  @Test func aBodyThatBreaksOffUnder2xxIsAnErrorThatSaysTheAnswerBrokeOffAndWhy() async throws {
+    let broke = EcpayError.bodyReadFailed(
+      call: .queryTradeInfo, "stream ended at an unexpected time")
+    #expect(broke.requestOutcome == .unknown)
+    #expect(
+      broke.description
+        == "ecpay QueryTradeInfo: the answer broke off: stream ended at an unexpected time. The call changes nothing at ECPay, and may be made again"
+    )
+    try await withFakeECPay(
+      answering: FakeAnswer(body: "0123456789", delivery: .cutShort(declaring: 100))
+    ) { fake in
+      let payment = try paymentClient(fake.origin)
+      await #expect(throws: broke) {
+        try await payment.queryTradeInfo(merchantTradeNo: "order_x", now: fixedNow)
+      }
+      let invoice = try invoiceClient(fake.origin)
+      await #expect(
+        throws: EcpayError.bodyReadFailed(call: .getIssue, "stream ended at an unexpected time")
+      ) {
+        try await invoice.lookUpInvoice(.relateNumber("o1"), now: fixedNow)
+      }
+      #expect(fake.received.count == 2)
+    }
+  }
+
+  @Test func aBodyThatBreaksOffUnderAStatusOutside2xxKeepsItsStatusAndSaysItsBodyWasNotRead()
+    async throws
+  {
+    let unread = "stream ended at an unexpected time"
+    try await withFakeECPay(
+      answering: FakeAnswer(status: 502, body: "0123456789", delivery: .cutShort(declaring: 100))
+    ) { fake in
+      await #expect(
+        throws: EcpayError.httpStatus(
+          call: .queryTradeInfo, status: 502, body: .unread(reason: unread))
+      ) {
+        try await paymentClient(fake.origin).queryTradeInfo(
+          merchantTradeNo: "order_x", now: fixedNow)
+      }
+      #expect(fake.received.count == 1)
+    }
+    try await withFakeECPay(
+      answering: FakeAnswer(status: 500, body: "0123456789", delivery: .cutShort(declaring: 100))
+    ) { fake in
+      await #expect(
+        throws: EcpayError.httpStatus(call: .getIssue, status: 500, body: .unread(reason: unread))
+      ) {
+        try await invoiceClient(fake.origin).lookUpInvoice(.relateNumber("o1"), now: fixedNow)
+      }
+      #expect(fake.received.count == 1)
     }
   }
 }
@@ -428,9 +477,7 @@ private struct BodyThatNeverComes: AsyncSequence, AsyncIteratorProtocol {
 
   @Test func aCallCancelledOnceItsRequestHasArrivedIsCancelledWithAnUnknownOutcome() async throws {
     let (arrivals, arrived) = AsyncStream.makeStream(of: Void.self)
-    var silence = FakeAnswer()
-    silence.stallsBeforeHead = true
-    let answer = silence
+    let answer = FakeAnswer(delivery: .stallBeforeHead)
     let responder: @Sendable (Received) -> FakeAnswer = { _ in
       arrived.yield()
       return answer

@@ -19,38 +19,47 @@ struct Received: Sendable {
 }
 
 struct FakeAnswer: Sendable {
+  /// How the fake delivers the answer's body after its head.
+  enum Delivery: Sendable {
+    /// With a `Content-Length` of the body's size, over HTTP/1.1: what the client refuses an answer by where it is over
+    /// its limit.
+    case contentLength
+    /// In chunks, over HTTP/1.1, with no `Content-Length` for the client to refuse it by.
+    case chunked
+    /// As HTTP/1.0 does, with neither a length nor chunks: it ends where the connection closes.
+    case closeDelimited
+    /// With a `Content-Length` of `declaring` bytes, over HTTP/1.1, and fewer written: the body breaks off where the
+    /// connection closes.
+    case cutShort(declaring: Int)
+    /// Not at all: the head is sent and then nothing, the connection staying open.
+    case stallBeforeBody
+    /// Not at all: nothing is sent, not even the head, and the connection stays open.
+    case stallBeforeHead
+    /// Not at all: the connection is closed with nothing sent, once the request has arrived whole.
+    case closeBeforeHead
+  }
+
   var status: Int
   var headers: [(name: String, value: String)]
   var body: [UInt8]
-  /// False sends the body chunked, with no Content-Length for the client to refuse it by.
-  var declaresLength: Bool
-  /// True sends the head and then nothing: the body never comes and the connection stays open.
-  var stallsBeforeBody: Bool
-  /// True sends nothing at all, not even the head, and keeps the connection open.
-  var stallsBeforeHead = false
-  /// True closes the connection with nothing sent, once the request has arrived whole.
-  var closesBeforeHead = false
-  /// True sends the body as HTTP/1.0 does, with neither a length nor chunks: it ends where the connection closes.
-  var endsBodyByClosing = false
+  var delivery: Delivery
 
   init(
     status: Int = 200, headers: [(name: String, value: String)] = [], body: String = "",
-    declaresLength: Bool = true, stallsBeforeBody: Bool = false
+    delivery: Delivery = .contentLength
   ) {
     self.init(
-      status: status, headers: headers, bytes: Array(body.utf8), declaresLength: declaresLength,
-      stallsBeforeBody: stallsBeforeBody)
+      status: status, headers: headers, bytes: Array(body.utf8), delivery: delivery)
   }
 
   init(
     status: Int, headers: [(name: String, value: String)] = [], bytes: [UInt8],
-    declaresLength: Bool = true, stallsBeforeBody: Bool = false
+    delivery: Delivery = .contentLength
   ) {
     self.status = status
     self.headers = headers
     self.body = bytes
-    self.declaresLength = declaresLength
-    self.stallsBeforeBody = stallsBeforeBody
+    self.delivery = delivery
   }
 }
 
@@ -147,31 +156,37 @@ private final class FakeHandler: ChannelInboundHandler {
       for header in answer.headers {
         headers.add(name: header.name, value: header.value)
       }
-      let bytes = answer.body
-      if answer.stallsBeforeHead {
-        return
-      }
-      if answer.closesBeforeHead {
+      let status = HTTPResponseStatus(statusCode: answer.status)
+      let declared: Int?
+      let version: HTTPVersion
+      switch answer.delivery {
+      case .stallBeforeHead: return
+      case .closeBeforeHead:
         context.close(promise: nil)
         return
-      }
-      if answer.stallsBeforeBody {
-        let stalledHead = HTTPResponseHead(
-          version: .http1_1, status: HTTPResponseStatus(statusCode: answer.status),
-          headers: headers)
+      case .stallBeforeBody:
+        let stalledHead = HTTPResponseHead(version: .http1_1, status: status, headers: headers)
         context.writeAndFlush(wrapOutboundOut(.head(stalledHead)), promise: nil)
         return
+      case .contentLength:
+        declared = answer.body.count
+        version = .http1_1
+      case .chunked:
+        declared = nil
+        version = .http1_1
+      case .closeDelimited:
+        declared = nil
+        version = .http1_0
+      case .cutShort(declaring: let declaredBytes):
+        declared = declaredBytes
+        version = .http1_1
       }
-      if answer.declaresLength && !answer.endsBodyByClosing {
-        headers.add(name: "Content-Length", value: String(bytes.count))
-      }
+      if let declared { headers.add(name: "Content-Length", value: String(declared)) }
       headers.add(name: "Connection", value: "close")
-      let responseHead = HTTPResponseHead(
-        version: answer.endsBodyByClosing ? .http1_0 : .http1_1,
-        status: HTTPResponseStatus(statusCode: answer.status), headers: headers)
+      let responseHead = HTTPResponseHead(version: version, status: status, headers: headers)
       context.write(wrapOutboundOut(.head(responseHead)), promise: nil)
       context.write(
-        wrapOutboundOut(.body(.byteBuffer(ByteBuffer(bytes: bytes)))), promise: nil)
+        wrapOutboundOut(.body(.byteBuffer(ByteBuffer(bytes: answer.body)))), promise: nil)
       let channel = context.channel
       context.writeAndFlush(wrapOutboundOut(.end(nil))).whenComplete { _ in
         channel.close(promise: nil)
