@@ -183,6 +183,8 @@ private func rawBlock(_ block: [UInt8]) throws -> String {
     inconsistent[15] = 3
     let faulty: [(data: String, step: EcpayUnreadableData.Step)] = [
       ("not!base64!!", .base64), (Data(repeating: 0, count: 7).base64EncodedString(), .length),
+      // base64 that decodes, but is not what its bytes are written as: read strictly, it is refused as base64
+      ("QUJ=", .base64), ("QQ=A", .base64), ("QUI=QUJD", .base64),
       ("", .length), (try rawBlock([UInt8](repeating: 0, count: 16)), .padding),
       (try rawBlock(over), .padding), (try rawBlock(inconsistent), .padding),
       (try rawBlock([UInt8](repeating: 0xFF, count: 15) + [1]), .utf8),
@@ -220,12 +222,19 @@ private func rawBlock(_ block: [UInt8]) throws -> String {
       decodeStrictStandardBase64(String(good[..<split]) + "\r\n" + String(good[split...])) == nil)
     for refused in [
       "QUJ", "QQ==QUJD", "QUJ==", "QUJD====", "====", "QQ==\n", " QQ==", "QR==", "QU-_",
+      // trailing bits that are not zero under one =: Foundation decodes these and encodes them back as QUI= and QUJDQUI=
+      "QUJ=", "QUJDQUJ=",
+      // one = where the quantum is not the last, which Foundation refuses itself
+      "QUI=QUJD", "QUJDQUI=QUJD", "QUJ=QUJD",
+      // = in the third place of a quantum and another byte in the fourth
+      "QQ=A", "QU=D", "QQ=AQUJD",
     ] {
       #expect(decodeStrictStandardBase64(refused) == nil, "\(refused)")
     }
     #expect(decodeStrictStandardBase64("QUJD") == Array("ABC".utf8))
     #expect(decodeStrictStandardBase64("QUI=") == Array("AB".utf8))
     #expect(decodeStrictStandardBase64("QQ==") == Array("A".utf8))
+    #expect(decodeStrictStandardBase64("QUJDQUI=") == Array("ABCAB".utf8))
     #expect(decodeStrictStandardBase64("") == [])
   }
 }
