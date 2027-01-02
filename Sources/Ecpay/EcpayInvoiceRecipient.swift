@@ -4,15 +4,15 @@
 /// `CarrierType`, `CarrierNum` and `CarrierNum2`.
 ///
 /// A text that a case needs and that is empty is refused by `EcpayError.validation` before anything is sent, as it would make
-/// another combination of the case: a business with no tax ID is a person. A `name` or an `address` that a case can be without
-/// is nil where it is not given. The form of a text is ECPay's to judge: a tax ID that is not eight digits is sent as it is.
+/// another combination of the case: a business with no tax ID is a person. The form of a text is ECPay's to judge: a tax ID that is
+/// not eight digits is sent as it is.
 public enum EcpayInvoiceRecipient: Equatable, Sendable {
   /// Donated (捐贈) to the organisation of `loveCode`, three to seven digits, and not printed. `carrier` is the one that the
   /// invoice was in before the buyer donated it, nil where it was in none.
   case donation(
-    loveCode: String, carrier: EcpayCarrier?, name: String? = nil, address: String? = nil)
+    loveCode: String, carrier: EcpayCarrier?, name: String = "", address: String = "")
   /// A buyer with no tax ID, whose invoice is not printed. `carrier` is where it is kept, nil for an invoice in none.
-  case person(carrier: EcpayCarrier?, name: String? = nil, address: String? = nil)
+  case person(carrier: EcpayCarrier?, name: String = "", address: String = "")
   /// A buyer with no tax ID, whose invoice the shop prints: it is in no carrier.
   case printed(name: String, address: String)
   /// A business by its tax ID (統一編號), eight digits, and the name that it is registered with, whose invoice the shop prints.
@@ -25,7 +25,7 @@ public enum EcpayInvoiceRecipient: Equatable, Sendable {
   /// with a tax ID in no carrier but a mobile barcode (3), and one that is not printed in any carrier that is not empty. That
   /// ECPay issues an invoice with a tax ID in either of the two, it nowhere says by name.
   case businessInCarrier(
-    taxID: String, name: String, carrier: EcpayCarrier, address: String? = nil)
+    taxID: String, name: String, carrier: EcpayCarrier, address: String = "")
   /// The nine members as they are, for ECPay to judge: for a combination that a later document of ECPay's allows.
   case other(EcpayRecipientMembers)
 
@@ -35,12 +35,11 @@ public enum EcpayInvoiceRecipient: Equatable, Sendable {
       .donation(let loveCodeA, let carrierA, let nameA, let addressA),
       .donation(let loveCodeB, let carrierB, let nameB, let addressB)
     ):
-      sameBytes(loveCodeA, loveCodeB) && carrierA == carrierB && sameBytes(nameA, nameB)
-        && sameBytes(addressA, addressB)
+      sameBytes([loveCodeA, nameA, addressA], [loveCodeB, nameB, addressB]) && carrierA == carrierB
     case (
       .person(let carrierA, let nameA, let addressA), .person(let carrierB, let nameB, let addressB)
     ):
-      carrierA == carrierB && sameBytes(nameA, nameB) && sameBytes(addressA, addressB)
+      sameBytes([nameA, addressA], [nameB, addressB]) && carrierA == carrierB
     case (.printed(let nameA, let addressA), .printed(let nameB, let addressB)):
       sameBytes(nameA, nameB) && sameBytes(addressA, addressB)
     case (
@@ -53,8 +52,7 @@ public enum EcpayInvoiceRecipient: Equatable, Sendable {
       .businessInCarrier(let taxIDA, let nameA, let carrierA, let addressA),
       .businessInCarrier(let taxIDB, let nameB, let carrierB, let addressB)
     ):
-      sameBytes([taxIDA, nameA], [taxIDB, nameB]) && carrierA == carrierB
-        && sameBytes(addressA, addressB)
+      sameBytes([taxIDA, nameA, addressA], [taxIDB, nameB, addressB]) && carrierA == carrierB
     case (.other(let a), .other(let b)): a == b
     case (.donation, _), (.person, _), (.printed, _), (.business, _), (.businessInCarrier, _),
       (.other, _):
@@ -67,7 +65,7 @@ public enum EcpayInvoiceRecipient: Equatable, Sendable {
     switch self {
     case .donation(let loveCode, let carrier, let name, let address):
       var members = EcpayRecipientMembers(
-        customerName: name ?? "", customerAddr: address ?? "", print: .no, donation: .yes,
+        customerName: name, customerAddr: address, print: .no, donation: .yes,
         loveCode: try needed(
           loveCode, "LoveCode of a donation",
           "the code of the organisation that gets it, three to seven digits"))
@@ -75,7 +73,7 @@ public enum EcpayInvoiceRecipient: Equatable, Sendable {
       return members
     case .person(let carrier, let name, let address):
       var members = EcpayRecipientMembers(
-        customerName: name ?? "", customerAddr: address ?? "", print: .no, donation: .no)
+        customerName: name, customerAddr: address, print: .no, donation: .no)
       try members.keep(in: carrier)
       return members
     case .printed(let name, let address):
@@ -93,7 +91,7 @@ public enum EcpayInvoiceRecipient: Equatable, Sendable {
         customerIdentifier: try taxIDOfABusiness(taxID),
         customerName: try needed(
           name, "CustomerName of a business", "the name that its tax ID is registered with"),
-        customerAddr: address ?? "", print: .no, donation: .no)
+        customerAddr: address, print: .no, donation: .no)
       try members.keep(in: carrier)
       return members
     case .other(let members):

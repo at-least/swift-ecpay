@@ -272,7 +272,6 @@ struct TextComparison: Sendable, CustomTestStringConvertible {
         .donation(loveCode: a, carrier: nil, name: a, address: b),
         .person(carrier: nil, name: a, address: a), .person(carrier: .ecpay, name: a, address: a),
         .person(carrier: nil, name: b, address: a), .person(carrier: nil, name: a, address: b),
-        .person(carrier: nil, name: nil, address: a), .person(carrier: nil, name: "", address: a),
         .printed(name: a, address: a), .printed(name: b, address: a),
         .printed(name: a, address: b),
         .business(taxID: a, name: a, address: a, mobileBarcode: a),
