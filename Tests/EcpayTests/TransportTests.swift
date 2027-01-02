@@ -769,6 +769,60 @@ private let proxyVariables = ["HTTPS_PROXY", "https_proxy", "ALL_PROXY", "all_pr
     )
   }
 
+  // A step that OneGate ends while an invoice stands at ECPay leaves it there. The numbers are read from the text of
+  // StageSupport.swift, as this target cannot import the one of the stage tests.
+  @Test func oneGateGivesEachStageStepMoreTimeThanItsRequestsMayTake() throws {
+    let support = try String(
+      contentsOf: testsDirectory.appending(path: "EcpayStageTests/StageSupport.swift"),
+      encoding: .utf8)
+    func number(_ pattern: Regex<(Substring, Substring)>, _ line: String) throws -> Int64 {
+      let found = support.matches(of: pattern)
+      try #require(
+        found.count == 1,
+        "StageSupport.swift has \(found.count) lines `\(line)`, where one was wanted: write it so, or change what this test reads"
+      )
+      return try #require(Int64(found[0].1))
+    }
+    let ofARun = try number(
+      #/(?m)^let stageMaxRunRequests = (\d+)$/#, "let stageMaxRunRequests = <number>")
+    let ofATest = try number(
+      #/(?m)^let stageMaxSingleTestRequests = (\d+)$/#, "let stageMaxSingleTestRequests = <number>")
+    let seconds = try number(
+      #/(?m)^let stageRequestBound = Duration\.seconds\((\d+)\)$/#,
+      "let stageRequestBound = Duration.seconds(<number>)")
+    // StageCertificateTests asks for one trade as each of the two published merchants.
+    let ofTheCertificate: Int64 = 2
+
+    let settings = try parseJSON(
+      String(
+        contentsOf: testsDirectory.deletingLastPathComponent().appending(path: "one-gate.json"),
+        encoding: .utf8
+      ).utf8)
+    var steps: [JSONValue] = []
+    if case .array(let parts)? = settings.member("parts") {
+      for part in parts {
+        if case .array(let some)? = part.member("steps") { steps += some }
+      }
+    }
+    for (name, key, requests) in [
+      ("stage", "stops-after", ofARun), ("stage", "stops-when-silent", ofATest),
+      ("stage-certificate", "stops-after", ofTheCertificate),
+      ("stage-certificate", "stops-when-silent", ofTheCertificate),
+    ] {
+      let step = try #require(
+        steps.first { $0.member("step") == .string(name) },
+        "one-gate.json has no step \"\(name)\", whose bounds this test reads: name it here as it is named there"
+      )
+      var bound: Int64?
+      if case .number(let number)? = step.member(key) { bound = number.int64 }
+      let taken = requests * seconds
+      #expect(
+        bound.map { $0 > taken } == true,
+        "one-gate.json gives the step \"\(name)\" \"\(key)\": \(bound.map(String.init) ?? "no whole number"), where more than \(taken) was wanted, as its \(requests) requests of \(seconds) s each may take that long: write a larger number there"
+      )
+    }
+  }
+
   // Each text is cut in two, so that `noTestThatSendsNamesECPaysHosts` does not read it as this test's own.
   @Test func aStageFileThatNamesAHostOrCallsTheTransportItselfIsRefused() {
     for fault in [
