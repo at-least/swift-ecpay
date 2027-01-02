@@ -77,11 +77,25 @@ import Testing
   }
 
   @Test func escapesThatAreNoUnicodeTextAreRefused() {
-    for lone in [#""\ud83d""#, #""\ude00""#, #""\ud83dx""#, #""\ud83dA""#, #""\ude00\ude00""#] {
+    // a lead surrogate escape with no trail surrogate after it: none, a literal, a unit that is no surrogate, or another lead
+    for lone in [
+      #""\ud83d""#, #""\ude00""#, #""\ud83dx""#, #""\ud83dA""#, #""\ude00\ude00""#,
+      #""\ud83d\ud83d""#,
+      #""\ud83d\u0041""#, #""\ud83d\u0020""#, #""\ude00\ud83d""#,
+    ] {
       #expect(throws: JSONReadError.invalidUTF8, "\(lone)") {
         try read(lone)
       }
     }
+  }
+
+  @Test func eachEscapeIsReadAsTheCharacterItNamesAndAUescapeAsItsUnitOrItsSurrogatePair() throws {
+    #expect(try read(#""\"\\\/\b\f\n\r\t""#) == .string("\"\\/" + "\u{08}\u{0C}\n\r\t"))
+    #expect(try read(#""\u0041\u00e9\u4e2d\u0000""#) == .string("Aé中\u{0}"))
+    // U+1F600 is written in UTF-16 as the lead surrogate D83D and the trail one DE00
+    #expect(try read(#""\ud83d\ude00""#) == .string("😀"))
+    #expect(try read(#""\ud83d\ude00\u0041""#) == .string("😀A"))
+    #expect(text(try read(#""\ud83d\ude00""#)) == "\"😀\"")
   }
 
   // The value's writer, its comparison and its release recurse once per level.
