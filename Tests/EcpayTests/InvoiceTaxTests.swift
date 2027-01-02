@@ -3,13 +3,37 @@ import Testing
 @testable import Ecpay
 
 @Suite struct InvoiceTaxTests {
-  /// The five members of `Issue` that say how an invoice is taxed.
+  /// The six members of `Issue` that say how an invoice is taxed, each nil where the payload lacks it.
   private struct Members: Equatable {
-    var invType: String
-    var taxType: String
-    var specialTaxType: Int64
-    var clearanceMark = ""
-    var zeroTaxRateReason = ""
+    var invType: JSONValue?
+    var taxType: JSONValue?
+    var specialTaxType: JSONValue?
+    var clearanceMark: JSONValue?
+    var zeroTaxRateReason: JSONValue?
+    var taxAmount: JSONValue?
+
+    init(
+      invType: String, taxType: String, specialTaxType: Int64, clearanceMark: String = "",
+      zeroTaxRateReason: String = "", taxAmount: Int64?
+    ) {
+      self.invType = .string(invType)
+      self.taxType = .string(taxType)
+      self.specialTaxType = .int(specialTaxType)
+      self.clearanceMark = .string(clearanceMark)
+      self.zeroTaxRateReason = .string(zeroTaxRateReason)
+      self.taxAmount = taxAmount.map { .int($0) }
+    }
+
+    /// The members that an invoice taxed by `tax` is sent with.
+    init(sentFor tax: EcpayInvoiceTax) throws {
+      let payload = try blankIssueInput { $0.tax = tax }.wireJSON(merchantID: "")
+      invType = payload.member("InvType")
+      taxType = payload.member("TaxType")
+      specialTaxType = payload.member("SpecialTaxType")
+      clearanceMark = payload.member("ClearanceMark")
+      zeroTaxRateReason = payload.member("ZeroTaxRateReason")
+      taxAmount = payload.member("TaxAmount")
+    }
   }
 
   // By ECPay's document of Issue (https://developers.ecpay.com.tw/7896/, read 2026-12-26):
@@ -17,131 +41,100 @@ import Testing
   // - SpecialTaxType is 0 for the TaxType 1, 2 and 9, 8 for 3, and 1 to 8 for 4.
   // - ClearanceMark is required for the TaxType 2, and for 9 with zero-rated items; a ZeroTaxRateReason too, unless the
   //   merchant console has one set.
-  @Test func eachTaxWritesTheFiveMembersThatECPaysDocumentTakesOfIt() throws {
+  // - the note under TaxAmount is 特種稅額發票請直接帶0, and InvType 08 is 特種稅額.
+  @Test func eachTaxWritesTheSixMembersThatECPaysDocumentTakesOfIt() throws {
+    let zeroRate = EcpayZeroRate(clearanceMark: .notViaCustoms, reason: .exportedGoods)
+    let zeroRateWithNoReason = EcpayZeroRate(clearanceMark: .viaCustoms, reason: nil)
     var taxes: [(tax: EcpayInvoiceTax, members: Members)] = [
-      (.dutiable, Members(invType: "07", taxType: "1", specialTaxType: 0)),
-      (.free(.general), Members(invType: "07", taxType: "3", specialTaxType: 8)),
-      (.free(.special), Members(invType: "08", taxType: "3", specialTaxType: 8)),
-      (.mixed(zeroRate: nil), Members(invType: "07", taxType: "9", specialTaxType: 0)),
+      (.freeSpecial, Members(invType: "08", taxType: "3", specialTaxType: 8, taxAmount: 0)),
+      // nil where a case is given no taxAmount at all
+      (.dutiable(), Members(invType: "07", taxType: "1", specialTaxType: 0, taxAmount: nil)),
+      (.freeGeneral(), Members(invType: "07", taxType: "3", specialTaxType: 8, taxAmount: nil)),
       (
-        .zeroRate(EcpayZeroRate(clearanceMark: .notViaCustoms, reason: 71)),
+        .zeroRate(zeroRateWithNoReason),
         Members(
-          invType: "07", taxType: "2", specialTaxType: 0, clearanceMark: "1",
-          zeroTaxRateReason: "71")
+          invType: "07", taxType: "2", specialTaxType: 0, clearanceMark: "2", taxAmount: nil)
       ),
       (
-        .zeroRate(EcpayZeroRate(clearanceMark: .viaCustoms, reason: nil)),
-        Members(invType: "07", taxType: "2", specialTaxType: 0, clearanceMark: "2")
-      ),
-      (
-        .mixed(zeroRate: EcpayZeroRate(clearanceMark: .viaCustoms, reason: 79)),
-        Members(
-          invType: "07", taxType: "9", specialTaxType: 0, clearanceMark: "2",
-          zeroTaxRateReason: "79")
-      ),
-      // the document has neither value: a flag that a program made itself is written as it is given
-      (
-        .free(EcpayInvType(rawValue: "09")),
-        Members(invType: "09", taxType: "3", specialTaxType: 8)
-      ),
-      (
-        .zeroRate(EcpayZeroRate(clearanceMark: EcpayClearanceMark(rawValue: "3"), reason: 71)),
-        Members(
-          invType: "07", taxType: "2", specialTaxType: 0, clearanceMark: "3",
-          zeroTaxRateReason: "71")
-      ),
-      // the document takes none of this: it is written as it is given
-      (
-        .other(
-          EcpayTaxMembers(
-            taxType: EcpayTaxType(rawValue: "a"), clearanceMark: EcpayClearanceMark(rawValue: "b"),
-            zeroTaxRateReason: "c", specialTaxType: -1, invType: EcpayInvType(rawValue: "d"))),
-        Members(
-          invType: "d", taxType: "a", specialTaxType: -1, clearanceMark: "b",
-          zeroTaxRateReason: "c")
+        .mixed(zeroRate: nil),
+        Members(invType: "07", taxType: "9", specialTaxType: 0, taxAmount: nil)
       ),
     ]
-    for kind in 1...8 {
-      taxes.append(
-        (.special(kind: kind), Members(invType: "08", taxType: "4", specialTaxType: Int64(kind))))
+    for taxAmount: Int64? in [nil, 0, 5] {
+      taxes += [
+        (
+          .dutiable(taxAmount: taxAmount),
+          Members(invType: "07", taxType: "1", specialTaxType: 0, taxAmount: taxAmount)
+        ),
+        (
+          .zeroRate(zeroRate, taxAmount: taxAmount),
+          Members(
+            invType: "07", taxType: "2", specialTaxType: 0, clearanceMark: "1",
+            zeroTaxRateReason: "71", taxAmount: taxAmount)
+        ),
+        (
+          .freeGeneral(taxAmount: taxAmount),
+          Members(invType: "07", taxType: "3", specialTaxType: 8, taxAmount: taxAmount)
+        ),
+        (
+          .mixed(zeroRate: nil, taxAmount: taxAmount),
+          Members(invType: "07", taxType: "9", specialTaxType: 0, taxAmount: taxAmount)
+        ),
+        (
+          .mixed(zeroRate: zeroRate, taxAmount: taxAmount),
+          Members(
+            invType: "07", taxType: "9", specialTaxType: 0, clearanceMark: "1",
+            zeroTaxRateReason: "71", taxAmount: taxAmount)
+        ),
+        // the document takes none of this: it is written as it is given
+        (
+          .other(
+            EcpayTaxMembers(
+              taxType: EcpayTaxType(rawValue: "a"),
+              clearanceMark: EcpayClearanceMark(rawValue: "b"), zeroTaxRateReason: "c",
+              specialTaxType: -1, invType: EcpayInvType(rawValue: "d"), taxAmount: taxAmount)),
+          Members(
+            invType: "d", taxType: "a", specialTaxType: -1, clearanceMark: "b",
+            zeroTaxRateReason: "c", taxAmount: taxAmount)
+        ),
+      ]
     }
     for (tax, want) in taxes {
-      let payload = try blankIssueInput {
-        $0.tax = tax
-        $0.taxAmount = 0
-      }.wireJSON(merchantID: "")
-      #expect(payload.member("InvType") == .string(want.invType), "\(tax)")
-      #expect(payload.member("TaxType") == .string(want.taxType), "\(tax)")
-      #expect(payload.member("SpecialTaxType") == .int(want.specialTaxType), "\(tax)")
-      #expect(payload.member("ClearanceMark") == .string(want.clearanceMark), "\(tax)")
-      #expect(payload.member("ZeroTaxRateReason") == .string(want.zeroTaxRateReason), "\(tax)")
+      #expect(try Members(sentFor: tax) == want, "\(tax)")
     }
   }
 
-  @Test func aTaxThatECPaysDocumentDoesNotHaveIsRefusedBeforeAnythingIsSent() async throws {
-    var refused: [(tax: EcpayInvoiceTax, fault: String)] = [0, 9, -1, Int.max].map {
-      (
-        .special(kind: $0),
-        "the SpecialTaxType of a special tax is \($0): give the kind of business whose rate it is, from 1 to 8, by the list in ECPay's document of Issue (7896)"
-      )
-    }
-    for reason in [70, 80, 0] {
-      let zeroRate = EcpayZeroRate(clearanceMark: .viaCustoms, reason: reason)
-      let fault =
-        "the ZeroTaxRateReason is \(reason): give one from 71 to 79, by the list in ECPay's document of Issue (7896), or nil where ECPay's merchant console has one set"
-      refused += [(.zeroRate(zeroRate), fault), (.mixed(zeroRate: zeroRate), fault)]
-    }
-    let noMark = EcpayZeroRate(clearanceMark: .unset, reason: 71)
-    let fault = "the ClearanceMark of a zero rate is empty: give .viaCustoms or .notViaCustoms"
-    refused += [(.zeroRate(noMark), fault), (.mixed(zeroRate: noMark), fault)]
-    try await withFakeECPay(answering: FakeAnswer(status: 500)) { fake in
-      let client = try invoiceClient(fake.origin)
-      for (tax, fault) in refused {
-        await #expect(throws: EcpayError.validation(call: .issue, fault), "\(tax)") {
-          try await client.issueInvoice(blankIssueInput { $0.tax = tax }, now: fixedNow)
-        }
-      }
-      #expect(fake.received.isEmpty)
-    }
+  // The SpecialTaxType of each kind, by the list in ECPay's document of Issue (7896).
+  @Test(
+    arguments: [
+      (.hostessVenue, 1), (.nightclub, 2), (.financialCoreIncome, 3),
+      (.reinsurancePremium, 4), (.financialNonCoreIncome, 5), (.bankingAndInsuranceCoreIncome, 6),
+      (.bankingAndInsuranceCoreIncomeUntilJune2014, 7), (.freeOrNoSpecialTaxOfASale, 8),
+    ] as [(EcpaySpecialTaxKind, Int64)])
+  func eachKindOfSpecialTaxIsSentAsItsNumberWithATaxAmountOf0(
+    _ kind: EcpaySpecialTaxKind, _ number: Int64
+  ) throws {
+    #expect(
+      try Members(sentFor: .special(kind: kind))
+        == Members(invType: "08", taxType: "4", specialTaxType: number, taxAmount: 0))
   }
 
-  // By ECPay's document of Issue (7896, read 2026-12-26): the note under TaxAmount is 特種稅額發票請直接帶0, and InvType 08 is
-  // 特種稅額.
-  @Test func aSpecialTaxInvoiceWhoseTaxAmountIsNot0IsRefusedBeforeAnythingIsSent() async throws {
-    let taxes: [EcpayInvoiceTax] = [.special(kind: 1), .special(kind: 8), .free(.special)]
-    let amounts: [(taxAmount: Int64?, found: String)] = [(nil, "left out"), (5, "5"), (-1, "-1")]
-    try await withFakeECPay(answering: FakeAnswer(status: 500)) { fake in
-      let client = try invoiceClient(fake.origin)
-      for tax in taxes {
-        for (taxAmount, found) in amounts {
-          let fault =
-            "the TaxAmount of a special tax invoice (特種稅額發票, InvType 08) is \(found): give taxAmount: 0, which ECPay's document of Issue (7896) wants of each"
-          await #expect(throws: EcpayError.validation(call: .issue, fault), "\(tax)") {
-            try await client.issueInvoice(
-              blankIssueInput {
-                $0.tax = tax
-                $0.taxAmount = taxAmount
-              }, now: fixedNow)
-          }
-        }
-      }
-      #expect(fake.received.isEmpty)
-    }
-  }
-
-  @Test func theTaxAmountIsSentAsItIsGivenWhereItMayBeAnyAndA0OfASpecialTaxInvoice() throws {
-    let specialMembers = EcpayTaxMembers(
-      taxType: .specialDutiable, specialTaxType: 1, invType: .special)
-    let taken: [(tax: EcpayInvoiceTax, taxAmount: Int64?)] = [
-      (.special(kind: 1), 0), (.free(.special), 0), (.free(.general), nil), (.free(.general), 0),
-      (.dutiable, nil), (.dutiable, 5), (.other(specialMembers), nil), (.other(specialMembers), 5),
-    ]
-    for (tax, taxAmount) in taken {
-      let payload = try blankIssueInput {
-        $0.tax = tax
-        $0.taxAmount = taxAmount
-      }.wireJSON(merchantID: "")
-      #expect(payload.member("TaxAmount") == taxAmount.map { .int($0) }, "\(tax)")
-    }
+  // The ZeroTaxRateReason of each, by the list in ECPay's document of Issue (7896).
+  @Test(arguments: [
+    (EcpayZeroTaxRateReason.exportedGoods, "71"), (.exportRelatedServices, "72"),
+    (.dutyFreeShopGoods, "73"), (.suppliesToBondedAreaBusinesses, "74"),
+    (.internationalTransport, "75"), (.internationalTransportCraft, "76"),
+    (.suppliesToInternationalTransportCraft, "77"), (.bondedAreaGoodsExportedDirectly, "78"),
+    (.bondedAreaGoodsStoredForExport, "79"),
+  ])
+  func eachReasonOfAZeroRateIsSentAsItsNumber(
+    _ reason: EcpayZeroTaxRateReason, _ number: String
+  ) throws {
+    #expect(
+      try Members(
+        sentFor: .zeroRate(EcpayZeroRate(clearanceMark: .viaCustoms, reason: reason)))
+        == Members(
+          invType: "07", taxType: "2", specialTaxType: 0, clearanceMark: "2",
+          zeroTaxRateReason: number, taxAmount: nil))
   }
 }

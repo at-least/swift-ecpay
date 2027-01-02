@@ -16,8 +16,9 @@ func blankRecipientMembers() -> EcpayRecipientMembers {
     print: EcpayPrintMark(rawValue: ""), donation: EcpayDonation(rawValue: ""))
 }
 
-func blankTaxMembers() -> EcpayTaxMembers {
-  EcpayTaxMembers(taxType: EcpayTaxType(rawValue: ""), invType: EcpayInvType(rawValue: ""))
+func blankTaxMembers(taxAmount: Int64? = nil) -> EcpayTaxMembers {
+  EcpayTaxMembers(
+    taxType: EcpayTaxType(rawValue: ""), invType: EcpayInvType(rawValue: ""), taxAmount: taxAmount)
 }
 
 func blankIssueInput(

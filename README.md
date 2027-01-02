@@ -48,16 +48,17 @@ B2C e-invoice (B2C 電子發票, revision 3.0.0), `EcpayInvoiceClient` with `Ecp
 encrypted as ECPay specifies:
 
 - `EcpayInvoiceClient.issueInvoice(_:now:)`: `Issue` (開立發票). Who gets the invoice, and whether it is printed, donated or
-  kept in a carrier (載具), is one `EcpayInvoiceRecipient`, and how it is taxed is one `EcpayInvoiceTax`. Each case of the two is
-  a combination that ECPay's document takes. Refused before anything is sent are: an empty text that a case needs, the
-  `clearanceMark` of a zero rate among them; the `kind` of a special tax outside 1 to 8; the `reason` of a zero rate outside
-  71 to 79; and a special tax invoice (特種稅額發票, `InvType` 08) whose `taxAmount` is not 0, as ECPay's document wants a 0 of
-  each. The rest is ECPay's to judge: the form of a text, as the eight digits of a tax ID, and an `EcpayInvType` or an
-  `EcpayClearanceMark` made with `init(rawValue:)` are sent as they are. The `.other(_:)` of each sends ECPay's own members as
-  they are given, for a combination that no case has. Whether prices include the tax (`vat`) and an item's `ItemTaxType` are each
-  a type with ECPay's documented values named. What ECPay requires of every invoice has no default, with one exception: it
-  requires a `customerEmail` or a `customerPhone`, either of the two, so both default to empty, and ECPay refuses an invoice
-  with neither.
+  kept in a carrier (載具), is one `EcpayInvoiceRecipient`, and how it is taxed is one `EcpayInvoiceTax`. Each case of the
+  two is a combination that ECPay's document takes. Nothing in a case of the tax is free text: the kind of a special tax
+  (`EcpaySpecialTaxKind`), and the reason (`EcpayZeroTaxRateReason`) and the customs clearance (`EcpayCustomsClearance`)
+  of a zero rate, are each one of ECPay's list, and a case takes a `taxAmount` only where ECPay's document leaves it
+  open: a special tax invoice (特種稅額發票, `InvType` 08) is always sent with the `TaxAmount` 0 that the document wants of
+  each. An empty text that a recipient needs is refused before anything is sent. The form of a text, as the eight digits
+  of a tax ID, is ECPay's to judge. The `.other(_:)` of each sends ECPay's own members as they are given, for a
+  combination that no case has. Whether prices include the tax (`vat`) and an item's `ItemTaxType` are each a type with
+  ECPay's documented values named. What ECPay requires of every invoice has no default, with one exception: it requires
+  a `customerEmail` or a `customerPhone`, either of the two, so both default to empty, and ECPay refuses an invoice with
+  neither.
 - `EcpayInvoiceClient.voidInvoice(_:reason:now:)`: `Invalid` (作廢發票). It takes the invoice as an
   `EcpayInvoiceNumberAndDay`, which is the `numberAndDay` of what `issueInvoice` and `lookUpInvoice` give. A program that has
   stored the two texts makes one of them with `EcpayInvoiceNumberAndDay(number:issuedAt:)`, which cuts the time off and is nil
@@ -331,7 +332,7 @@ func invoicePaidTrade(clients: EcpayClients, order: Order) async throws -> Strin
       relateNumber: tradeNo,
       customerEmail: "buyer@example.com",
       recipient: .person(carrier: .ecpay),
-      tax: .dutiable,
+      tax: .dutiable(),
       salesAmount: Int64(order.amount),
       items: [
         EcpayInvoiceItem(

@@ -193,11 +193,6 @@ public struct EcpayIssueInvoiceInput: Equatable, Sendable {
   /// Doubles: three of `2.5 / 3` add up to 2.5 as Doubles, which is 3, and to 2.4999999 as they are sent, which is 2. The two
   /// are not compared here: ECPay judges them.
   public var salesAmount: Int64
-  /// The tax in `salesAmount`. Nil leaves `TaxAmount` out, and ECPay computes the tax; 0 declares that it is 0, and any
-  /// other number that it is that: ECPay's document allows a difference of 1 from the tax by the rules (電子發票實施作業要點).
-  /// It wants a 0 of each special tax invoice (特種稅額發票請直接帶0): one of `InvType` 08, which `EcpayInvoiceTax.special(kind:)`
-  /// and `.free(.special)` make, is refused by `EcpayError.validation` before anything is sent where this is not 0, nil too.
-  public var taxAmount: Int64?
   public var invoiceRemark: String
   public var items: [EcpayInvoiceItem]
   public var vat: EcpayVat
@@ -212,7 +207,6 @@ public struct EcpayIssueInvoiceInput: Equatable, Sendable {
     recipient: EcpayInvoiceRecipient,
     tax: EcpayInvoiceTax,
     salesAmount: Int64,
-    taxAmount: Int64? = nil,
     invoiceRemark: String = "",
     items: [EcpayInvoiceItem],
     vat: EcpayVat = .unset
@@ -226,7 +220,6 @@ public struct EcpayIssueInvoiceInput: Equatable, Sendable {
     self.recipient = recipient
     self.tax = tax
     self.salesAmount = salesAmount
-    self.taxAmount = taxAmount
     self.invoiceRemark = invoiceRemark
     self.items = items
     self.vat = vat
@@ -234,8 +227,7 @@ public struct EcpayIssueInvoiceInput: Equatable, Sendable {
 
   public static func == (a: Self, b: Self) -> Bool {
     sameBytes(a.texts, b.texts) && a.recipient == b.recipient && a.tax == b.tax
-      && a.salesAmount == b.salesAmount && a.taxAmount == b.taxAmount && a.items == b.items
-      && a.vat == b.vat
+      && a.salesAmount == b.salesAmount && a.items == b.items && a.vat == b.vat
   }
 
   private var texts: [String] {
@@ -248,8 +240,7 @@ public struct EcpayIssueInvoiceInput: Equatable, Sendable {
   // The member order is the one ECPay's published ciphertexts are over.
   func wireJSON(merchantID: String) throws(EcpayError) -> JSONValue {
     let recipient = try recipient.members()
-    let tax = try tax.members()
-    try self.tax.check(taxAmount: taxAmount)
+    let tax = tax.members()
     var members: [JSONValue.Member] = [
       .init("MerchantID", .string(merchantID)),
       .init("RelateNumber", .string(relateNumber)),
@@ -273,7 +264,7 @@ public struct EcpayIssueInvoiceInput: Equatable, Sendable {
       .init("SpecialTaxType", .int(tax.specialTaxType)),
       .init("SalesAmount", .int(salesAmount)),
     ]
-    if let taxAmount {
+    if let taxAmount = tax.taxAmount {
       members.append(.init("TaxAmount", .int(taxAmount)))
     }
     members.append(.init("InvoiceRemark", .string(invoiceRemark)))

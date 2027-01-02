@@ -15,7 +15,7 @@ func shapedIssueInput() -> EcpayIssueInvoiceInput {
         print: .yes,
         donation: .no,
         carrierType: .ecpay)),
-    tax: .dutiable,
+    tax: .dutiable(),
     salesAmount: 80,
     items: [
       EcpayInvoiceItem(
@@ -63,7 +63,9 @@ let lookUpInvoiceCiphertext =
         == #"{"MerchantID":"","RelateNumber":"","ChannelPartner":"","CustomerID":"","ProductServiceID":"","CustomerIdentifier":"","CustomerName":"","CustomerAddr":"","CustomerPhone":"","CustomerEmail":"","ClearanceMark":"","Print":"","Donation":"","LoveCode":"","CarrierType":"","CarrierNum":"","CarrierNum2":"","TaxType":"","ZeroTaxRateReason":"","SpecialTaxType":0,"SalesAmount":0,"InvoiceRemark":"","Items":[],"InvType":"","vat":""}"#
     )
     #expect(
-      text(try blankIssueInput { $0.taxAmount = 0 }.wireJSON(merchantID: ""))
+      text(
+        try blankIssueInput { $0.tax = .other(blankTaxMembers(taxAmount: 0)) }.wireJSON(
+          merchantID: ""))
         == #"{"MerchantID":"","RelateNumber":"o1","ChannelPartner":"","CustomerID":"","ProductServiceID":"","CustomerIdentifier":"","CustomerName":"","CustomerAddr":"","CustomerPhone":"","CustomerEmail":"","ClearanceMark":"","Print":"","Donation":"","LoveCode":"","CarrierType":"","CarrierNum":"","CarrierNum2":"","TaxType":"","ZeroTaxRateReason":"","SpecialTaxType":0,"SalesAmount":0,"TaxAmount":0,"InvoiceRemark":"","Items":[],"InvType":"","vat":""}"#
     )
   }

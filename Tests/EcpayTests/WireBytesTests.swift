@@ -40,7 +40,7 @@ private func leastIssueInput() -> EcpayIssueInvoiceInput {
   EcpayIssueInvoiceInput(
     relateNumber: "order0001",
     recipient: .person(carrier: nil),
-    tax: .dutiable,
+    tax: .dutiable(),
     salesAmount: 100,
     items: [
       EcpayInvoiceItem(
@@ -73,9 +73,8 @@ private func fullIssueInput() -> EcpayIssueInvoiceInput {
     tax: .other(
       EcpayTaxMembers(
         taxType: .mixed, clearanceMark: .viaCustoms, zeroTaxRateReason: "71", specialTaxType: 8,
-        invType: .general)),
+        invType: .general, taxAmount: 5)),
     salesAmount: 176,
-    taxAmount: 5,
     invoiceRemark: "a~b!*'()\r\nc%20\"d\"\\",
     items: [
       EcpayInvoiceItem(

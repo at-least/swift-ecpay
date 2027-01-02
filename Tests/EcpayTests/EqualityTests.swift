@@ -217,8 +217,8 @@ struct TextComparison: Sendable, CustomTestStringConvertible {
           \.customerEmail, \.invoiceRemark,
         ],
         others: [
-          { $0.recipient = .person(carrier: nil) }, { $0.tax = .dutiable },
-          { $0.salesAmount = 1 }, { $0.taxAmount = 0 },
+          { $0.recipient = .person(carrier: nil) }, { $0.tax = .dutiable() },
+          { $0.salesAmount = 1 },
           { $0.items = [blankItem { $0.itemName = decomposed }] }, { $0.vat = .taxIncluded },
         ]) == [])
     #expect(
@@ -234,7 +234,7 @@ struct TextComparison: Sendable, CustomTestStringConvertible {
         of: blankTaxMembers(), texts: [\.zeroTaxRateReason],
         others: [
           { $0.taxType = .free }, { $0.clearanceMark = .viaCustoms }, { $0.specialTaxType = 1 },
-          { $0.invType = .general },
+          { $0.invType = .general }, { $0.taxAmount = 0 },
         ]) == [])
     #expect(
       wronglyCompared([
@@ -288,6 +288,27 @@ struct TextComparison: Sendable, CustomTestStringConvertible {
         .businessInCarrier(taxID: a, name: a, carrier: .ecpay, address: b),
         .other(blankRecipientMembers()),
         .other(EcpayRecipientMembers(customerName: a, print: .no, donation: .no)),
+      ]) == [])
+  }
+
+  @Test func aTaxIsEqualOnlyToTheSameCaseWithTheSameValues() {
+    let zeroRate = EcpayZeroRate(clearanceMark: .viaCustoms, reason: .exportedGoods)
+    let otherMark = EcpayZeroRate(clearanceMark: .notViaCustoms, reason: .exportedGoods)
+    let otherReason = EcpayZeroRate(clearanceMark: .viaCustoms, reason: .exportRelatedServices)
+    let noReason = EcpayZeroRate(clearanceMark: .viaCustoms, reason: nil)
+    #expect(
+      wronglyCompared([
+        EcpayInvoiceTax.dutiable(), .dutiable(taxAmount: 0), .dutiable(taxAmount: 5),
+        .zeroRate(zeroRate), .zeroRate(zeroRate, taxAmount: 0), .zeroRate(otherMark),
+        .zeroRate(otherReason), .zeroRate(noReason),
+        .freeGeneral(), .freeGeneral(taxAmount: 0), .freeSpecial,
+        .special(kind: .hostessVenue), .special(kind: .nightclub),
+        .mixed(zeroRate: nil), .mixed(zeroRate: nil, taxAmount: 0), .mixed(zeroRate: zeroRate),
+        .mixed(zeroRate: zeroRate, taxAmount: 0), .mixed(zeroRate: otherMark),
+        .mixed(zeroRate: otherReason), .mixed(zeroRate: noReason),
+        .other(blankTaxMembers()), .other(blankTaxMembers(taxAmount: 0)),
+        // what `.dutiable()` sends, by the other case
+        .other(EcpayTaxMembers(taxType: .dutiable, invType: .general)),
       ]) == [])
   }
 

@@ -13,7 +13,7 @@ private func issueInput(_ relateNumber: String) -> EcpayIssueInvoiceInput {
     customerPhone: "0912345678",
     customerEmail: "sandbox@example.com",
     recipient: .person(carrier: nil),
-    tax: .dutiable,
+    tax: .dutiable(),
     salesAmount: 100,
     items: [
       EcpayInvoiceItem(

@@ -234,7 +234,7 @@ func invoicePaidTrade(clients: EcpayClients, order: Order) async throws -> Strin
       relateNumber: tradeNo,
       customerEmail: "buyer@example.com",
       recipient: .person(carrier: .ecpay),
-      tax: .dutiable,
+      tax: .dutiable(),
       salesAmount: Int64(order.amount),
       items: [
         EcpayInvoiceItem(
