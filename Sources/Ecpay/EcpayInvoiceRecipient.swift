@@ -67,8 +67,8 @@ public enum EcpayInvoiceRecipient: Equatable, Sendable {
       var members = EcpayRecipientMembers(
         customerName: name, customerAddr: address, print: .no, donation: .yes,
         loveCode: try needed(
-          loveCode, "LoveCode of a donation",
-          "the code of the organisation that gets it, three to seven digits"))
+          loveCode, for: "LoveCode of a donation",
+          wanted: "the code of the organisation that gets it, three to seven digits"))
       try members.keep(in: carrier)
       return members
     case .person(let carrier, let name, let address):
@@ -90,7 +90,8 @@ public enum EcpayInvoiceRecipient: Equatable, Sendable {
       var members = EcpayRecipientMembers(
         customerIdentifier: try taxIDOfABusiness(taxID),
         customerName: try needed(
-          name, "CustomerName of a business", "the name that its tax ID is registered with"),
+          name, for: "CustomerName of a business",
+          wanted: "the name that its tax ID is registered with"),
         customerAddr: address, print: .no, donation: .no)
       try members.keep(in: carrier)
       return members
@@ -183,29 +184,31 @@ public struct EcpayRecipientMembers: Equatable, Sendable {
     case .citizenCertificate(let number):
       carrierType = .citizenCertificate
       carrierNum = try needed(
-        number, "CarrierNum of a citizen certificate",
-        "its number, two capital letters and 14 digits"
+        number, for: "CarrierNum of a citizen certificate",
+        wanted: "its number, two capital letters and 14 digits"
       )
     case .mobileBarcode(let code):
       carrierType = .mobileBarcode
       carrierNum = try needed(
-        code, "CarrierNum of a mobile barcode", "its code, a / and seven characters")
+        code, for: "CarrierNum of a mobile barcode", wanted: "its code, a / and seven characters")
     case .easyCard(let hiddenID, let printedID):
       carrierType = .easyCard
-      carrierNum = try needed(hiddenID, "CarrierNum of an EasyCard", "the hidden id of the card")
+      carrierNum = try needed(
+        hiddenID, for: "CarrierNum of an EasyCard", wanted: "the hidden id of the card")
       carrierNum2 = try needed(
-        printedID, "CarrierNum2 of an EasyCard", "the id printed on the card")
+        printedID, for: "CarrierNum2 of an EasyCard", wanted: "the id printed on the card")
     case .iPass(let hiddenID, let printedID):
       carrierType = .iPass
-      carrierNum = try needed(hiddenID, "CarrierNum of an iPASS", "the hidden id of the card")
-      carrierNum2 = try needed(printedID, "CarrierNum2 of an iPASS", "the id printed on the card")
+      carrierNum = try needed(
+        hiddenID, for: "CarrierNum of an iPASS", wanted: "the hidden id of the card")
+      carrierNum2 = try needed(
+        printedID, for: "CarrierNum2 of an iPASS", wanted: "the id printed on the card")
     }
   }
 }
 
-/// `text`, which is refused where it is empty. The error says that `member` is, and to give `wanted`.
 private func needed(
-  _ text: String, _ member: String, _ wanted: String
+  _ text: String, for member: String, wanted: String
 ) throws(EcpayError) -> String {
   guard !text.isEmpty else {
     throw .validation(call: .issue, "the \(member) is empty: give \(wanted)")
@@ -215,17 +218,19 @@ private func needed(
 
 private func taxIDOfABusiness(_ taxID: String) throws(EcpayError) -> String {
   try needed(
-    taxID, "CustomerIdentifier of a business",
-    "its tax ID, eight digits, or make the recipient a .person or .printed where it has none")
+    taxID, for: "CustomerIdentifier of a business",
+    wanted:
+      "its tax ID, eight digits, or make the recipient a .person or .printed where it has none")
 }
 
 private func nameToPrint(_ name: String) throws(EcpayError) -> String {
   try needed(
-    name, "CustomerName of a printed invoice", "the buyer's name, which ECPay requires of one")
+    name, for: "CustomerName of a printed invoice",
+    wanted: "the buyer's name, which ECPay requires of one")
 }
 
 private func addressToPrint(_ address: String) throws(EcpayError) -> String {
   try needed(
-    address, "CustomerAddr of a printed invoice",
-    "the buyer's address, which ECPay requires of one")
+    address, for: "CustomerAddr of a printed invoice",
+    wanted: "the buyer's address, which ECPay requires of one")
 }
