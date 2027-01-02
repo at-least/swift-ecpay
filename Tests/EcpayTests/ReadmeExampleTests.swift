@@ -277,9 +277,10 @@ private let serverEnvironment = deadProxyEnvironment.merging([
   }
 
   @Test func theExamplesServerDoesNotStartWithAProxyThatCannotBeUsed() {
-    let environment = serverEnvironment.merging(["HTTPS_PROXY": "socks5://127.0.0.1:1080"]) { $1 }
     #expect(throws: EcpayInputError.self) {
-      try makeClients(urls: .custom(origin: "https://ecpay.invalid"), environment: environment)
+      try makeClients(
+        urls: .custom(origin: "https://ecpay.invalid"),
+        environment: serverEnvironment.merging(["HTTPS_PROXY": "socks5://127.0.0.1:1080"]) { $1 })
     }
   }
 

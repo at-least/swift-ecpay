@@ -721,24 +721,10 @@ private let proxyVariables = ["HTTPS_PROXY", "https_proxy", "ALL_PROXY", "all_pr
   }
 
   // A unit test that sends names the fake's origin or `unroutableURLs`; ECPay's URLs appear only where a test
-  // signs, prints or reads one.
+  // signs, prints or reads one, or outside the tests of a file none of whose tests or helpers sends.
   @Test func noTestThatSendsNamesECPaysHosts() throws {
     for file in try sources(under: testsDirectory.appending(path: "EcpayTests")) {
-      // Each test is a piece, and so is what stands before a file's first test: its helpers send too.
-      for (index, piece) in file.text.components(separatedBy: "@Te" + "st").enumerated() {
-        // README's example says in a comment which URLs a client takes; its test calls it with the fake's.
-        if file.path == "ReadmeExampleTests.swift" && index == 0 { continue }
-        let name =
-          index == 0
-          ? "before its first test"
-          : String(
-            piece.components(separatedBy: "func ").dropFirst().first?.prefix { $0 != "(" } ?? "")
-        let sendsToECPay = sendsARequest(piece) && namesAnECPayHost(piece)
-        #expect(
-          !sendsToECPay,
-          "\(file.path) \(name) sends a request and names ECPay's hosts: send to the fake's origin or to unroutableURLs"
-        )
-      }
+      #expect(unitTestFaults(path: file.path, text: file.text) == [])
     }
   }
 
@@ -748,7 +734,8 @@ private let proxyVariables = ["HTTPS_PROXY", "https_proxy", "ALL_PROXY", "all_pr
       "client.queryTrade" + "Info(merchantTradeNo: x", "client.lookUp" + "Invoice(.relateNumber(x)",
       "client.issue" + "Invoice(input", "client.void" + "Invoice(\n  input",
       "sender.se" + "nd(call: .getIssue", "client.callInvoice" + "API(", "await po" + "st(body",
-      "await\n  po" + "st(body", "Ecpay.po" + "st(body",
+      "await\n  po" + "st(body", "Ecpay.po" + "st(body", "await an" + "swerToCallback(client: c",
+      "await invo" + "icePaidTrade(clients: c",
     ] {
       #expect(sendsARequest(call), "\(call)")
     }
@@ -765,7 +752,160 @@ private let proxyVariables = ["HTTPS_PROXY", "https_proxy", "ALL_PROXY", "all_pr
     #expect(!namesAnECPayHost("https://payment.ecpay.invalid/Cashier/"))
   }
 
-  @Test func theTestsMakeEachClientWithTheDeadProxy() throws {
+  // Each text is cut in two, so that `noTestThatSendsNamesECPaysHosts` does not read it as this test's own.
+  @Test func aHostNamedByATestThatSendsOrOutsideTheTestsOfAFileThatSendsIsRefused() {
+    let production = "EcpayURLs.pr" + "oduction"
+    let sends = """
+      @Suite struct S {
+        @Test func t() async throws {
+          _ = try await paymentClient(origin).queryTradeInfo(merchantTradeNo: "x", now: fixedNow)
+        }
+      }
+      """
+    let signs = """
+      @Suite struct S {
+        @Test func t() throws {
+          _ = try stagePaymentKeys().checkMacValue([], encryptType: .sha256)
+        }
+      }
+      """
+    for outside in [
+      "private let urls = HOST\n",
+      "let urls = EcpayURLs.st" + "age\n",
+      "let origin = \"https://payment.ecpay" + ".com.tw/Cashier/\"\n",
+      "private func origin() -> String { HOST.payment }\n",
+    ] {
+      let named = outside.replacingOccurrences(of: "HOST", with: production)
+      #expect(!unitTestFaults(path: "New.swift", text: named + sends).isEmpty, "\(named)")
+      // where nothing of the file sends, a host outside its tests reaches nobody
+      #expect(unitTestFaults(path: "New.swift", text: named + signs) == [], "\(named)")
+      // nor does one in a comment
+      #expect(unitTestFaults(path: "New.swift", text: "// HOST\n" + sends) == [], "\(named)")
+    }
+    let inATest = """
+      @Suite struct S {
+        @Test func t() async throws {
+          _ = try await paymentClient(HOST.payment).queryTradeInfo(merchantTradeNo: "x", now: fixedNow)
+        }
+      }
+      """
+    #expect(
+      !unitTestFaults(
+        path: "New.swift", text: inATest.replacingOccurrences(of: "HOST", with: production)
+      ).isEmpty)
+    // a test declared with arguments ends at the brace of its func's line, not at one within it
+    let withArguments = """
+      @Suite struct S {
+        @Test(arguments: ["a", "b"])
+        func t(_ x: String) async throws {
+          if x.isEmpty {
+            #expect(HOST.payment.hasPrefix("https://"))
+          }
+          _ = try await paymentClient(HOST.payment).queryTradeInfo(merchantTradeNo: x, now: fixedNow)
+        }
+      }
+      """
+    #expect(
+      unitTestFaults(
+        path: "New.swift", text: withArguments.replacingOccurrences(of: "HOST", with: production)
+      )
+        == [
+          "New.swift t sends a request and names ECPay's hosts: send to the fake's origin or to unroutableURLs"
+        ])
+    // a host outside the tests is refused once a test of the file sends, by its name, where the test that names it sends
+    // nothing
+    let signsWithArguments =
+      "private let urls = HOST\n" + """
+        @Suite struct S {
+          @Test(arguments: ["a", "b"])
+          func t(_ x: String) throws {
+            if x.isEmpty {
+              #expect(HOST.payment.hasPrefix("https://"))
+              return
+            }
+            _ = try stagePaymentKeys().checkMacValue([], encryptType: .sha256)
+          }
+        }
+        """
+    #expect(
+      unitTestFaults(
+        path: "New.swift",
+        text: signsWithArguments.replacingOccurrences(of: "HOST", with: production))
+        == [])
+    let alsoSending =
+      signsWithArguments + """
+        @Suite struct S2 {
+          @Test func s() async throws {
+            _ = try await paymentClient(urls.payment).queryTradeInfo(merchantTradeNo: "x", now: fixedNow)
+          }
+        }
+        """
+    let faults = unitTestFaults(
+      path: "New.swift", text: alsoSending.replacingOccurrences(of: "HOST", with: production))
+    #expect(
+      faults == [
+        "New.swift names ECPay's hosts outside its tests, where a test sends a request: a constant or helper holds an ECPay URL only in a file none of whose tests send; send to the fake's origin or to unroutableURLs"
+      ],
+      "\(faults)")
+  }
+
+  // README's example makes both clients itself, with the environment and URLs it is given. No other file calls it, and each
+  // call of its own file gives it the dead proxy and a URL that reaches the fake or nobody.
+  @Test func theReadmesExampleIsCalledByItsOwnTestsAloneWithTheDeadProxyAndAFakeOrUnroutableURL()
+    throws
+  {
+    let files = try sources(under: testsDirectory.appending(path: "EcpayTests"))
+    let makeClients = "make" + "Clients"
+    for (written, name) in [
+      (makeClients + "(", makeClients), ("answerTo" + "Callback(", "answerTo" + "Callback"),
+      ("invoice" + "PaidTrade(", "invoice" + "PaidTrade"),
+    ] {
+      let writers = files.filter { $0.text.contains(written) }.map(\.path)
+      #expect(
+        writers == ["ReadmeExampleTests.swift"],
+        "\(name) is written in \(writers): README's example is called by ReadmeExampleTests.swift alone, which gives it the dead proxy; make a client with paymentClient(_:) or invoiceClient(_:)"
+      )
+    }
+    let readme = try #require(files.first { $0.path == "ReadmeExampleTests.swift" })
+    // the server's environment is the dead proxy's with the merchant and keys beside them: nothing of it names a proxy
+    let definition = readme.text.components(
+      separatedBy: "private let serverEnvironment = deadProxyEnvironment.merging([")
+    #expect(
+      definition.count == 2,
+      "ReadmeExampleTests.swift no longer makes serverEnvironment of deadProxyEnvironment")
+    let merged = definition.last?.components(separatedBy: ") { $1 }").first ?? ""
+    for variable in proxyVariables + ["NO_PROXY", "no_proxy"] {
+      #expect(
+        !merged.contains(variable),
+        "serverEnvironment names \(variable): it is the dead proxy's, with the merchant and keys beside them"
+      )
+    }
+    let calls = arguments(of: makeClients + "(", in: readme.text)
+    #expect(calls.count == 5, "\(calls)")
+    for call in calls {
+      let sides = call.components(separatedBy: "environment: ")
+      #expect(
+        sides.count == 2,
+        "\(makeClients)(\(call)) does not name urls: before environment: once each")
+      let urls = (sides.first ?? "").trimmingCharacters(in: .whitespacesAndNewlines).dropFirst(
+        "urls: ".count
+      )
+      .trimmingCharacters(in: CharacterSet(charactersIn: ", \n"))
+      let environment = sides.last?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+      #expect(
+        isAFakeOrUnroutableOrigin(String(urls)),
+        "\(makeClients)(\(call)) is given \(urls) as its URLs: give .custom(origin: fake.origin), or a literal origin of a loopback host or under .invalid"
+      )
+      #expect(
+        ["serverEnvironment", "deadProxyEnvironment"].contains { environment.hasPrefix($0) },
+        "\(makeClients)(\(call)) is given \(environment) as its environment: give serverEnvironment or deadProxyEnvironment, which name the dead proxy"
+      )
+    }
+  }
+
+  // What makes a request without a client of TestSupport's: `EcpaySender`, which reads the environment as the clients do, and
+  // the transport's `post`. The one call of it is to the fake's origin, with no proxy.
+  @Test func theTestsMakeEachClientWithTheDeadProxyAndSendThroughOne() throws {
     // Where the unit tests may write a client's initializer: `paymentClient` and `invoiceClient` themselves, the two
     // proxy tests above (an environment of their own: a proxy on 127.0.0.1, or one that cannot be used, with which a client is
     // made and sends nothing), README's example
@@ -785,6 +925,16 @@ private let proxyVariables = ["HTTPS_PROXY", "https_proxy", "ALL_PROXY", "all_pr
       )
       let spellsInit = file.text.contains(#/Client\.init/#)
       #expect(!spellsInit, "\(file.path) spells the client's initializer another way")
+      let senders = file.text.matches(of: #/EcpaySender\(/#).count
+      #expect(
+        senders == 0,
+        "\(file.path) makes an EcpaySender \(senders) times, reading an environment of the test's own: make a client with paymentClient(_:) or invoiceClient(_:), which give it the dead proxy"
+      )
+      let transportCalls = file.text.matches(of: #/\bpost\(/#.wordBoundaryKind(.simple)).count
+      #expect(
+        transportCalls == (file.path == "TransportTests.swift" ? 1 : 0),
+        "\(file.path) calls post \(transportCalls) times, each with a proxy of the test's own: send with a client of paymentClient(_:) or invoiceClient(_:), or, where the transport itself is the subject, account the call here and give it the fake's origin"
+      )
     }
   }
 
@@ -924,15 +1074,116 @@ private let proxyVariables = ["HTTPS_PROXY", "https_proxy", "ALL_PROXY", "all_pr
   }
 }
 
-/// Whether `text` calls the transport or a method of the client that sends a request.
+/// Whether `text` calls the transport or a method of the client, or a function of README's example, that sends a request.
 private func sendsARequest(_ text: String) -> Bool {
   let call =
-    #"\b(queryTradeInfo|lookUpInvoice|issueInvoice|voidInvoice|send|callInvoiceAPI|post)\("#
+    #"\b(queryTradeInfo|lookUpInvoice|issueInvoice|voidInvoice|send|callInvoiceAPI|post|answerToCallback|invoicePaidTrade)\("#
   return text.range(of: call, options: .regularExpression) != nil
 }
 
 private func namesAnECPayHost(_ text: String) -> Bool {
   [".st" + "age", ".prod" + "uction", ".ecpay" + ".com"].contains { text.lowercased().contains($0) }
+}
+
+/// What the text of a file of `EcpayTests` writes that could send to ECPay: a test that sends a request and names ECPay's
+/// hosts, and a host named outside the tests of a file where a test or a helper sends, which a test may use as its URL.
+private func unitTestFaults(path: String, text: String) -> [String] {
+  let (tests, outside) = testsAndWhatStandsOutsideThem(text)
+  var faults: [String] = []
+  for test in tests where sendsARequest(test.text) && namesAnECPayHost(test.text) {
+    faults.append(
+      "\(path) \(test.name) sends a request and names ECPay's hosts: send to the fake's origin or to unroutableURLs"
+    )
+  }
+  let sendsOutside = sendsARequest(outside)
+  if namesAnECPayHost(outside), sendsOutside || tests.contains(where: { sendsARequest($0.text) }) {
+    faults.append(
+      "\(path) names ECPay's hosts outside its tests, where \(sendsOutside ? "a helper" : "a test") sends a request: a constant or helper holds an ECPay URL only in a file none of whose tests send; send to the fake's origin or to unroutableURLs"
+    )
+  }
+  return faults
+}
+
+/// The tests of `text`, a file of this target, each from its `@Test` to the end of its body, and what stands outside them
+/// all. A test's body ends at the first line after it that closes at the indentation of its `@Test`, as swift-format lays
+/// each out. A line that begins with `//` names nothing to a client, and is left out of both. The example of README.md,
+/// between its two markers, stands in no part: `theReadmeShowsTheExampleThatIsTested` holds it equal to README's, and
+/// `theReadmesExampleIsCalledByItsOwnTestsAloneWithTheDeadProxyAndAFakeOrUnroutableURL` holds what its tests give it.
+private func testsAndWhatStandsOutsideThem(_ text: String) -> (
+  tests: [(name: String, text: String)], outside: String
+) {
+  let lines = text.components(separatedBy: "\n")
+  var tests: [(name: String, text: String)] = []
+  var outside: [String] = []
+  var inReadmeExample = false
+  var index = 0
+  while index < lines.count {
+    let line = lines[index]
+    let trimmed = line.drop(while: { $0 == " " })
+    if trimmed == "// README example " + "begin" { inReadmeExample = true }
+    if inReadmeExample {
+      if trimmed == "// README example " + "end" { inReadmeExample = false }
+      index += 1
+      continue
+    }
+    guard trimmed.hasPrefix("@Te" + "st") else {
+      if !trimmed.hasPrefix("//") { outside.append(line) }
+      index += 1
+      continue
+    }
+    let start = index
+    let closing = String(repeating: " ", count: line.prefix { $0 == " " }.count) + "}"
+    index += 1
+    while index < lines.count, lines[index] != closing { index += 1 }
+    let body = lines[start..<min(index, lines.count)].filter {
+      !$0.drop(while: { $0 == " " }).hasPrefix("//")
+    }
+    let declaration = body.first { $0.contains("func ") } ?? ""
+    let name =
+      declaration.components(separatedBy: "func ").dropFirst().first?.prefix { $0 != "(" } ?? ""
+    tests.append((name: String(name), text: body.joined(separator: "\n")))
+    index += 1
+  }
+  return (tests: tests, outside: outside.joined(separator: "\n"))
+}
+
+/// The text between the parentheses of each call of `call` in `text`, `call` being a name with its opening parenthesis; a
+/// declaration of that name is no call.
+private func arguments(of call: String, in text: String) -> [String] {
+  var found: [String] = []
+  var rest = text[...]
+  while let range = rest.range(of: call) {
+    guard !rest[..<range.lowerBound].hasSuffix("func ") else {
+      rest = rest[range.upperBound...]
+      continue
+    }
+    var depth = 1
+    var index = range.upperBound
+    var argument = ""
+    while index < rest.endIndex, depth > 0 {
+      switch rest[index] {
+      case "(": depth += 1
+      case ")": depth -= 1
+      default: break
+      }
+      if depth > 0 { argument.append(rest[index]) }
+      index = rest.index(after: index)
+    }
+    found.append(argument)
+    rest = rest[index...]
+  }
+  return found
+}
+
+/// Whether `urls` is `.custom(origin:)` of the fake's origin, or of a literal one that is a loopback host's or under `.invalid`.
+private func isAFakeOrUnroutableOrigin(_ urls: String) -> Bool {
+  guard urls.hasPrefix(".custom(origin: "), urls.hasSuffix(")") else { return false }
+  let origin = String(urls.dropFirst(".custom(origin: ".count).dropLast())
+  if origin == "fake.origin" { return true }
+  guard origin.hasPrefix("\""), origin.hasSuffix("\""),
+    let host = URL(string: String(origin.dropFirst().dropLast()))?.host
+  else { return false }
+  return ["127.0.0.1", "localhost", "[::1]", "::1"].contains(host) || host.hasSuffix(".invalid")
 }
 
 /// What the text of a file of `EcpayStageTests` writes that it may not: a host or URLs of its own in any file, and
