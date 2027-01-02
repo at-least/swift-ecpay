@@ -431,6 +431,42 @@ import Testing
     }
   }
 
+  /// What `decodeIssueInvoiceOutput` throws on the value of `json`, or nil where it takes it: the decoder is called as
+  /// `callInvoiceAPI` calls it, on the `Data` ECPay answered.
+  private func issueFailure(_ json: String) throws -> EcpayError? {
+    let value = try parseJSON(json.utf8)
+    do {
+      _ = try decodeIssueInvoiceOutput(value)
+      return nil
+    } catch {
+      return error
+    }
+  }
+
+  /// What `decodeVoidInvoiceOutput` throws on the value of `json`, asked about `asked`, or nil where it takes it.
+  private func voidFailure(_ json: String, askedFor asked: String) throws -> EcpayError? {
+    let value = try parseJSON(json.utf8)
+    do {
+      _ = try decodeVoidInvoiceOutput(value, askedFor: asked)
+      return nil
+    } catch {
+      return error
+    }
+  }
+
+  /// What `decodeLookUpInvoiceOutput` throws on the value of `json`, asked about `query`, or nil where it takes it.
+  private func lookUpFailure(_ json: String, askedFor query: EcpayLookUpInvoiceQuery) throws
+    -> EcpayError?
+  {
+    let value = try parseJSON(json.utf8)
+    do {
+      _ = try decodeLookUpInvoiceOutput(value, askedFor: query)
+      return nil
+    } catch {
+      return error
+    }
+  }
+
   // The three bodies are stage's own, as it sent them on 2026-12-12: an unknown RelateNumber, an Issue it refused,
   // and a Timestamp of 2020, which came with status 500.
   @Test func theEnvelopesStageSendsAreReadAsStageMeansThem() async throws {
@@ -559,38 +595,34 @@ import Testing
     }
   }
 
-  @Test func aNullFieldOfAnIssueOrInvalidReplyIsReadAsEmptyAndAMessageOfAnyKindAsText() async throws
-  {
-    let nulls = try encryptedEnvelope(
-      json:
+  @Test func aNullFieldOfAnIssueOrInvalidReplyIsReadAsEmptyAndAMessageOfAnyKindAsText() throws {
+    let issued = try decodeIssueInvoiceOutput(
+      parseJSON(
         #"{"RtnCode":1,"RtnMsg":null,"InvoiceNo":"AB12345678","InvoiceDate":null,"RandomNumber":null}"#
-    )
-    try await withFakeECPay(answering: FakeAnswer(body: nulls)) { fake in
-      let issued = try await invoiceClient(fake.origin).issueInvoice(
-        blankIssueInput(), now: fixedNow)
-      #expect(
-        issued
-          == blankIssueOutput {
-            $0.invoiceNo = "AB12345678"
-          })
-    }
-    let unnamed = try encryptedEnvelope(json: #"{"RtnCode":1,"RtnMsg":{"a":1},"InvoiceNo":null}"#)
-    try await withFakeECPay(answering: FakeAnswer(body: unnamed)) { fake in
-      let voided = try await invoiceClient(fake.origin).voidInvoice(
-        numberAndDay(), reason: "r", now: fixedNow)
-      #expect(
-        voided
-          == blankVoidOutput {
-            $0.rtnMsg = #"{"a":1}"#
-          })
-    }
+          .utf8
+      ))
     #expect(
-      try await errors(
-        answering: encryptedEnvelope(json: #"{"RtnCode":7,"RtnMsg":5,"InvoiceNo":5}"#)
-      )
-      .prefix(2) == [
-        .api(call: .issue, code: 7, message: "5"), .api(call: .invalid, code: 7, message: "5"),
-      ])
+      issued
+        == blankIssueOutput {
+          $0.invoiceNo = "AB12345678"
+        })
+    let voided = try decodeVoidInvoiceOutput(
+      parseJSON(#"{"RtnCode":1,"RtnMsg":{"a":1},"InvoiceNo":null}"#.utf8), askedFor: "AB12345678")
+    #expect(
+      voided
+        == blankVoidOutput {
+          $0.rtnMsg = #"{"a":1}"#
+        })
+    // a RtnCode other than 1 is read before any other member, so a number that is no string is no error of its own
+    for (call, ended) in [
+      (EcpayCall.issue, try issueFailure(#"{"RtnCode":7,"RtnMsg":5,"InvoiceNo":5}"#)),
+      (
+        .invalid,
+        try voidFailure(#"{"RtnCode":7,"RtnMsg":5,"InvoiceNo":5}"#, askedFor: "AB12345678")
+      ),
+    ] {
+      #expect(ended == .api(call: call, code: 7, message: "5"), "\(call)")
+    }
   }
 
   @Test func anAnswerWithNoRtnCodeIsAnErrorOfEachCallAndNeverTheCode0() async throws {
@@ -776,21 +808,20 @@ import Testing
         "RandomNumber is a number, where a string or null was wanted", nil
       ),
     ] as [(String, String, String?)] {
-      let ended = try await errors(
-        answering: encryptedEnvelope(json: #"{\#(member),"RtnCode":1,"InvoiceNo":"AB12345678"}"#))
+      let ended = try issueFailure(#"{\#(member),"RtnCode":1,"InvoiceNo":"AB12345678"}"#)
       #expect(
-        ended.first
+        ended
           == .unexpectedReply(
             call: .issue, reason: reason,
             invoice: .theOneTheCallWasAbout(
               EcpayPartlyReadInvoice(
                 invoiceNo: "AB12345678", invoiceDate: invoiceDate, standing: nil))), "\(member)")
-      #expect(ended.first??.requestOutcome == .unknown)
+      #expect(ended?.requestOutcome == .unknown)
     }
   }
 
   @Test func anInvoiceThatIsIssuedWithNoNumberIsAnErrorThatSaysSoAndWhatIsWrongWithTheNumber()
-    async throws
+    throws
   {
     for (number, found) in [
       ("", "missing"), (#","InvoiceNo":null"#, "null"), (#","InvoiceNo":"""#, "an empty string"),
@@ -800,32 +831,34 @@ import Testing
       for (date, invoiceDate) in [
         ("", nil), (#","InvoiceDate":"2024-01-02 15:04:05""#, "2024-01-02 15:04:05"),
       ] as [(String, String?)] {
-        let ended = try await errors(
-          answering: encryptedEnvelope(json: #"{"RtnCode":1\#(number)\#(date)}"#))
+        let ended = try issueFailure(#"{"RtnCode":1\#(number)\#(date)}"#)
         #expect(
-          ended.first
+          ended
             == .unexpectedReply(
               call: .issue,
               reason: "InvoiceNo is \(found), where a string with the invoice's number was wanted",
               invoice: .theOneTheCallWasAboutWithNoNumber(invoiceDate: invoiceDate, standing: nil)),
           "\(number)")
-        #expect(ended.first??.requestOutcome == .unknown)
+        #expect(ended?.requestOutcome == .unknown)
       }
     }
   }
 
-  // `Invalid` was asked about an invoice whose number the call had, so that its answer may leave the number out.
-  @Test func anAnswerToInvalidMayLeaveTheNumberOutAndNotGiveItAsAnotherKind() async throws {
+  // `Invalid` was asked about an invoice whose number the call had, so that its answer may leave the number out, in each
+  // of the three ways ECPay may do it: by naming null, an empty string or no member at all. Such an answer is about the invoice
+  // asked for, as its RtnCode of 1 says that this is voided, and its output has no number.
+  @Test func anAnswerToInvalidMayLeaveTheNumberOutAndNotGiveItAsAnotherKind() throws {
     for number in ["", #","InvoiceNo":null"#, #","InvoiceNo":"""#] {
-      let ended = try await errors(answering: encryptedEnvelope(json: #"{"RtnCode":1\#(number)}"#))
-      try #require(ended.count == 3)
-      #expect(ended[1] == nil, "\(number)")
+      for (message, rtnMsg) in [("", ""), (#","RtnMsg":"作廢成功""#, "作廢成功")] {
+        let json = #"{"RtnCode":1\#(message)\#(number)}"#
+        #expect(
+          try decodeVoidInvoiceOutput(parseJSON(json.utf8), askedFor: "AB12345678")
+            == blankVoidOutput { $0.rtnMsg = rtnMsg },
+          "\(json)")
+      }
     }
-    let ended = try await errors(
-      answering: encryptedEnvelope(json: #"{"RtnCode":1,"InvoiceNo":5}"#))
-    try #require(ended.count == 3)
     #expect(
-      ended[1]
+      try voidFailure(#"{"RtnCode":1,"InvoiceNo":5}"#, askedFor: "AB12345678")
         == .unexpectedReply(
           call: .invalid, reason: "InvoiceNo is a number, where a string or null was wanted",
           invoice: nil))
@@ -889,7 +922,7 @@ import Testing
     }
   }
 
-  @Test func aLookUpThatFindsAnInvoiceAndDoesNotSayWhetherItStandsIsAnError() async throws {
+  @Test func aLookUpThatFindsAnInvoiceAndDoesNotSayWhetherItStandsIsAnError() throws {
     let faults: [(value: String?, reason: String)] = [
       (nil, "is missing"), ("null", "is null"), ("true", "is true or false"),
       ("[1]", "is an array"), (#"{"a":1}"#, "is an object"),
@@ -912,10 +945,10 @@ import Testing
         let status = value.map { #","\#(member)":\#($0)"# } ?? ""
         let json =
           #"{"RtnCode":1,"IIS_Relate_Number":"o1","IIS_Number":"AB12345678",\#(other)\#(status)}"#
-        let ended = try await errors(answering: encryptedEnvelope(json: json)).last ?? nil
+        let ended = try lookUpFailure(json, askedFor: .relateNumber("o1"))
         guard case .unexpectedReply(.getIssue, let found, .theOneTheCallWasAbout?) = ended else {
           Issue.record(
-            "lookUpInvoice, answered with \(json), threw \(String(describing: ended)), where .unexpectedReply of GetIssue with .theOneTheCallWasAbout was wanted"
+            "decodeLookUpInvoiceOutput, given \(json), threw \(String(describing: ended)), where .unexpectedReply of GetIssue with .theOneTheCallWasAbout was wanted"
           )
           continue
         }
@@ -925,7 +958,7 @@ import Testing
     }
   }
 
-  @Test func aValueThatMayBeABuyersIsNotInTheErrorOfALookUp() async throws {
+  @Test func aValueThatMayBeABuyersIsNotInTheErrorOfALookUp() throws {
     // made up, and nobody's
     for members in [
       #""IIS_Issue_Status":"made-up-buyer","IIS_Invalid_Status":"0""#,
@@ -934,14 +967,11 @@ import Testing
       #""IIS_Issue_Status":"1","IIS_Invalid_Status":"0","Items":"made-up-buyer""#,
       #""IIS_Issue_Status":"1","IIS_Invalid_Status":"0","IIS_Print_Flag":734"#,
     ] {
-      let ended =
-        try await errors(
-          answering: encryptedEnvelope(
-            json: #"{"RtnCode":1,"IIS_Relate_Number":"o1","IIS_Number":"AB12345678",\#(members)}"#)
-        ).last ?? nil
+      let json = #"{"RtnCode":1,"IIS_Relate_Number":"o1","IIS_Number":"AB12345678",\#(members)}"#
+      let ended = try lookUpFailure(json, askedFor: .relateNumber("o1"))
       guard case .unexpectedReply(.getIssue, let reason, _) = ended else {
         Issue.record(
-          "lookUpInvoice, answered with an invoice that has \(members), threw \(String(describing: ended)), where .unexpectedReply of GetIssue was wanted"
+          "decodeLookUpInvoiceOutput, given \(json), threw \(String(describing: ended)), where .unexpectedReply of GetIssue was wanted"
         )
         continue
       }
@@ -1122,17 +1152,18 @@ import Testing
     }
   }
 
-  @Test func aLookUpAnsweredWithARtnCodeThatSaysNeitherFoundNorNoneIsAnError() async throws {
+  @Test func aLookUpAnsweredWithARtnCodeThatSaysNeitherFoundNorNoneIsAnError() throws {
     // with an invoice's members beside it too: a program takes no invoice, and no lack of one, from it
     for json in [
       #"{"RtnCode":CODE,"RtnMsg":"why"}"#,
       #"{"RtnCode":CODE,"RtnMsg":"why","IIS_Relate_Number":"o1","IIS_Number":"AB12345678"}"#,
     ] {
       for code in [0, 3, 9, -1, 5_070_350] as [Int64] {
-        let ended = try await errors(
-          answering: encryptedEnvelope(
-            json: json.replacingOccurrences(of: "CODE", with: String(code))))
-        #expect(ended.last == .api(call: .getIssue, code: code, message: "why"))
+        let answered = json.replacingOccurrences(of: "CODE", with: String(code))
+        #expect(
+          try lookUpFailure(answered, askedFor: .relateNumber("o1"))
+            == .api(call: .getIssue, code: code, message: "why"),
+          "\(answered)")
       }
     }
   }
