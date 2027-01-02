@@ -299,7 +299,7 @@ import Testing
         try answered(body)
       }
     }
-    // with no CheckMacValue it is not ECPay's at all, whatever else it says
+    // with no CheckMacValue it may be ECPay's own page, as one of maintenance: it is no reply of QueryTradeInfo's
     for body in ["MerchantTradeNo=order_abc&TradeStatus=1", ""] {
       #expect(throws: EcpayError.notATradeInfoReply(body: body), "\(body)") { try answered(body) }
     }
