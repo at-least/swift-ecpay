@@ -1,0 +1,4 @@
+-- macOS
+one-gate test --all --note --unattended, OneGate 0.59.0, ended 2027-01-02T02:04:03Z
+gate: failed at ecpay/stage-certificate
+gate: stopped at ecpay/unit
