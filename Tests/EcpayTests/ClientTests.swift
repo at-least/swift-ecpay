@@ -614,6 +614,22 @@ import Testing
     let _: (String, String) throws(EcpayInputError) -> EcpayInvoiceKeys = {
       (key, iv) throws(EcpayInputError) in try EcpayInvoiceKeys(key: key, iv: iv)
     }
+    let _:
+      (String, String?, EcpayPaymentKeys, String, [String: String]) throws(EcpayInputError) ->
+        EcpayPaymentClient = {
+          (merchantID, platformID, keys, url, environment) throws(EcpayInputError) in
+          try EcpayPaymentClient(
+            merchantID: merchantID, platformID: platformID, keys: keys, url: url,
+            environment: environment)
+        }
+    let _:
+      (String, String?, EcpayInvoiceKeys, String, [String: String]) throws(EcpayInputError) ->
+        EcpayInvoiceClient = {
+          (merchantID, platformID, keys, url, environment) throws(EcpayInputError) in
+          try EcpayInvoiceClient(
+            merchantID: merchantID, platformID: platformID, keys: keys, url: url,
+            environment: environment)
+        }
     let _: (Fields) throws(EcpayInputError) -> String = payment.checkMacValue
     let _: (String) throws(EcpayInputError) -> String = invoice.keys.encryptData(json:)
     let _: (String) throws(EcpayUnreadableData) -> String = invoice.keys.decryptData

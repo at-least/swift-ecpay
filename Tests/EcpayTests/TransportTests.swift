@@ -909,11 +909,11 @@ private let proxyVariables = ["HTTPS_PROXY", "https_proxy", "ALL_PROXY", "all_pr
     // Where the unit tests may write a client's initializer: `paymentClient` and `invoiceClient` themselves, the two
     // proxy tests above (an environment of their own: a proxy on 127.0.0.1, or one that cannot be used, with which a client is
     // made and sends nothing), README's example
-    // (its test passes the fake's URLs and the dead proxy), and the descriptions that
-    // `printingAClientOrItsKeysShowsNoKey` expects.
+    // (its test passes the fake's URLs and the dead proxy), the descriptions that `printingAClientOrItsKeysShowsNoKey`
+    // expects, and the two closures of `eachFunctionThrowsTheOneTypeOfItsErrors`, which are never run.
     let allowed = [
       "TestSupport.swift": 2, "TransportTests.swift": 4, "ReadmeExampleTests.swift": 2,
-      "ClientTests.swift": 2,
+      "ClientTests.swift": 4,
     ]
     let files = try sources(under: testsDirectory.appending(path: "EcpayTests"))
     #expect(files.contains { $0.path == "TestSupport.swift" })
