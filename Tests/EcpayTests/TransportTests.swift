@@ -1009,7 +1009,7 @@ private let proxyVariables = ["HTTPS_PROXY", "https_proxy", "ALL_PROXY", "all_pr
     let support = try String(
       contentsOf: testsDirectory.appending(path: "EcpayStageTests/StageSupport.swift"),
       encoding: .utf8)
-    func number(_ pattern: Regex<(Substring, Substring)>, _ line: String) throws -> Int64 {
+    func number(_ pattern: Regex<(Substring, Substring)>, writtenAs line: String) throws -> Int64 {
       let found = support.matches(of: pattern)
       try #require(
         found.count == 1,
@@ -1018,12 +1018,13 @@ private let proxyVariables = ["HTTPS_PROXY", "https_proxy", "ALL_PROXY", "all_pr
       return try #require(Int64(found[0].1))
     }
     let ofARun = try number(
-      #/(?m)^let stageMaxRunRequests = (\d+)$/#, "let stageMaxRunRequests = <number>")
+      #/(?m)^let stageMaxRunRequests = (\d+)$/#, writtenAs: "let stageMaxRunRequests = <number>")
     let ofATest = try number(
-      #/(?m)^let stageMaxSingleTestRequests = (\d+)$/#, "let stageMaxSingleTestRequests = <number>")
+      #/(?m)^let stageMaxSingleTestRequests = (\d+)$/#,
+      writtenAs: "let stageMaxSingleTestRequests = <number>")
     let seconds = try number(
       #/(?m)^let stageRequestBound = Duration\.seconds\((\d+)\)$/#,
-      "let stageRequestBound = Duration.seconds(<number>)")
+      writtenAs: "let stageRequestBound = Duration.seconds(<number>)")
     // StageCertificateTests asks for one trade as each of the two published merchants.
     let ofTheCertificate: Int64 = 2
 
@@ -1037,6 +1038,21 @@ private let proxyVariables = ["HTTPS_PROXY", "https_proxy", "ALL_PROXY", "all_pr
       for part in parts {
         if case .array(let some)? = part.member("steps") { steps += some }
       }
+    }
+    // Every step that runs the stage tests sends to ECPay, and OneGate ends it at its bounds: a new one is read below before
+    // it runs, with how many requests it may make.
+    let checked: Set<String> = ["stage", "stage-certificate"]
+    for step in steps {
+      var targets: [String] = []
+      if case .array(let named)? = step.member("swift-test")?.member("targets") {
+        for case .string(let target) in named { targets.append(target) }
+      }
+      guard targets.contains("EcpayStageTests") else { continue }
+      let name = step.member("step")
+      #expect(
+        checked.contains { name == .string($0) },
+        "one-gate.json has the step \(name.map(text) ?? "nil"), which runs EcpayStageTests and whose bounds this test does not read: add it to \"checked\" here with the requests it may make, as a step OneGate ends while an invoice stands leaves it there"
+      )
     }
     for (name, key, requests) in [
       ("stage", "stops-after", ofARun), ("stage", "stops-when-silent", ofATest),
