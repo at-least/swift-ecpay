@@ -587,6 +587,8 @@ private let proxyVariables = ["HTTPS_PROXY", "https_proxy", "ALL_PROXY", "all_pr
     }
   }
 
+  // The reason is to be the proxy's refusal, named by its address: without the proxy the same .notSent is thrown for a
+  // host no resolver answers for, which is not the dead proxy's doing.
   @Test func aClientWithTheDeadProxyReachesNoHostButALoopbackOne() async throws {
     let payment = await #expect(throws: EcpayError.self) {
       try await paymentClient(unroutableURLs.payment).queryTradeInfo(
@@ -597,6 +599,12 @@ private let proxyVariables = ["HTTPS_PROXY", "https_proxy", "ALL_PROXY", "all_pr
       payment?.description.hasPrefix(
         "ecpay QueryTradeInfo: no request was sent to https://payment.ecpay.invalid/Cashier/QueryTradeInfo/V5: "
       ) == true)
+    #expect(
+      payment?.description.contains("Connection refused") == true,
+      "\(payment.map(String.init(describing:)) ?? "nil")")
+    #expect(
+      payment?.description.contains("127.0.0.1:1") == true,
+      "\(payment.map(String.init(describing:)) ?? "nil")")
     let invoice = await #expect(throws: EcpayError.self) {
       try await invoiceClient(unroutableURLs.invoice).lookUpInvoice(
         .relateNumber("o1"), now: fixedNow)
@@ -607,27 +615,56 @@ private let proxyVariables = ["HTTPS_PROXY", "https_proxy", "ALL_PROXY", "all_pr
         "ecpay GetIssue: no request was sent to https://einvoice.ecpay.invalid/B2CInvoice/GetIssue: "
       )
         == true)
+    #expect(
+      invoice?.description.contains("Connection refused") == true,
+      "\(invoice.map(String.init(describing:)) ?? "nil")")
+    #expect(
+      invoice?.description.contains("127.0.0.1:1") == true,
+      "\(invoice.map(String.init(describing:)) ?? "nil")")
   }
 
   // The proxy refuses the tunnel, and the request itself never reaches it. 407 is the answer of one that wants credentials.
+  // Each client is made with the proxy variable alone, so that a client which read no environment would send directly.
   @Test(arguments: [(502, "invalidProxyResponse"), (407, "proxyAuthenticationRequired")])
   func aRequestGoesToTheProxyTheEnvironmentNamesAndIsNotSentWhereThatOpensNoTunnel(
     _ status: Int, _ reason: String
   ) async throws {
     try await withFakeECPay(answering: FakeAnswer(status: status)) { proxy in
       for variable in proxyVariables {
-        let client = try EcpayPaymentClient(
+        let environment = [variable: proxy.origin]
+        let payment = try EcpayPaymentClient(
           merchantID: stageMerchantID, keys: stagePaymentKeys(),
-          url: unroutableURLs.payment, environment: [variable: proxy.origin])
-        let error = await #expect(throws: EcpayError.self) {
-          try await client.queryTradeInfo(merchantTradeNo: "order_x", now: fixedNow)
+          url: unroutableURLs.payment, environment: environment)
+        let invoice = try EcpayInvoiceClient(
+          merchantID: stageMerchantID, keys: stageInvoiceKeys(),
+          url: unroutableURLs.invoice, environment: environment)
+        for (error, call) in [
+          (
+            await #expect(throws: EcpayError.self) {
+              try await payment.queryTradeInfo(merchantTradeNo: "order_x", now: fixedNow)
+            }, "QueryTradeInfo"
+          ),
+          (
+            await #expect(throws: EcpayError.self) {
+              try await invoice.lookUpInvoice(.relateNumber("o1"), now: fixedNow)
+            }, "GetIssue"
+          ),
+        ] {
+          #expect(error?.requestOutcome == .notSent, "\(String(describing: error))")
+          #expect(error?.description.contains(reason) == true, "\(String(describing: error))")
+          #expect(
+            error?.description.hasPrefix("ecpay \(call): no request was sent to ") == true,
+            "\(String(describing: error))")
         }
-        #expect(error?.requestOutcome == .notSent, "\(String(describing: error))")
-        #expect(error?.description.contains(reason) == true, "\(String(describing: error))")
       }
-      #expect(proxy.received.map(\.method) == proxyVariables.map { _ in "CONNECT" })
       #expect(
-        proxy.received.map(\.path) == proxyVariables.map { _ in "payment.ecpay.invalid:443" })
+        proxy.received.map(\.method) == Array(repeating: "CONNECT", count: 2 * proxyVariables.count)
+      )
+      #expect(
+        proxy.received.map(\.path)
+          == proxyVariables.flatMap { _ in
+            ["payment.ecpay.invalid:443", "einvoice.ecpay.invalid:443"]
+          })
     }
   }
 
@@ -735,7 +772,7 @@ private let proxyVariables = ["HTTPS_PROXY", "https_proxy", "ALL_PROXY", "all_pr
     // (its test passes the fake's URLs and the dead proxy), and the descriptions that
     // `printingAClientOrItsKeysShowsNoKey` expects.
     let allowed = [
-      "TestSupport.swift": 2, "TransportTests.swift": 3, "ReadmeExampleTests.swift": 2,
+      "TestSupport.swift": 2, "TransportTests.swift": 4, "ReadmeExampleTests.swift": 2,
       "ClientTests.swift": 2,
     ]
     let files = try sources(under: testsDirectory.appending(path: "EcpayTests"))
